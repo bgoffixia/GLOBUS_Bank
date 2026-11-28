@@ -64,6 +64,13 @@ The previous tracker is superseded by this inventory. Do not assume a feature is
 - Do not enable real-money deposits, withdrawals, transfers, custody or settlement. These require separately approved regulated partners, compliance controls, reconciliation and operational authorization.
 - A passing CI/deploy workflow is not proof that all customer workflows function. Verify authenticated end-to-end behavior separately.
 
+## Implementation progress on this branch
+
+- Added authenticated `GET /api/bank/receipt-preferences` and `PATCH /api/bank/receipt-preferences`, using the exact shared `ReceiptTemplate` enum and Clerk-subject scoping. Invalid template values and unauthenticated requests are rejected.
+- Added authenticated `GET /api/bank/exchange-rates` using the existing `public.bank_exchange_rates` table. This is informational only and does not convert or move balances.
+- Confirmed customer support conversation listing/creation, message history/replies and read-state endpoints already exist in the Worker, alongside notification list/read/clear and personal-finance CRUD routes. They should be treated as implemented pending integration tests, not as fully production-certified.
+- The Worker still returns `ADMIN_API_NOT_MIGRATED` for admin data-management routes. Saved payment methods, customer ID lookup, rate quote provider, push subscription delivery, private Vault data/file features and several transfer inquiry/request workflows still need route-by-route porting and test coverage.
+
 ## Current known state
 
 The latest main commit adds the authenticated Vault status endpoint; its CI and DUTSTAR Worker deployment workflows passed. The Worker also contains additional features beyond the old read-only tracker, but full route parity remains incomplete. This branch is a safe integration workspace; no production traffic, DNS or GLOBUS service is changed by creating it.
