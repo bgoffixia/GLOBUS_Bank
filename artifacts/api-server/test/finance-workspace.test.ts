@@ -545,6 +545,6 @@ test("finance ownership RLS migration uses the signed identity verifier, never c
   ]) {
     assert.ok(signedIdentityFinanceMigration.includes(policy), `missing signed-identity policy migration: ${policy}`);
   }
-  assert.match(signedIdentityFinanceMigration, /private\\.dutstar_current_clerk_user_id\\(\\)/);
-  assert.doesNotMatch(signedIdentityFinanceMigration, /current_setting\\s*\\(\\s*'app\\.clerk_user_id'/i);
+  assert.ok(signedIdentityFinanceMigration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(!signedIdentityFinanceMigration.includes("current_setting('app.clerk_user_id'"));
 });
