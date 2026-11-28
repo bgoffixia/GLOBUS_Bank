@@ -96,3 +96,10 @@ This branch is not full feature parity and is not production-deployed. The admin
 - The current `dutstar_api` role and table policies still need to be verified for `bank_saved_payment_methods`. These handlers catch database authorization failures and return 503; they must not be described as production-ready until policy/grant and cross-customer tests pass.
 - Commit: `08c8905e6553e48786d7e1f1d720846f66e2aae9`.
 - No migration was applied and no production deployment occurred.
+
+## Saved payment method route matcher correction (2026-11-28)
+
+- Current-head verification identified an over-escaped regular expression in the DELETE route matcher, causing the Cloudflare Worker dry-run bundle to fail.
+- Corrected the matcher to `/^\\/api\\/bank\\/saved-payment-methods\\/([0-9a-f-]{36})$/i` in source form (single escaped slash separators).
+- Commit: `1c25dde651b06e1546b5bfcf160f7ed49b6829df`.
+- The rerun on this commit is pending; do not treat the fix as verified until CI and Worker dry-run pass.
