@@ -71,6 +71,15 @@ The previous tracker is superseded by this inventory. Do not assume a feature is
 - Confirmed customer support conversation listing/creation, message history/replies and read-state endpoints already exist in the Worker, alongside notification list/read/clear and personal-finance CRUD routes. They should be treated as implemented pending integration tests, not as fully production-certified.
 - The Worker still returns `ADMIN_API_NOT_MIGRATED` for admin data-management routes. Saved payment methods, customer ID lookup, rate quote provider, push subscription delivery, private Vault data/file features and several transfer inquiry/request workflows still need route-by-route porting and test coverage.
 
+## Layout, workflow and viewport parity update
+
+- Compared the recovered GLOBUS app shell, navigation, route workflow and scroll-region CSS with the DUTSTAR application shell.
+- Preserved the GLOBUS information architecture while retaining DUTSTAR branding, Clerk protection, current Worker API and mobile dashboard shortcuts.
+- Updated single-viewport page sizing to use the actual flex layout rather than subtracting a fixed 64/72px header height from `100dvh`.
+- Reinforced mobile momentum scrolling, overscroll containment and safe-area-aware bottom clearance for the fixed dashboard toolbar.
+- Added `DUTSTAR_GLOBUS_LAYOUT_WORKFLOW_PARITY.md` with the source/destination comparison and device/browser acceptance matrix.
+- These are branch-only UI changes pending CI and viewport/browser acceptance; no production deployment has occurred.
+
 ## Current known state
 
 The latest main commit adds the authenticated Vault status endpoint; its CI and DUTSTAR Worker deployment workflows passed. The Worker also contains additional features beyond the old read-only tracker, but full route parity remains incomplete. This branch is a safe integration workspace; no production traffic, DNS or GLOBUS service is changed by creating it.
