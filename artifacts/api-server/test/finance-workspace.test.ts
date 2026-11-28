@@ -33,6 +33,10 @@ const migration = readFileSync(
   new URL("../../../lib/db/migrations/20261121_finance_workspace_accounts.sql", import.meta.url),
   "utf8",
 );
+const signedIdentityFinanceMigration = readFileSync(
+  new URL("../../../supabase/migrations/20261128212000_dutstar_signed_identity_finance_rls.sql", import.meta.url),
+  "utf8",
+);
 const schema = readFileSync(
   new URL("../../../lib/db/src/schema/finance-workspace.ts", import.meta.url),
   "utf8",
@@ -508,4 +512,23 @@ test("finance workspace migration is additive and does not mutate wallet ledger 
   assert.match(storeSource, /inArray\(bankLedgerEntriesTable\.side, \["credit", "debit"\]\)/);
   assert.match(storeSource, /NOT \(\$\{sameUserWalletTransfer\}\)/);
   assert.match(storeSource, /groupBy\(bankWalletsTable\.id, bankLedgerEntriesTable\.currency\)/);
+});
+
+test("finance ownership RLS migration uses the signed identity verifier, never caller-set GUCs", () => {
+  for (const policy of [
+    "dutstar_api_loan_application_owner_insert",
+    "dutstar_api_loan_application_owner_select",
+    "dutstar_api_loan_application_owner_update",
+    "dutstar_api_financial_account_owner_insert",
+    "dutstar_api_financial_account_owner_select",
+    "dutstar_api_financial_account_owner_update",
+    "dutstar_api_personal_finance_owner_delete",
+    "dutstar_api_personal_finance_owner_insert",
+    "dutstar_api_personal_finance_owner_select",
+    "dutstar_api_personal_finance_owner_update",
+  ]) {
+    assert.ok(signedIdentityFinanceMigration.includes(policy), `missing signed-identity policy migration: ${policy}`);
+  }
+  assert.match(signedIdentityFinanceMigration, /private\\.dutstar_current_clerk_user_id\\(\\)/);
+  assert.doesNotMatch(signedIdentityFinanceMigration, /current_setting\\s*\\(\\s*'app\\.clerk_user_id'/i);
 });
