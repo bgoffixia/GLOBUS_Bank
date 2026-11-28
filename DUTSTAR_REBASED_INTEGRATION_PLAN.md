@@ -19,13 +19,20 @@ Status: integration branch created from current `main`; no production changes.
 - Saved payment methods remain fail-closed until explicit least-privilege database grants and owner policies are reviewed and tested.
 - No live money movement, deposits, withdrawals, or external settlement may be enabled by this integration.
 
-## Required selective-port gates
-1. Compare each changed Worker hunk against current main; preserve all production-only security fixes and current signed identity transaction context.
-2. Port customer-facing receipt preferences, exchange rates, Personal Finance overview and validation only after verifying matching production schema and RLS coverage.
+## Selective port completed in this branch
+- Mobile viewport flex sizing, safe-area spacing, landing hero test hook, and French hero translations.
+- CI re-enables support messaging and mobile viewport regression checks and adds Personal Finance and receipt-preference regression suites.
+- Worker adds authenticated receipt preference GET/PATCH, read-only exchange-rate GET, Personal Finance overview GET, signed-64-bit minor-unit validation, and accurate Private Vault entitlement reporting.
+- Worker changes preserve the current-main HMAC signer and set the signed identity transaction context.
+- Added migration `20261128212000_dutstar_signed_identity_finance_rls.sql` to replace legacy GUC-only finance ownership policies with the production signed identity verifier. This migration is committed to this branch only and has NOT been applied to production.
+
+## Remaining release gates
+1. Complete CI and DUTSTAR verification on the final branch head, including receipt, finance, support and Playwright suites.
+2. Review the finance RLS migration in staging or a controlled database validation before any production application.
 3. Keep saved-payment methods disabled until encryption lifecycle, owner-scoped policies, exact grants, entitlement checks, method cap, and cross-customer tests pass.
-4. Re-enable support and Playwright CI checks only after validating their fixtures and secrets are present; never disable checks to obtain a green build.
-5. Resolve the Cloudflare preview build failure and run current-head CI plus DUTSTAR verification.
-6. Open review as draft; do not merge or deploy until all release gates pass and the production owner approves.
+4. Reconcile remaining parity items (admin APIs, private vault file handling, push delivery, transfer workflow) in separately reviewed increments.
+5. Keep real-money movement, deposits, withdrawals and external settlement disabled.
+6. Do not merge or deploy until all release gates pass and the production owner explicitly approves.
 
 ## Explicitly out of scope
 - No production database DDL, grants, policies, data or balances changed.
