@@ -1185,6 +1185,57 @@ export default {
       } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
     }
 
+    // Saved payment methods expose only masked metadata. Encrypted account
+    // numbers are never selected or returned by this read endpoint.
+    if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          `SELECT id, method, card_brand, bank_name, account_holder, country,
+                  last_four, created_at
+             FROM public.bank_saved_payment_methods
+            WHERE user_id = $1 AND deleted_at IS NULL
+            ORDER BY created_at DESC
+            LIMIT 20`,
+          [claims.sub],
+        ));
+        return json(result.rows.map((row) => ({
+          id: row.id,
+          method: row.method,
+          ...(row.card_brand ? { cardBrand: row.card_brand } : {}),
+          ...(row.bank_name ? { bankName: row.bank_name } : {}),
+          ...(row.account_holder ? { accountHolder: row.account_holder } : {}),
+          ...(row.country ? { country: row.country } : {}),
+          lastFour: row.last_four,
+          createdAt: new Date(row.created_at as string | Date).toISOString(),
+        })));
+      } catch {
+        return json({ error: "SAVED_PAYMENT_METHODS_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const savedPaymentMethodDeleteMatch = url.pathname.match(
+      /^\\/api\\/bank\\/saved-payment-methods\\/([0-9a-f-]{36})$/i,
+    );
+    if (savedPaymentMethodDeleteMatch && request.method === "DELETE") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerWrite(env, claims.sub, (client) => client.query(
+          `UPDATE public.bank_saved_payment_methods
+              SET deleted_at = now()
+            WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+            RETURNING id`,
+          [savedPaymentMethodDeleteMatch[1], claims.sub],
+        ));
+        if (!result.rows[0]) return json({ error: "SAVED_PAYMENT_METHOD_NOT_FOUND" }, 404);
+        return json({ id: result.rows[0].id, deleted: true });
+      } catch {
+        return json({ error: "SAVED_PAYMENT_METHOD_DELETE_FAILED" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/wallets" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
