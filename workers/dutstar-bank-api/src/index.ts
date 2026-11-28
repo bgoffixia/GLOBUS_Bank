@@ -1490,7 +1490,7 @@ export default {
       const purpose = typeof body.purpose === "string" ? body.purpose.trim() : "";
       const termMonths = Number(body.termMonths);
       if (Object.keys(body).some((key) => !["requestedAmountMinor", "currency", "purpose", "termMonths"].includes(key)) ||
-          !/^[0-9]{1,19}$/.test(amount) || BigInt(amount) <= 0n ||
+          !isValidMinorAmount(amount, false) ||
           !currencies.includes(String(body.currency)) || !purpose || purpose.length > 160 ||
           !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) {
         return json({ error: "INVALID_FINANCE_LOAN_APPLICATION" }, 400);
