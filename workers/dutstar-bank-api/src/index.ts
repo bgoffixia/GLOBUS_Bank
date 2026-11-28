@@ -1216,7 +1216,7 @@ export default {
     }
 
     const savedPaymentMethodDeleteMatch = url.pathname.match(
-      /^\\/api\\/bank\\/saved-payment-methods\\/([0-9a-f-]{36})$/i,
+      /^\/api\/bank\/saved-payment-methods\/([0-9a-f-]{36})$/i,
     );
     if (savedPaymentMethodDeleteMatch && request.method === "DELETE") {
       const claims = await verifyClerkSession(request, env);
