@@ -260,6 +260,14 @@ async function matchesTransactionPin(pin: string, encodedHash: string): Promise<
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+const MAX_SUPPORTED_MINOR_AMOUNT = 9_223_372_036_854_775_807n;
+
+function isValidMinorAmount(value: string, allowZero = true): boolean {
+  if (!/^\d{1,19}$/.test(value)) return false;
+  const amount = BigInt(value);
+  return amount <= MAX_SUPPORTED_MINOR_AMOUNT && (allowZero || amount > 0n);
+}
+
 function moneyMinor(value: string | number | bigint | null | undefined): string {
   const amount = BigInt(value ?? 0);
   const negative = amount < 0n;
@@ -1669,8 +1677,8 @@ export default {
       if (Object.keys(body).some((key) => !["type","name","currency","currentValueMinor","targetAmountMinor","openedOn","notes"].includes(key)) ||
           !["savings","investment"].includes(String(body.type)) ||
           typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 120 ||
-          !currencies.includes(String(body.currency)) || !/^\d{1,19}$/.test(currentValue) ||
-          (target !== null && (!/^\d{1,19}$/.test(target) || BigInt(target) <= 0n)) ||
+          !currencies.includes(String(body.currency)) || !isValidMinorAmount(currentValue) ||
+          (target !== null && !isValidMinorAmount(target, false)) ||
           (body.type === "investment" && target !== null) || !validDate(body.openedOn) ||
           (body.notes !== undefined && body.notes !== null && typeof body.notes !== "string")) {
         return json({ error: "INVALID_FINANCIAL_ACCOUNT" }, 400);
@@ -1717,7 +1725,7 @@ export default {
           if (value === null && key === "targetAmountMinor") values.push(null);
           else {
             const amount = String(value);
-            if (!/^\d{1,19}$/.test(amount) || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_ACCOUNT_AMOUNT" }, 400);
+            if (!isValidMinorAmount(amount, key === "currentValueMinor") || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_ACCOUNT_AMOUNT" }, 400);
             values.push(amount);
           }
           sets.push(`${key === "currentValueMinor" ? "current_value_minor" : "target_amount_minor"} = ${values.length}`);
@@ -1817,12 +1825,12 @@ export default {
       const target = body.targetAmountMinor == null ? null : String(body.targetAmountMinor);
       if (!kinds.includes(String(body.kind)) || !currencies.includes(String(body.currency)) ||
           typeof body.title !== "string" || !body.title.trim() || body.title.length > 160 ||
-          !/^\d+$/.test(amount) || BigInt(amount) < 0n ||
+          !isValidMinorAmount(amount) ||
           (body.kind === "expense" && BigInt(amount) === 0n) ||
           typeof body.recordDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.recordDate) ||
           (body.dueDate != null && (typeof body.dueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate))) ||
           (body.frequency != null && !frequencies.includes(String(body.frequency))) ||
-          (body.kind === "savings" && (!target || !/^\d+$/.test(target) || BigInt(target) <= 0n)) ||
+          (body.kind === "savings" && (!target || !isValidMinorAmount(target, false))) ||
           (body.kind !== "savings" && target !== null)) {
         return json({ error: "INVALID_PERSONAL_FINANCE_RECORD" }, 400);
       }
@@ -1880,7 +1888,7 @@ export default {
       for (const [key, value] of entries) {
         if (key === "amountMinor" || key === "targetAmountMinor") {
           const amount = String(value);
-          if (!/^\d+$/.test(amount)) return json({ error: "INVALID_AMOUNT" }, 400);
+          if (!isValidMinorAmount(amount, key === "amountMinor") || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_AMOUNT" }, 400);
           values.push(amount);
         } else if (key === "status") {
           if (!["active", "paid", "closed"].includes(String(value))) return json({ error: "INVALID_STATUS" }, 400);
