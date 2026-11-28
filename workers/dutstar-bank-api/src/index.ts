@@ -255,10 +255,9 @@ async function withCustomerRead<T>(
       "SELECT set_config('app.clerk_user_id', $1, true)",
       [clerkUserId],
     );
-    if (env.DB_IDENTITY_HMAC_SECRET) {
-      const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
-      await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
-    }
+    if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error("Database identity signing is not configured");
+    const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
+    await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
     const result = await work(client);
     await client.query("COMMIT");
     inTransaction = false;
@@ -359,10 +358,9 @@ async function withCustomerWrite<T>(
     inTransaction = true;
     await client.query("SET LOCAL ROLE dutstar_api");
     await client.query("SELECT set_config('app.clerk_user_id', $1, true)", [clerkUserId]);
-    if (env.DB_IDENTITY_HMAC_SECRET) {
-      const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
-      await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
-    }
+    if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error("Database identity signing is not configured");
+    const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
+    await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
     const result = await work(client);
     await client.query("COMMIT");
     inTransaction = false;
