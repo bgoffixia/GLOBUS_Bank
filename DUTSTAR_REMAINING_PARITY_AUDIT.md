@@ -1,0 +1,49 @@
+# DUTSTAR remaining GLOBUS parity audit
+
+Date: 2026-11-28
+Target: `https://www.bank.dutstar.online`
+Branch: `feature/dutstar-globus-parity`
+
+## Verified baseline
+
+- Layout/viewport branch CI run `46157156470`: success.
+- DUTSTAR verification run `46157156503`: success.
+- These runs validate the current branch workflow; they do not prove every authenticated customer/admin journey works in production.
+- The GLOBUS frontend contains existing page components for the admin workspace, support inbox, private Vault, transfer inquiry, notifications, settings and personal finance. The destination must connect each component to Worker routes and contract-compatible persistence.
+- The Cloudflare Worker currently dispatches customer dashboard/profile/wallet/transactions, transaction PIN, Vault status/session/recovery/Paystack subscription, receipt preferences, exchange rates, notifications/preferences, support conversation list/create and personal finance records/accounts/loan applications.
+- The Worker deliberately rejects all other `/api/bank/admin/*` routes with `ADMIN_API_NOT_MIGRATED` after checking the allowlisted Clerk identity. This is fail-closed behavior and must not be removed until individual admin handlers are implemented.
+
+## Exact remaining backend gaps identified
+
+| Feature | Source GLOBUS behavior | DUTSTAR Worker state | Required work |
+|---|---|---|---|
+| Admin operations | 45 route declarations in `bankAdmin.ts`: summary, users, accounts, ledger, transactions, funding, restrictions, settings, audit, support configuration, Vault access, sensitive account controls | Only `GET /api/bank/admin/access`; other admin paths fail closed | Port handlers individually; use server-verified admin email/role; enforce per-action permission, reason, re-authentication and immutable audit |
+| Saved payment methods | List/create/soft-delete; bank account numbers encrypted; max 10; active Vault entitlement required | No Worker handlers | Port list and soft-delete first; implement create only after encryption key, format validation, Vault entitlement and DB grants are verified |
+| Customer ID lookup | Rate-limited lookup returns account email to support sign-in | No Worker handler | Do not copy email-enumeration behavior as-is; redesign with privacy-preserving masked response or verified recovery flow |
+| Private Vault data | Encrypted private notes, transaction notes, wallet controls, receipt/transfer alert preferences and private files | Status, session, passcode recovery and Paystack subscription exist; data/file feature coverage incomplete | Port each data endpoint with active Vault session and owner-scoped RLS; use private R2 signed access and file validation |
+| Push delivery | Push config/preferences/subscription lifecycle and provider integration | Notification list/read/clear and in-app preferences exist; push subscription/delivery not fully ported | Port subscription ownership, provider credentials, unlink, event dispatch, retry and delivery observability |
+| Support operations | Customer conversations/messages/read state plus admin inbox and support configuration | Customer conversation list/create exist; admin support routes are blocked | Port message history/reply/read state and admin inbox with strict role checks and category access |
+| Transfers | Inquiry pages and request flows, transaction PIN, limits and ledger | Some transaction/PIN/inquiry features exist in source but not all Worker dispatches | Keep as simulated requests only until atomic ledger, idempotency, concurrency, reversal and negative tests pass |
+| Finance workspace | Overview, reports, accounts, records, loan requests | Records/accounts/loan-application base routes exist | Verify report/overview/loan update and withdrawal routes and reconcile all client hooks with Worker response shapes |
+| Private files | Proof/identity/private attachments | R2 binding exists, but route-level owner checks and signed access need completion | Implement private R2 route lifecycle with strict MIME/signature/size limits, short TTL, retention and delete policy |
+
+## Security and infrastructure blocker
+
+The attempt to inspect the target Supabase project's table grants and RLS policies through the connected Supabase tool returned a permission-denied response. No SQL or database mutation was executed. Because saved-payment-method and Vault routes handle sensitive account details, they must not be enabled based on guessed grants or policies. The project owner must restore the connected Supabase tool's database read/write authorization for the GLOBUS BANK project before database-backed feature migrations can be safely applied and verified.
+
+## Acceptance requirements
+
+1. Each API route has a matching OpenAPI schema and generated client operation.
+2. Every customer route verifies Clerk JWT and uses only the verified subject for ownership.
+3. Every admin route independently verifies allowlisted admin identity server-side; browser role claims are never trusted.
+4. All customer-owned rows have restrictive RLS/policies and least-privilege grants for `dutstar_api`.
+5. Sensitive bank details are encrypted at rest; never log or return full account/card numbers.
+6. Vault data routes require a valid, unexpired Vault session and active entitlement.
+7. File access uses private R2 only, with short-lived signed access and owner verification.
+8. Transfer requests remain simulation-only; no wallet credits, external settlement or live money movement is introduced.
+9. Run Worker unit/contract tests, cross-customer isolation tests, negative admin tests, preview browser tests and mobile viewport regression tests.
+10. Merge/deploy only after all tests pass and the database policies have been verified.
+
+## Release status
+
+This branch is not full feature parity and is not production-deployed. The admin fail-closed guard remains intentionally active. No production customer records, wallet balances, GLOBUS production service, DNS or secrets were changed by this audit.
