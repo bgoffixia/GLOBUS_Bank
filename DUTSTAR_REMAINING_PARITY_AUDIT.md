@@ -87,3 +87,12 @@ This branch is not full feature parity and is not production-deployed. The admin
 - This prevents values above PostgreSQL `bigint` maximum from reaching the insert and returning a generic database failure.
 - Commit: `765d4a310d7d343ce868d5b11da634db6c043341`.
 - Validation is pending on the updated branch head. This is branch-only; no production deployment or customer-data change occurred.
+
+## Saved payment method partial port (2026-11-28)
+
+- Added `GET /api/bank/saved-payment-methods` with verified Clerk subject ownership, a 20-row cap, and a projection limited to masked metadata. The encrypted account-number column is deliberately not selected or returned.
+- Added `DELETE /api/bank/saved-payment-methods/:id` as an owner-scoped soft delete; a customer cannot delete another customer's method by supplying its ID.
+- Creation remains disabled: it requires a verified encryption-key lifecycle, active Vault entitlement checks, a strict 10-method transaction cap, and confirmed database grants/RLS policies.
+- The current `dutstar_api` role and table policies still need to be verified for `bank_saved_payment_methods`. These handlers catch database authorization failures and return 503; they must not be described as production-ready until policy/grant and cross-customer tests pass.
+- Commit: `08c8905e6553e48786d7e1f1d720846f66e2aae9`.
+- No migration was applied and no production deployment occurred.
