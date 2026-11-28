@@ -142,3 +142,14 @@ Use a signed, short-lived Worker-to-Postgres identity context instead of trustin
 - This milestone is an authorization design and metadata audit only. No database DDL, grants, policies, secret values, customer data, Worker bindings, or production deployment were changed.
 - Do not apply a policy that trusts only `current_setting('app.clerk_user_id')`, and do not grant broad table access to make the saved-payment routes return 200.
 - Keep PR #35 draft and unmerged. Saved payment methods, admin operations, Vault private data and other sensitive routes remain blocked until the signed-context boundary and cross-customer isolation tests are implemented and verified.
+
+
+## Signed database identity implementation staging (2026-11-28)
+
+- Added Worker-side HMAC signing for a 90-second identity envelope derived only from the already-verified Clerk subject. The token is passed in transaction-local `app.dutstar_identity_token` only when the Worker secret `DB_IDENTITY_HMAC_SECRET` is configured.
+- Existing `app.clerk_user_id` setup remains temporarily for compatibility with the current RLS policies. The new token setting is inert until the matching database verifier/policies are installed; do not mistake this staged code for completed enforcement.
+- Added a reviewed SQL draft at `supabase/drafts/20261128_signed_worker_identity_rls_draft.sql`. It creates a private verifier, replaces the reviewed customer ownership policies to call the verifier, and grants only masked saved-payment metadata SELECT plus soft-delete `deleted_at` UPDATE (no INSERT and no encrypted account-number access).
+- Commits: Worker signer `18b272af65704ab6573edecbd3c5be1b5acef93e`; base64url correction `c056ba8b999988c3a7486f58afc69f7d60313254`; SQL draft `5cb9083c609f26741abddf88dbdc8bee62b04984`.
+- The SQL is deliberately under `supabase/drafts`, not the executable migrations directory. It has NOT been applied.
+- The same high-entropy secret must be provisioned independently as a Cloudflare Worker secret and as a private DB-side secret before enabling the verifier. No secret was generated, transmitted, stored, or configured in this staging step.
+- Required before activation: validate the SQL against a disposable Supabase branch, add tests for valid/invalid/expired/tampered signatures and cross-customer isolation, confirm the production DB connection role/privileges, provision the paired secret securely, then apply the migration and deploy in a coordinated release. Production remains unchanged.
