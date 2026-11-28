@@ -14,6 +14,7 @@ export interface Env {
   CLERK_SECRET_KEY?: string;
   DUTSTAR_ADMIN_EMAILS?: string;
   SESSION_SECRET?: string;
+  DB_IDENTITY_HMAC_SECRET?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -197,6 +198,41 @@ async function checkDatabase(env: Env): Promise<boolean> {
 
 type DbClient = InstanceType<typeof Client>;
 
+function encodeBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").split("+").join("-").split("/").join("_");
+}
+
+/**
+ * Signs the already-verified Clerk subject for PostgreSQL RLS.
+ * The database reads the matching key from Supabase Vault. Never accept
+ * a subject from request parameters or client-controlled identity headers.
+ */
+async function createDatabaseIdentityToken(clerkUserId: string, secret: string): Promise<string> {
+  if (secret.length < 32) throw new Error("Database identity signing secret is invalid");
+  const now = Math.floor(Date.now() / 1000);
+  const payload = encodeBase64Url(new TextEncoder().encode(JSON.stringify({
+    sub: clerkUserId,
+    iat: now,
+    exp: now + 90,
+  })));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(payload),
+  ));
+  const signatureHex = Array.from(signature, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${payload}.${signatureHex}`;
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -218,6 +254,10 @@ async function withCustomerRead<T>(
       "SELECT set_config('app.clerk_user_id', $1, true)",
       [clerkUserId],
     );
+    if (env.DB_IDENTITY_HMAC_SECRET) {
+      const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
+      await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
+    }
     const result = await work(client);
     await client.query("COMMIT");
     inTransaction = false;
@@ -310,6 +350,10 @@ async function withCustomerWrite<T>(
     inTransaction = true;
     await client.query("SET LOCAL ROLE dutstar_api");
     await client.query("SELECT set_config('app.clerk_user_id', $1, true)", [clerkUserId]);
+    if (env.DB_IDENTITY_HMAC_SECRET) {
+      const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
+      await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
+    }
     const result = await work(client);
     await client.query("COMMIT");
     inTransaction = false;
