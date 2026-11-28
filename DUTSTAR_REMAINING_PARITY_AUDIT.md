@@ -52,6 +52,14 @@ The attempt to inspect the target Supabase project's table grants and RLS polici
 - Supabase metadata inspection confirms the six reviewed sensitive tables have no `dutstar_api` grants except SELECT on `bank_vault_admin_entitlements`. No public/authenticated grants or policies were added by this work. Saved payment methods, push subscriptions, Vault notes, identity documents and international transfer requests remain blocked pending route implementation, encryption design and least-privilege policy validation.
 - This update is branch-only; no production deployment has occurred.
 
+## Additional implementation update (2026-11-28)
+
+- Fixed incorrectly double-escaped digit/date patterns in Personal Finance savings/investment account create/update validation and Paystack subscription plan amount validation.
+- Before this fix, valid numeric values and ISO dates could be rejected because the regular expressions matched a literal backslash followed by `d`, rather than digits.
+- Commit: `ab3d06a4378a59d5c582e43682dcff8ea7c9afd3`.
+- CI run `46159381800` and DUTSTAR verification run `46159381798` were triggered for this commit. Results must pass before release.
+- This correction does not enable transfers, deposits, withdrawals or any live-money movement.
+
 ## Release status
 
 This branch is not full feature parity and is not production-deployed. The admin fail-closed guard remains intentionally active. No production customer records, wallet balances, GLOBUS production service, DNS or secrets were changed by this audit.
