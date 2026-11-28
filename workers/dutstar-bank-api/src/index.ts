@@ -1567,14 +1567,14 @@ export default {
       const currentValue = typeof body.currentValueMinor === "string" ? body.currentValueMinor : "";
       const target = body.targetAmountMinor == null ? null : String(body.targetAmountMinor);
       const validDate = (value: unknown) => typeof value === "string" &&
-        /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value) &&
         Number.isFinite(new Date(value + "T00:00:00.000Z").getTime()) &&
         new Date(value + "T00:00:00.000Z").toISOString().slice(0, 10) === value;
       if (Object.keys(body).some((key) => !["type","name","currency","currentValueMinor","targetAmountMinor","openedOn","notes"].includes(key)) ||
           !["savings","investment"].includes(String(body.type)) ||
           typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 120 ||
-          !currencies.includes(String(body.currency)) || !/^\\d{1,19}$/.test(currentValue) ||
-          (target !== null && (!/^\\d{1,19}$/.test(target) || BigInt(target) <= 0n)) ||
+          !currencies.includes(String(body.currency)) || !/^\d{1,19}$/.test(currentValue) ||
+          (target !== null && (!/^\d{1,19}$/.test(target) || BigInt(target) <= 0n)) ||
           (body.type === "investment" && target !== null) || !validDate(body.openedOn) ||
           (body.notes !== undefined && body.notes !== null && typeof body.notes !== "string")) {
         return json({ error: "INVALID_FINANCIAL_ACCOUNT" }, 400);
@@ -1621,7 +1621,7 @@ export default {
           if (value === null && key === "targetAmountMinor") values.push(null);
           else {
             const amount = String(value);
-            if (!/^\\d{1,19}$/.test(amount) || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_ACCOUNT_AMOUNT" }, 400);
+            if (!/^\d{1,19}$/.test(amount) || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_ACCOUNT_AMOUNT" }, 400);
             values.push(amount);
           }
           sets.push(`${key === "currentValueMinor" ? "current_value_minor" : "target_amount_minor"} = ${values.length}`);
@@ -1846,7 +1846,7 @@ export default {
             [planCode],
           );
           const selected = plan.rows[0];
-          if (!selected || !/^\\d{1,12}$/.test(String(selected.amount_minor)) ||
+          if (!selected || !/^\d{1,12}$/.test(String(selected.amount_minor)) ||
               !Number.isInteger(Number(selected.duration_days)) || Number(selected.duration_days) < 1 ||
               Number(selected.duration_days) > 366) return { planMissing: true as const };
           const reference = "DUTSTAR_VAULT_" + crypto.randomUUID().replace(/-/g, "");
