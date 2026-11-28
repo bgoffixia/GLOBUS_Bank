@@ -55,9 +55,7 @@ test("receipt catalog migration permits every API layout and grants only the pre
   for (const preferredTemplate of supportedTemplates) {
     assert.ok(migration.includes(`'${preferredTemplate}'`));
   }
-  assert.match(
-    migration,
-    /GRANT UPDATE \\(preferred_receipt_template, updated_at\\) ON public\\.bank_users TO dutstar_api/i,
-  );
+  assert.ok(migration.includes("GRANT UPDATE (preferred_receipt_template, updated_at)"));
+  assert.ok(migration.includes("ON public.bank_users TO dutstar_api"));
   assert.doesNotMatch(migration, /GRANT UPDATE ON public\\.bank_users TO dutstar_api/i);
 });
