@@ -44,6 +44,14 @@ The attempt to inspect the target Supabase project's table grants and RLS polici
 9. Run Worker unit/contract tests, cross-customer isolation tests, negative admin tests, preview browser tests and mobile viewport regression tests.
 10. Merge/deploy only after all tests pass and the database policies have been verified.
 
+## Latest implementation update (2026-11-28)
+
+- Fixed a customer entitlement-state mismatch in the Worker profile/dashboard payload. The previous implementation always returned `vaultAccessActive: false` and `vaultAccessSource: "none"`, even when the customer had a valid active admin entitlement or unexpired Paystack Vault subscription.
+- The customer profile query now checks only the signed-in customer's unexpired admin entitlement, and both `GET /api/bank/me` and `GET /api/bank/dashboard` return the correct access state/source. It does not grant or modify entitlements.
+- Commit: `2d05ef8616ce313681e1b025413d6038f20937a3`.
+- Supabase metadata inspection confirms the six reviewed sensitive tables have no `dutstar_api` grants except SELECT on `bank_vault_admin_entitlements`. No public/authenticated grants or policies were added by this work. Saved payment methods, push subscriptions, Vault notes, identity documents and international transfer requests remain blocked pending route implementation, encryption design and least-privilege policy validation.
+- This update is branch-only; no production deployment has occurred.
+
 ## Release status
 
 This branch is not full feature parity and is not production-deployed. The admin fail-closed guard remains intentionally active. No production customer records, wallet balances, GLOBUS production service, DNS or secrets were changed by this audit.
