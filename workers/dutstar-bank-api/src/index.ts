@@ -332,6 +332,11 @@ async function customerProfile(client: DbClient, clerkUserId: string) {
             (transaction_pin_hash IS NOT NULL) AS transaction_pin_configured,
             account_status, admin_account_tier, testing_mode_disabled,
             vault_subscription_status, vault_subscription_expires_at,
+            EXISTS (
+              SELECT 1 FROM public.bank_vault_admin_entitlements grant_row
+               WHERE grant_row.user_id = bank_users.id
+                 AND (grant_row.expires_at IS NULL OR grant_row.expires_at > now())
+            ) AS vault_admin_grant_active,
             created_at,
             ARRAY(SELECT x.restriction_type FROM public.bank_restrictions x WHERE x.user_id = bank_users.id AND x.wallet_id IS NULL AND x.status = 'active' AND x.effective_at <= now() AND (x.expires_at IS NULL OR x.expires_at > now())) AS active_restrictions
        FROM public.bank_users
@@ -639,7 +644,13 @@ export default {
               transactionPinConfigured: Boolean(profile.transaction_pin_configured),
               accountStatus,
               vaultSubscriptionActive: profile.vault_subscription_status === "active" && profile.vault_subscription_expires_at && new Date(profile.vault_subscription_expires_at).getTime() > Date.now(),
-              vaultAccessActive: false, vaultAccessSource: "none",
+              vaultAccessActive: Boolean(profile.vault_admin_grant_active) ||
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now()),
+              vaultAccessSource: Boolean(profile.vault_admin_grant_active) ? "admin_grant" :
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now())
+                  ? "paystack_subscription" : "none",
               depositAllowed: false, withdrawalAllowed: false,
               accountTier: { id: tierId, name: tierNames[tierId], source: profile.admin_account_tier ? "admin_assignment" : "default" },
               testingMode: false,
@@ -691,7 +702,13 @@ export default {
           transactionPinConfigured: Boolean(profile.transaction_pin_configured),
           accountStatus: profile.account_status === "suspended" || profile.active_restrictions.includes("suspend_user") ? "suspended" : profile.account_status === "restricted" || profile.active_restrictions.length > 0 ? "restricted" : "active",
           vaultSubscriptionActive: profile.vault_subscription_status === "active" && profile.vault_subscription_expires_at && new Date(profile.vault_subscription_expires_at).getTime() > Date.now(),
-          vaultAccessActive: false, vaultAccessSource: "none",
+          vaultAccessActive: Boolean(profile.vault_admin_grant_active) ||
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now()),
+              vaultAccessSource: Boolean(profile.vault_admin_grant_active) ? "admin_grant" :
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now())
+                  ? "paystack_subscription" : "none",
           depositAllowed: false, withdrawalAllowed: false,
           accountTier: { id: ["silver","gold","bronze"].includes(profile.admin_account_tier) ? profile.admin_account_tier : "standard", name: ({standard:"Standard 🏦",silver:"Silver",gold:"Gold",bronze:"Bronze"} as Record<string,string>)[profile.admin_account_tier] ?? "Standard 🏦", source: profile.admin_account_tier ? "admin_assignment" : "default" },
           createdAt: profile.created_at,
