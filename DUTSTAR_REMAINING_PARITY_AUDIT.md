@@ -103,3 +103,10 @@ This branch is not full feature parity and is not production-deployed. The admin
 - Corrected the matcher to `/^\\/api\\/bank\\/saved-payment-methods\\/([0-9a-f-]{36})$/i` in source form (single escaped slash separators).
 - Commit: `1c25dde651b06e1546b5bfcf160f7ed49b6829df`.
 - The rerun on this commit is pending; do not treat the fix as verified until CI and Worker dry-run pass.
+
+## Supabase access audit (2026-11-28)
+
+- Supabase security advisor reports 10 public tables with RLS enabled and no policies, including `bank_saved_payment_methods`, `bank_admin_settings`, `bank_audit_logs`, `bank_push_subscriptions`, and `bank_vault_transaction_notes`.
+- `bank_saved_payment_methods` has RLS enabled, no policies, and no direct table grants to `dutstar_api`; the role therefore cannot execute the new Worker SELECT/UPDATE queries. These endpoints fail closed with 503 until the database access model is deliberately redesigned and tested.
+- Existing Worker transaction helpers use `SET LOCAL ROLE dutstar_api` plus `set_config('app.clerk_user_id', ...)`. A policy trusting only that caller-settable GUC is not a sufficient trust boundary against compromise of the API role. Do not create such a policy or broadly grant table access as a quick fix.
+- Required next step: establish a non-spoofable, least-privilege DB authorization boundary (e.g. a dedicated narrowly scoped DB role/connection credential and carefully scoped SQL privileges/policies), then test cross-customer isolation under the actual Worker role. No database changes were made.
