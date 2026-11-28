@@ -1537,6 +1537,102 @@ export default {
       } catch { return json({ error: "FINANCE_LOAN_APPLICATION_WITHDRAW_FAILED" }, 503); }
     }
 
+    // Finance overview mirrors the source store's period summaries, trend,
+    // category breakdown and six most recent expenses. All reads are owner-scoped.
+    if (url.pathname === "/api/bank/personal-finance/overview" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const period = url.searchParams.get("period") ?? "month";
+      if (!["month", "quarter", "year"].includes(period)) {
+        return json({ error: "INVALID_PERIOD" }, 400);
+      }
+      const now = new Date();
+      const year = now.getUTCFullYear();
+      const month = now.getUTCMonth();
+      const startMonth = period === "year" ? 0 :
+        period === "quarter" ? Math.floor(month / 3) * 3 : month;
+      const startDate = new Date(Date.UTC(year, startMonth, 1)).toISOString().slice(0, 10);
+      const trendBucket = period === "month"
+        ? "to_char(record_date, 'YYYY-MM-DD')"
+        : "to_char(record_date, 'YYYY-MM')";
+      try {
+        const overview = await withCustomerRead(env, claims.sub, async (client) => {
+          const currencySummaries = await client.query(
+            `SELECT currency,
+                    COALESCE(SUM(CASE WHEN kind = 'expense' AND record_date >= $2 THEN amount_minor ELSE 0 END), 0)::text AS expenses_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'savings' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS savings_balance_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'savings' AND status = 'active' THEN target_amount_minor ELSE 0 END), 0)::text AS savings_target_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'investment' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS investment_value_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'loan' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS loan_balance_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'bill' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS unpaid_bills_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1
+              GROUP BY currency
+              ORDER BY currency`,
+            [claims.sub, startDate],
+          );
+          const expenseTrend = await client.query(
+            `SELECT ${trendBucket} AS period, currency,
+                    COALESCE(SUM(amount_minor), 0)::text AS amount_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'expense' AND record_date >= $2
+              GROUP BY period, currency
+              ORDER BY period, currency`,
+            [claims.sub, startDate],
+          );
+          const expenseCategories = await client.query(
+            `SELECT COALESCE(NULLIF(btrim(category), ''), 'Uncategorized') AS category,
+                    currency, COALESCE(SUM(amount_minor), 0)::text AS amount_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'expense' AND record_date >= $2
+              GROUP BY category, currency
+              ORDER BY SUM(amount_minor) DESC`,
+            [claims.sub, startDate],
+          );
+          const recentExpenses = await client.query(
+            `SELECT id, kind, title, category, currency, amount_minor::text,
+                    target_amount_minor::text, record_date, due_date, frequency,
+                    status, notes, created_at, updated_at
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'expense'
+              ORDER BY record_date DESC, created_at DESC
+              LIMIT 6`,
+            [claims.sub],
+          );
+          return { currencySummaries: currencySummaries.rows,
+            expenseTrend: expenseTrend.rows, expenseCategories: expenseCategories.rows,
+            recentExpenses: recentExpenses.rows };
+        });
+        return json({
+          period,
+          currencySummaries: overview.currencySummaries.map((row) => ({
+            currency: row.currency,
+            expensesMinor: String(row.expenses_minor),
+            savingsBalanceMinor: String(row.savings_balance_minor),
+            savingsTargetMinor: String(row.savings_target_minor),
+            investmentValueMinor: String(row.investment_value_minor),
+            loanBalanceMinor: String(row.loan_balance_minor),
+            unpaidBillsMinor: String(row.unpaid_bills_minor),
+          })),
+          expenseTrend: overview.expenseTrend.map((row) => ({
+            period: row.period, currency: row.currency, amountMinor: String(row.amount_minor),
+          })),
+          expenseCategories: overview.expenseCategories.map((row) => ({
+            category: row.category, currency: row.currency, amountMinor: String(row.amount_minor),
+          })),
+          recentExpenses: overview.recentExpenses.map((row) => ({
+            id: row.id, kind: row.kind, title: row.title, category: row.category,
+            currency: row.currency, amountMinor: String(row.amount_minor),
+            targetAmountMinor: row.target_amount_minor === null ? null : String(row.target_amount_minor),
+            recordDate: row.record_date, dueDate: row.due_date, frequency: row.frequency,
+            status: row.status, notes: row.notes, createdAt: row.created_at, updatedAt: row.updated_at,
+          })),
+        });
+      } catch {
+        return json({ error: "PERSONAL_FINANCE_OVERVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/personal-finance/accounts" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
