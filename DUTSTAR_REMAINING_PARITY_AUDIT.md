@@ -69,6 +69,14 @@ The attempt to inspect the target Supabase project's table grants and RLS polici
 - Commits: `00400540c6f89771468c28bd1b5625554762f734`, `24ae1bd38dc79a8171b35d9ec5e0307da0ebe1ce`.
 - The overview endpoint and these latest Worker commits still require a successful Worker typecheck/dry-run and authenticated customer contract tests. No production deployment has occurred.
 
+## Finance validation hardening (2026-11-28)
+
+- Added signed-64-bit minor-unit bounds to Personal Finance account and record writes to match PostgreSQL bigint storage and prevent valid-looking oversized values from failing as generic database errors.
+- Kept zero allowed for current values and expense amounts where source rules allow it; target amounts remain strictly positive.
+- Restored explicit support for clearing a nullable savings target in Personal Finance record updates.
+- Commit: `7060708ddf535403cfa01b740ae701cd9c7080dd` and `c54e7ebbb9ecc4c6e48a9c4655cc48eca1335320`.
+- These changes are branch-only and await latest-commit CI/Worker dry-run and authenticated contract tests.
+
 ## Release status
 
 This branch is not full feature parity and is not production-deployed. The admin fail-closed guard remains intentionally active. No production customer records, wallet balances, GLOBUS production service, DNS or secrets were changed by this audit.
