@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   GetBankReceiptPreferencesResponse,
   UpdateBankReceiptPreferencesBody,
 } from "@workspace/api-zod";
+
+const migration = readFileSync(
+  new URL("../../../lib/db/migrations/20261128_dutstar_receipt_preferences_full_catalog.sql", import.meta.url),
+  "utf8",
+);
 
 const supportedTemplates = [
   "standard",
@@ -43,4 +49,15 @@ test("receipt preference API rejects unknown layouts and malformed payloads", ()
     false,
   );
   assert.equal(UpdateBankReceiptPreferencesBody.safeParse({}).success, false);
+});
+
+test("receipt catalog migration permits every API layout and grants only the preference columns", () => {
+  for (const preferredTemplate of supportedTemplates) {
+    assert.ok(migration.includes(`'${preferredTemplate}'`));
+  }
+  assert.match(
+    migration,
+    /GRANT UPDATE \\(preferred_receipt_template, updated_at\\) ON public\\.bank_users TO dutstar_api/i,
+  );
+  assert.doesNotMatch(migration, /GRANT UPDATE ON public\\.bank_users TO dutstar_api/i);
 });
