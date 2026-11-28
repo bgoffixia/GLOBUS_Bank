@@ -80,6 +80,17 @@ The previous tracker is superseded by this inventory. Do not assume a feature is
 - Added `DUTSTAR_GLOBUS_LAYOUT_WORKFLOW_PARITY.md` with the source/destination comparison and device/browser acceptance matrix.
 - These are branch-only UI changes pending CI and viewport/browser acceptance; no production deployment has occurred.
 
+
+## Remaining parity audit (2026-11-28)
+
+- The layout/viewport branch checks subsequently completed successfully: CI run `46157156470` and DUTSTAR verification run `46157156503`.
+- Added `DUTSTAR_REMAINING_PARITY_AUDIT.md` with the current Worker dispatch inventory, the 45 source admin route declarations, missing backend operations, and required acceptance/security tests.
+- Confirmed the Worker admin API guard is intentionally fail-closed: it verifies allowlisted Clerk identity and returns `ADMIN_API_NOT_MIGRATED` for admin data operations. Do not remove this guard until individual endpoints and negative authorization tests are implemented.
+- Confirmed saved payment method source behavior stores encrypted bank account numbers and requires active Vault entitlement; this must not be ported using plaintext storage.
+- Customer ID lookup in the source reveals an email after a rate-limited lookup. This is not being copied without a privacy-preserving redesign because it can enable account enumeration.
+- A read-only inspection of target Supabase table grants and RLS policies was denied by the connected Supabase tool. No SQL or database change was executed. Database-backed feature work requiring new grants/policies is blocked until access is restored and current policies are verified.
+- Full feature parity remains incomplete and this branch remains undeployed. No production customer data, balances, DNS, secrets or GLOBUS production service were changed.
+
 ## Current known state
 
 The latest main commit adds the authenticated Vault status endpoint; its CI and DUTSTAR Worker deployment workflows passed. The Worker also contains additional features beyond the old read-only tracker, but full route parity remains incomplete. This branch is a safe integration workspace; no production traffic, DNS or GLOBUS service is changed by creating it.
