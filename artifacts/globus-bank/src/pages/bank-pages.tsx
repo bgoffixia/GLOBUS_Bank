@@ -174,7 +174,7 @@ export function HomePage() {
                 <span className="inline-flex items-center gap-2"><Globe2 size={15} className="text-[#078e91]" />{t('Multi-currency workspace')}</span>
               </div>
             </div>
-            <div className="dutstar-reveal dutstar-reveal-late relative mx-auto w-full max-w-[590px]">
+            <div data-testid="landing-hero-institute-photo" className="dutstar-reveal dutstar-reveal-late relative mx-auto w-full max-w-[590px]">
               <div className="absolute -inset-8 rounded-[42px] bg-gradient-to-br from-[#c9eeeb]/65 via-white/30 to-[#d8e6fa]/75 blur-3xl" />
               <img
                 src={`${import.meta.env.BASE_URL}dutstar-hero-artwork.svg`}
