@@ -60,6 +60,15 @@ The attempt to inspect the target Supabase project's table grants and RLS polici
 - CI run `46159381800` and DUTSTAR verification run `46159381798` were triggered for this commit. Results must pass before release.
 - This correction does not enable transfers, deposits, withdrawals or any live-money movement.
 
+## Personal Finance parity update (2026-11-28)
+
+- Added authenticated `GET /api/bank/personal-finance/overview?period=month|quarter|year`.
+- The endpoint mirrors the source Personal Finance store: currency summaries, period expense trend, expense categories and six most recent expenses.
+- Every query is scoped to the verified Clerk subject and runs in a read-only transaction under `dutstar_api`; period selection is allowlisted and SQL grouping expressions are selected from fixed server-side strings.
+- Corrected the expense category grouping so blank/null categories aggregate consistently as `Uncategorized`.
+- Commits: `00400540c6f89771468c28bd1b5625554762f734`, `24ae1bd38dc79a8171b35d9ec5e0307da0ebe1ce`.
+- The overview endpoint and these latest Worker commits still require a successful Worker typecheck/dry-run and authenticated customer contract tests. No production deployment has occurred.
+
 ## Release status
 
 This branch is not full feature parity and is not production-deployed. The admin fail-closed guard remains intentionally active. No production customer records, wallet balances, GLOBUS production service, DNS or secrets were changed by this audit.
