@@ -1926,7 +1926,7 @@ export default {
           typeof body.recordDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.recordDate) ||
           (body.dueDate != null && (typeof body.dueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate))) ||
           (body.frequency != null && !frequencies.includes(String(body.frequency))) ||
-          (body.kind === "savings" && (!target || !/^\d+$/.test(target) || BigInt(target) <= 0n)) ||
+          (body.kind === "savings" && (!target || !isValidMinorAmount(target, false))) ||
           (body.kind !== "savings" && target !== null)) {
         return json({ error: "INVALID_PERSONAL_FINANCE_RECORD" }, 400);
       }
@@ -1983,9 +1983,16 @@ export default {
       const values: unknown[] = [personalFinanceRecordMatch[1], claims.sub];
       for (const [key, value] of entries) {
         if (key === "amountMinor" || key === "targetAmountMinor") {
-          const amount = String(value);
-          if (!isValidMinorAmount(amount, key === "amountMinor")) return json({ error: "INVALID_AMOUNT" }, 400);
-          values.push(amount);
+          if (key === "targetAmountMinor" && value === null) {
+            values.push(null);
+          } else {
+            const amount = String(value);
+            if (!isValidMinorAmount(amount, key === "amountMinor") ||
+                (key === "targetAmountMinor" && BigInt(amount) <= 0n)) {
+              return json({ error: "INVALID_AMOUNT" }, 400);
+            }
+            values.push(amount);
+          }
         } else if (key === "status") {
           if (!["active", "paid", "closed"].includes(String(value))) return json({ error: "INVALID_STATUS" }, 400);
           values.push(value);
