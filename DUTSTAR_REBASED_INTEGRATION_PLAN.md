@@ -25,6 +25,9 @@ Status: integration branch created from current `main`; no production changes.
 - Worker adds authenticated receipt preference GET/PATCH, read-only exchange-rate GET, Personal Finance overview GET, signed-64-bit minor-unit validation, and accurate Private Vault entitlement reporting.
 - Worker changes preserve the current-main HMAC signer and set the signed identity transaction context.
 - Added migration `20261128212000_dutstar_signed_identity_finance_rls.sql` to replace legacy GUC-only finance ownership policies with the production signed identity verifier. This migration is committed to this branch only and has NOT been applied to production.
+- Extended the signed-identity migration to all remaining customer-owned Worker policies found in the live audit: ledger entries, notifications, restrictions, sandbox requests, support conversations/messages, Vault passcode reset tokens, Paystack event records, and Vault sessions. Existing operation scopes and support-category restrictions are preserved. Branch-only; NOT applied to production.
+- Added receipt catalog migration `20261128_dutstar_receipt_preferences_full_catalog.sql` to align the database constraint with all 11 API-supported layouts and grant the Worker only the `preferred_receipt_template` and `updated_at` columns. Live audit confirmed the 11-value constraint already exists, but the Worker column-level UPDATE grant is missing. Branch-only; NOT applied to production.
+- Added regression assertions for the full receipt catalog and all signed-identity policies in the follow-on migration.
 
 ## Remaining release gates
 1. Complete CI and DUTSTAR verification on the final branch head, including receipt, finance, support and Playwright suites.
