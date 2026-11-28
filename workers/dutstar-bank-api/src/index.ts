@@ -1096,6 +1096,70 @@ export default {
       } catch { return json({ error: "VAULT_SESSION_LOCK_UNAVAILABLE" }, 503); }
     }
 
+    // Customer receipt preferences are scoped to the verified Clerk subject.
+    // Values intentionally match the shared API ReceiptTemplate enum.
+    if (url.pathname === "/api/bank/receipt-preferences" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          "SELECT preferred_receipt_template FROM public.bank_users WHERE id = $1 LIMIT 1",
+          [claims.sub],
+        ));
+        const row = result.rows[0];
+        if (!row) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
+          "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
+          "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
+        const preferredTemplate = allowed.includes(String(row.preferred_receipt_template))
+          ? String(row.preferred_receipt_template) : "standard";
+        return json({ preferredTemplate });
+      } catch { return json({ error: "RECEIPT_PREFERENCES_UNAVAILABLE" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/receipt-preferences" && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
+        "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
+        "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
+      if (Object.keys(body).length !== 1 || !allowed.includes(String(body.preferredTemplate))) {
+        return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
+      }
+      try {
+        const result = await withCustomerWrite(env, claims.sub, (client) => client.query(
+          `UPDATE public.bank_users SET preferred_receipt_template = $2, updated_at = now()
+            WHERE id = $1 RETURNING preferred_receipt_template`,
+          [claims.sub, body.preferredTemplate],
+        ));
+        if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        return json({ preferredTemplate: result.rows[0].preferred_receipt_template });
+      } catch { return json({ error: "RECEIPT_PREFERENCES_UPDATE_FAILED" }, 503); }
+    }
+
+    // Exchange-rate table is customer-readable; rates are informational only.
+    // No conversion or balance mutation is performed by this endpoint.
+    if (url.pathname === "/api/bank/exchange-rates" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          `SELECT source_currency, destination_currency, rate::text, updated_at
+             FROM public.bank_exchange_rates
+            ORDER BY source_currency, destination_currency`,
+        ));
+        return json(result.rows.map((row) => ({
+          sourceCurrency: row.source_currency,
+          destinationCurrency: row.destination_currency,
+          rate: String(row.rate),
+          updatedAt: row.updated_at,
+        })));
+      } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
+    }
+
     if (url.pathname === "/api/bank/wallets" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
