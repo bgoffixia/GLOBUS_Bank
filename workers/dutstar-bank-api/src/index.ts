@@ -15,6 +15,7 @@ export interface Env {
   DUTSTAR_ADMIN_EMAILS?: string;
   SESSION_SECRET?: string;
   DB_IDENTITY_HMAC_SECRET?: string;
+  // Production signing context is enabled only after the matching Vault secret is provisioned.
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
   RESEND_API_KEY?: string;
