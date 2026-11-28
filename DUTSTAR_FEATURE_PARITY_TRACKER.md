@@ -1,90 +1,69 @@
-# DUTSTAR BANK feature-parity implementation tracker
+# DUTSTAR BANK — GLOBUS feature parity tracker
 
-Status: implementation tracker for the staged migration branch. This is not a production-readiness or live-banking certification.
+Status: staged integration work; not a production-readiness or live-banking certification.
+Baseline: `main` at `4c593bf86487224659eb20c2e3b7a08f426f0866` (2026-11-28).
+Integration branch: `feature/dutstar-globus-parity`.
+Target: `https://www.bank.dutstar.online`.
+Source implementation: `artifacts/api-server/src/routes`.
+Destination runtime: Cloudflare Worker `workers/dutstar-bank-api/src/index.ts`, Vite SPA, Clerk and Supabase PostgreSQL.
 
-Source repository: `bgoffixia/GLOBUS_Bank`
-Migration branch: `migration/dutstar-cloudflare`
-Current verified commit at tracker creation: `4ddbbb97c53c52e4b22be2379f4893b30275a901`
-Target: `https://www.bank.dutstar.online`
-Legacy production: GLOBUS remains unchanged.
+## Inventory findings
 
-## Verified migration baseline
+The recovered Express source contains approximately 120 route declarations across customer banking, administration and personal finance modules. The current Worker already contains customer profile provisioning and updates, dashboard, wallets, transactions, transaction PIN setup, Vault session/status/passcode recovery, Paystack subscription initialize/verify/webhook, notifications, support conversation list/create, personal-finance records/accounts/loan applications, and admin access checks. A route-name comparison is only a screening aid: dynamic route patterns, method aliases, request/response contracts and UI wiring require individual verification.
 
-- Latest branch CI run: passed (run 46052209259).
-- Latest DUTSTAR verification run: passed (run 46052209263).
-- Typecheck, frontend production build, Worker/static-asset dry-run, and existing CI regression suite passed on the current branch head.
-- Worker source implements authenticated, read-only routes: `GET /api/session`, `GET /api/bank/me`, `GET /api/bank/dashboard`, `GET /api/bank/wallets`, and `GET /api/bank/transactions`.
-- Other `/api/*` routes deliberately return `503 BANKING_API_NOT_READY`.
-- Customer read queries use verified Clerk JWT subject, parameterized SQL, a transaction-local customer context, and the non-login `dutstar_api` database role.
-- Live database audit confirms `dutstar_api` is NOLOGIN, NOSUPERUSER, NOBYPASSRLS. Its current grants are read-only and limited to the read-model tables. Seven read policies exist for profile, wallets, transactions, ledger entries, restrictions, sandbox requests, and exchange rates.
-- RLS is enabled on all 27 `bank_*` tables. Public API roles still have legacy table grants, but no broad customer policies; RLS therefore remains an important control and must be retested after any policy/grant change.
-- The current Worker explicitly reports vault access, deposits, and withdrawals as disabled. The current API is not a real-money banking or settlement system.
+The previous tracker is superseded by this inventory. Do not assume a feature is complete merely because a route exists.
 
-## Feature parity matrix
+## Integration scope
 
-| GLOBUS feature area | DUTSTAR migration state | Required completion work |
-|---|---|---|
-| Branding, landing page, authentication screens | Partially ported | Complete browser testing on canonical DUTSTAR domain; verify all links, redirects, PWA assets, and mobile layouts |
-| Clerk registration, login, session, OTP | Infrastructure configured; Worker JWT validation implemented | End-to-end Clerk sign-in/sign-up, email OTP, recovery, session expiry/revocation, allowed-origin and callback tests |
-| Customer profile | Read-only API route implemented | Verify profile field mapping, customer linking, updates, validation, and audit trail |
-| Dashboard | Read-only dashboard API implemented | Wire frontend to Worker API and test empty/new/existing accounts, restrictions, tiers, and error states |
-| Wallets and balances | Read-only wallet API implemented; balance derived from ledger | Reconcile all currencies and ledger-derived balances against source; verify pending/reserved amounts |
-| Transaction history and receipts | Read-only transaction API implemented | Verify filtering, pagination, receipt templates, PDF generation, privacy and historical compatibility |
-| Internal transfers | Not ported; source legacy API deliberately disabled | Implement simulation-only transfer workflow with PIN checks, atomic double-entry ledger, idempotency, limits, reversal and audit tests |
-| Deposits and withdrawals | Disabled; no verified live settlement | Port simulation request workflow only; live money movement requires separately approved regulated provider, settlement/reconciliation and compliance controls |
-| Transaction PIN | Not ported to Worker | Port secure hash/verify, rate limits, lockout, OTP recovery, session invalidation and audit tests |
-| Private Vault | Not ported to Worker | Port access entitlements, sessions, passcode verification/reset, encrypted records, expiry, abuse controls and private-file authorization |
-| Paystack Vault subscription | Not ported to Worker | Port checkout and webhook signature verification, event idempotency/replay protection, subscription reconciliation and failure handling |
-| Customer notifications | Not ported to Worker | Port notification APIs, delivery provider adapters, preferences, retries and deduplication |
-| Support conversations/messages | Not ported to Worker | Port customer-scoped read/write routes, attachment controls, staff access and audit trail |
-| Personal finance tools | Not ported to Worker | Port feature routes and data ownership controls; validate calculations and export privacy |
-| Admin workspace and customer management | Not ported to Worker | Establish DUTSTAR admin identity/roles, least privilege, MFA, dual control for sensitive actions, audit logs and admin-only routes |
-| Account restrictions and tier controls | Read-only restriction display only | Port authorized admin workflows, effective dates, expiry, reason codes, notifications and audit logging |
-| Identity documents/private storage | Not ported; Replit storage dependency remains in source | Migrate to private R2 with owner-scoped short-lived access, file signature checks, size limits, retention and deletion tests |
-| Scheduled jobs | Not ported | Replace process timers with idempotent Cloudflare Cron/Workflows and explicit service authorization |
-| Encryption compatibility | Not verified end-to-end | Verify legacy ciphertext decrypts using the exact original key/AAD; establish versioned dual-read/write and tested rollback before data migration |
-| Observability and operations | Basic health endpoint only | Add structured redacted logs, metrics, alerts, request IDs, provider reconciliation monitoring and incident/rollback runbooks |
+### Customer experience and settings
+- Finish Clerk sign-up/sign-in, email verification, recovery, session expiry/revocation and canonical-host callbacks.
+- Verify profile, dashboard, wallet provisioning, ledger-derived balances, transaction filtering/pagination and empty/restricted-account behavior.
+- Port/verify receipt preferences, saved payment methods, customer ID lookup and account settings.
+- Complete notification preferences, read/clear operations, push configuration/preferences/subscriptions and delivery adapters.
+- Complete customer support conversations, message history/replies/read state, rate limits and support-category entitlements.
+- Verify receipt rendering/PDF export and historical transaction compatibility.
 
-## Delivery sequence
+### Banking workflows — simulation ledger only
+- Port transfer inquiry and internal transfer request flows only where the source behavior is safe and supported.
+- Require verified Clerk identity, transaction PIN controls, sufficient available balance, integer minor-unit arithmetic, atomic balanced double-entry posting, idempotency keys, limits, restrictions, audit records, concurrency tests and reversal paths.
+- Port exchange-rate list/quote and international-transfer request workflows as clearly labelled simulated requests.
+- Keep deposits, withdrawals, external settlement, custody and live money movement disabled. Paystack Vault subscription payments are a separate subscription product and must never be treated as wallet funding.
 
-### Phase A — Read-only customer experience
-1. Deploy frontend and Worker assets together to a non-production preview.
-2. Complete Clerk session and customer-linking tests.
-3. Connect the frontend dashboard, profile, wallets and transaction history to the existing read-only API.
-4. Test customer A/B isolation, missing profiles, restricted accounts, empty ledgers, currency filters and error handling.
-5. Confirm no secrets or personal data appear in browser bundles or logs.
+### Private Vault
+- Complete passcode set/change/unlock/lock, Clerk first-factor OTP recovery, session expiry/revocation, access entitlements and admin grants.
+- Complete encrypted Vault data, transaction notes, wallet controls, email preferences, receipt preferences, transfer alerts and private file access.
+- Verify exact legacy encryption key/AAD compatibility before reading or migrating existing ciphertext. Use versioned encryption and tested rollback; do not re-encrypt production data without verified backups and round-trip tests.
+- Complete Paystack subscription plans, initialization, verification, webhook HMAC verification, replay/idempotency, renewal management, reconciliation and failure states. Keep provider secrets server-side.
 
-### Phase B — Simulation-only customer workflows
-1. Port transaction PIN and OTP recovery.
-2. Port internal transfer requests and ledger posting as simulation-only operations.
-3. Enforce atomic balanced ledger entries, integer minor-unit arithmetic, idempotency, sufficient funds, limits, reversals and audit records.
-4. Port notifications, support and personal finance features.
-5. Add contract, integration, concurrency and authorization tests.
+### Administration and operations
+- Port all admin summary, account/member search, user profile/status/tier/access/restriction controls, funding-review simulation, ledger/transaction review, audit logs, support inbox, Vault entitlement, settings and approved erasure workflows.
+- Require server-side DUTSTAR admin role/allowlist verification, MFA/recent re-authentication for sensitive actions, least-privilege DB access, dual control where appropriate, reason codes and immutable audit events.
+- Never trust admin role, actor ID or target authorization supplied by the browser.
+- Port personal-finance report/overview/accounts/records/loan applications with strict owner scoping and validated calculations.
+- Migrate identity/proof files from Replit storage to private R2 with owner checks, short-lived access, file signature/size validation, retention and deletion controls.
+- Replace process timers with idempotent Cloudflare Cron/Workflows and explicit service authorization; add redacted logs, request IDs, metrics, alerts and runbooks.
 
-### Phase C — Private Vault and administration
-1. Port Vault sessions, entitlements, passcode reset and encrypted data handling.
-2. Migrate private objects to R2 with strict owner checks.
-3. Port Paystack subscription checkout/webhooks with signature verification and replay protection.
-4. Port admin routes with explicit DUTSTAR roles, MFA, least privilege, dual-control approvals and immutable audit trails.
-5. Test all sensitive actions with dedicated customer/admin accounts.
+## Delivery gates
 
-### Phase D — Release readiness
-1. Verify backup and restore, encryption compatibility, data reconciliation and rollback.
-2. Run full test suite, security review, browser tests, load/concurrency tests and production-host smoke tests.
-3. Verify monitoring, alerts, incident response and support readiness.
-4. Perform controlled traffic cutover only after sign-off. Keep GLOBUS production intact through the agreed observation window.
+1. Complete source-to-Worker route and UI-call mapping; classify each route as implemented, partial, blocked or intentionally disabled.
+2. Port customer read/settings/support features and run contract, auth, RLS, cross-customer isolation and browser tests on preview.
+3. Port simulation-only ledger workflows and run atomicity, idempotency, insufficient-funds, restriction, concurrency and reversal tests against a staging database clone.
+4. Complete Vault, Paystack subscription, R2 and encryption compatibility tests.
+5. Complete admin and personal-finance routes with negative authorization tests, audit verification and dual-control review.
+6. Run full typecheck, production build, Worker dry-run, API contract/integration tests, mobile/browser smoke tests, backup/restore and rollback rehearsal.
+7. Deploy to production only after preview acceptance and explicit release gate. Preserve the existing GLOBUS production service and customer records.
 
 ## Non-negotiable safeguards
 
-- Do not merge this draft PR or change production traffic solely because CI passes.
-- Do not point the application at D1 as a substitute for its PostgreSQL database.
-- Do not modify existing GLOBUS customer records, credentials, encryption keys, DNS, or production services as part of this staged work.
-- Do not expose database, Clerk, encryption, email, or payment secrets in source or frontend variables.
-- Do not enable live deposits, withdrawals, custody, or interbank settlement based on a simulation ledger or Paystack subscription checkout.
-- Do not broaden RLS policies or grant customer write permissions until the exact request-scoped authorization design and negative cross-customer tests pass.
-- Do not treat the `app.clerk_user_id` transaction setting as a cryptographic identity proof. It must only be set by the trusted Worker after Clerk JWT verification; never accept it from a client parameter or expose arbitrary SQL execution.
-- Preserve the legacy GLOBUS service and provide a tested rollback path until DUTSTAR passes acceptance.
+- Do not deploy partial feature parity to production or route customers to unfinished endpoints.
+- Do not alter GLOBUS production services, credentials, customer data, DNS or encryption keys as part of this work.
+- Do not use Railway or Vercel for the DUTSTAR deployment; preserve Cloudflare Workers/Static Assets, Hyperdrive, Supabase PostgreSQL, Clerk and private R2.
+- Do not substitute D1 for the existing PostgreSQL database.
+- Do not expose secrets or private customer data in source, browser bundles, logs or responses.
+- Do not broaden RLS/grants as a shortcut. Every customer write must run in a trusted Worker-created transaction after Clerk JWT verification and must be scoped to the verified subject.
+- Do not enable real-money deposits, withdrawals, transfers, custody or settlement. These require separately approved regulated partners, compliance controls, reconciliation and operational authorization.
+- A passing CI/deploy workflow is not proof that all customer workflows function. Verify authenticated end-to-end behavior separately.
 
-## Current release decision
+## Current known state
 
-The latest branch build and verification workflows pass, but the feature-parity work is incomplete. DUTSTAR is a staged read-only customer-data experience, not a complete replacement for GLOBUS and not a live-money banking platform. Production cutover remains blocked until the phases and gates above are completed.
+The latest main commit adds the authenticated Vault status endpoint; its CI and DUTSTAR Worker deployment workflows passed. The Worker also contains additional features beyond the old read-only tracker, but full route parity remains incomplete. This branch is a safe integration workspace; no production traffic, DNS or GLOBUS service is changed by creating it.
