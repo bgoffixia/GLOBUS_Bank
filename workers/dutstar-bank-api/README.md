@@ -33,6 +33,7 @@ The follow-on database migrations are branch-only. They have not been applied to
 
 - The Worker verifies Clerk JWT signatures and core claims against the configured issuer/JWKS.
 - Customer database operations use the verified Clerk subject; the Worker signs a short-lived HMAC identity envelope and sets it transaction-locally as `app.dutstar_identity_token`.
+- `DB_IDENTITY_HMAC_SECRET` is mandatory for every customer database transaction. If it is missing, the Worker fails closed instead of silently falling back to the legacy setting.
 - The legacy `app.clerk_user_id` setting is still set for compatibility with policies not yet migrated. It is not a cryptographic identity proof and must not be used as an authorization source after the signed-identity policy cutover.
 - `dutstar_api` is a non-login, non-superuser, non-BYPASSRLS database role. RLS policies must remain owner-scoped and least-privilege.
 - Never expose arbitrary SQL execution, client-controlled identity settings, database credentials, Clerk secrets, HMAC secrets, encryption keys, or payment secrets to the browser.
