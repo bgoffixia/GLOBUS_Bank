@@ -1767,7 +1767,7 @@ export default {
       const currentValue = typeof body.currentValueMinor === "string" ? body.currentValueMinor : "";
       const target = body.targetAmountMinor == null ? null : String(body.targetAmountMinor);
       const validDate = (value: unknown) => typeof value === "string" &&
-        /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value) &&
         Number.isFinite(new Date(value + "T00:00:00.000Z").getTime()) &&
         new Date(value + "T00:00:00.000Z").toISOString().slice(0, 10) === value;
       if (Object.keys(body).some((key) => !["type","name","currency","currentValueMinor","targetAmountMinor","openedOn","notes"].includes(key)) ||
@@ -2046,7 +2046,7 @@ export default {
             [planCode],
           );
           const selected = plan.rows[0];
-          if (!selected || !/^\\d{1,12}$/.test(String(selected.amount_minor)) ||
+          if (!selected || !/^\d{1,12}$/.test(String(selected.amount_minor)) ||
               !Number.isInteger(Number(selected.duration_days)) || Number(selected.duration_days) < 1 ||
               Number(selected.duration_days) > 366) return { planMissing: true as const };
           const reference = "DUTSTAR_VAULT_" + crypto.randomUUID().replace(/-/g, "");
