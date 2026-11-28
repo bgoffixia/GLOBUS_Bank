@@ -80,3 +80,10 @@ The attempt to inspect the target Supabase project's table grants and RLS polici
 ## Release status
 
 This branch is not full feature parity and is not production-deployed. The admin fail-closed guard remains intentionally active. No production customer records, wallet balances, GLOBUS production service, DNS or secrets were changed by this audit.
+
+## Loan amount validation hardening (2026-11-28)
+
+- Personal Finance loan-application creation now uses the shared signed-64-bit minor-unit validator (`isValidMinorAmount(amount, false)`) instead of checking only digit count and positivity.
+- This prevents values above PostgreSQL `bigint` maximum from reaching the insert and returning a generic database failure.
+- Commit: `765d4a310d7d343ce868d5b11da634db6c043341`.
+- Validation is pending on the updated branch head. This is branch-only; no production deployment or customer-data change occurred.
