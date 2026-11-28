@@ -526,6 +526,22 @@ test("finance ownership RLS migration uses the signed identity verifier, never c
     "dutstar_api_personal_finance_owner_insert",
     "dutstar_api_personal_finance_owner_select",
     "dutstar_api_personal_finance_owner_update",
+    "dutstar_api_ledger_wallet_owner_select",
+    "dutstar_api_notification_owner_delete",
+    "dutstar_api_notification_owner_select",
+    "dutstar_api_notification_owner_update",
+    "dutstar_api_restriction_owner_select",
+    "dutstar_api_sandbox_request_owner_select",
+    "dutstar_api_support_conversation_owner_insert",
+    "dutstar_api_support_conversation_owner_select",
+    "dutstar_api_support_conversation_owner_update",
+    "dutstar_api_support_message_owner_insert",
+    "dutstar_api_support_message_owner_select",
+    "dutstar_vault_passcode_reset_owner",
+    "bank_vault_paystack_events_owner",
+    "dutstar_vault_sessions_owner_delete",
+    "dutstar_vault_sessions_owner_insert",
+    "dutstar_vault_sessions_owner_select",
   ]) {
     assert.ok(signedIdentityFinanceMigration.includes(policy), `missing signed-identity policy migration: ${policy}`);
   }
