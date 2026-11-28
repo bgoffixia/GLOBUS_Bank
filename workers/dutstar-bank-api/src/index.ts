@@ -1585,7 +1585,7 @@ export default {
                     currency, COALESCE(SUM(amount_minor), 0)::text AS amount_minor
                FROM public.bank_personal_finance_records
               WHERE user_id = $1 AND kind = 'expense' AND record_date >= $2
-              GROUP BY category, currency
+              GROUP BY COALESCE(NULLIF(btrim(category), ''), 'Uncategorized'), currency
               ORDER BY SUM(amount_minor) DESC`,
             [claims.sub, startDate],
           );
