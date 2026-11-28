@@ -44,6 +44,10 @@ jobs:
         env:
           SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: pnpm --filter @workspace/api-server test:finance-workspace
+      - name: Run receipt preference regression tests
+        env:
+          SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: pnpm --filter @workspace/api-server test:receipt-preferences
       - name: Install Playwright Chromium
         run: pnpm --filter @workspace/globus-bank exec playwright install --with-deps chromium
       - name: Prepare authenticated admin viewport state
