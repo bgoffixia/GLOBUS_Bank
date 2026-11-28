@@ -37,6 +37,10 @@ const signedIdentityFinanceMigration = readFileSync(
   new URL("../../../supabase/migrations/20261128212000_dutstar_signed_identity_finance_rls.sql", import.meta.url),
   "utf8",
 );
+const workerSource = readFileSync(
+  new URL("../../../workers/dutstar-bank-api/src/index.ts", import.meta.url),
+  "utf8",
+);
 const schema = readFileSync(
   new URL("../../../lib/db/src/schema/finance-workspace.ts", import.meta.url),
   "utf8",
@@ -547,4 +551,9 @@ test("finance ownership RLS migration uses the signed identity verifier, never c
   }
   assert.ok(signedIdentityFinanceMigration.includes("private.dutstar_current_clerk_user_id()"));
   assert.ok(!signedIdentityFinanceMigration.includes("current_setting('app.clerk_user_id'"));
+  assert.ok(workerSource.includes('if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error("Database identity signing is not configured")'));
+  assert.ok(workerSource.includes("crypto.subtle.importKey("));
+  assert.ok(workerSource.includes('{ name: "HMAC", hash: "SHA-256" }'));
+  assert.equal(workerSource.split("if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error").length - 1, 2);
+  assert.equal(workerSource.split("set_config('app.dutstar_identity_token'").length - 1, 2);
 });
