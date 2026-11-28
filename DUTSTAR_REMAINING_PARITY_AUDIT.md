@@ -110,3 +110,35 @@ This branch is not full feature parity and is not production-deployed. The admin
 - `bank_saved_payment_methods` has RLS enabled, no policies, and no direct table grants to `dutstar_api`; the role therefore cannot execute the new Worker SELECT/UPDATE queries. These endpoints fail closed with 503 until the database access model is deliberately redesigned and tested.
 - Existing Worker transaction helpers use `SET LOCAL ROLE dutstar_api` plus `set_config('app.clerk_user_id', ...)`. A policy trusting only that caller-settable GUC is not a sufficient trust boundary against compromise of the API role. Do not create such a policy or broadly grant table access as a quick fix.
 - Required next step: establish a non-spoofable, least-privilege DB authorization boundary (e.g. a dedicated narrowly scoped DB role/connection credential and carefully scoped SQL privileges/policies), then test cross-customer isolation under the actual Worker role. No database changes were made.
+
+
+## Database authorization milestone — live metadata review (2026-11-28)
+
+A fresh read-only metadata review was completed against the connected DUTSTAR Supabase project. This supersedes the earlier audit note that said database metadata access was unavailable.
+
+### Confirmed facts
+
+- `dutstar_api` is `NOLOGIN`, `NOBYPASSRLS`, and `NOINHERIT`; it is not itself a database login.
+- The `postgres` role has membership in `dutstar_api` (including an admin-option membership), and `postgres` has `BYPASSRLS`. The Worker connects through the Hyperdrive connection and then executes `SET LOCAL ROLE dutstar_api`.
+- `pgcrypto` is installed in the `extensions` schema.
+- Existing customer RLS policies on `bank_users`, `bank_wallets`, `bank_transactions`, and `bank_vault_admin_entitlements` rely on the caller-settable `app.clerk_user_id` GUC. That GUC is set by Worker code after Clerk JWT verification, but PostgreSQL itself cannot distinguish that value from one supplied by another SQL statement running as `dutstar_api`. It is therefore not a cryptographically authenticated identity boundary if an attacker gains arbitrary SQL execution under that role.
+- `bank_saved_payment_methods` has RLS enabled but zero policies and no `dutstar_api` table grants; the read/delete endpoints cannot work yet and fail closed.
+- The inspected `bank_users`, `bank_wallets`, `bank_transactions`, and `bank_saved_payment_methods` tables show broad table grants to the Supabase `anon` and `authenticated` roles. Current RLS policy coverage remains narrow and does not grant those roles row access on the reviewed tables. These broad grants are unnecessary for the Worker-only database path and increase the risk of accidental exposure if permissive policies are later added.
+- The earlier finding of 10 public tables with RLS enabled but no policies remains a release blocker for any new feature requiring access to those tables.
+
+### Safe design direction (not yet applied)
+
+Use a signed, short-lived Worker-to-Postgres identity context instead of trusting `app.clerk_user_id` alone:
+
+1. The Worker continues verifying Clerk JWTs (issuer, authorized party, signature, expiry and subject).
+2. Worker creates a canonical identity envelope containing the verified Clerk subject, issue time, expiry, and a unique request nonce, then signs it with an HMAC key held only as a Cloudflare Worker secret.
+3. A narrowly scoped PostgreSQL verifier validates the signature using a separately protected database-side secret, rejects expired/replayed envelopes, and exposes the verified subject to RLS. The verifier must not accept an unsigned user ID or let `dutstar_api` read the signing key.
+4. RLS policies are migrated only after the Worker secret and DB verifier are provisioned in a coordinated, rollback-safe sequence. Existing customer endpoints must not be switched to the signed context until both sides are ready.
+5. Remove unnecessary `anon`/`authenticated` table grants from reviewed banking tables after confirming no browser/Data API client depends on them. Grant `dutstar_api` only the exact table/column operations required by each route.
+6. Add positive and negative tests using the real Worker DB role: same-customer read/write succeeds; forged GUC, missing/expired signature, replay, and cross-customer SELECT/UPDATE/DELETE all fail. Also verify anonymous/authenticated Data API access remains denied.
+
+### Current status
+
+- This milestone is an authorization design and metadata audit only. No database DDL, grants, policies, secret values, customer data, Worker bindings, or production deployment were changed.
+- Do not apply a policy that trusts only `current_setting('app.clerk_user_id')`, and do not grant broad table access to make the saved-payment routes return 200.
+- Keep PR #35 draft and unmerged. Saved payment methods, admin operations, Vault private data and other sensitive routes remain blocked until the signed-context boundary and cross-customer isolation tests are implemented and verified.
