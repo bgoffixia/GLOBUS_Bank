@@ -1887,9 +1887,16 @@ export default {
       const values: unknown[] = [personalFinanceRecordMatch[1], claims.sub];
       for (const [key, value] of entries) {
         if (key === "amountMinor" || key === "targetAmountMinor") {
-          const amount = String(value);
-          if (!isValidMinorAmount(amount, key === "amountMinor") || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_AMOUNT" }, 400);
-          values.push(amount);
+          if (key === "targetAmountMinor" && value === null) {
+            values.push(null);
+          } else {
+            const amount = String(value);
+            if (!isValidMinorAmount(amount, key === "amountMinor") ||
+                (key === "targetAmountMinor" && BigInt(amount) <= 0n)) {
+              return json({ error: "INVALID_AMOUNT" }, 400);
+            }
+            values.push(amount);
+          }
         } else if (key === "status") {
           if (!["active", "paid", "closed"].includes(String(value))) return json({ error: "INVALID_STATUS" }, 400);
           values.push(value);
