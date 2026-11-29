@@ -371,3 +371,22 @@ test("Vault note migration grants only customer-scoped CRUD under RLS", () => {
   assert.ok(migration.includes("GRANT SELECT, INSERT, UPDATE, DELETE"));
   assert.ok(migration.includes("REVOKE TRUNCATE, REFERENCES, TRIGGER"));
 });
+
+
+test("customer wallet controls are read-only and scoped to the verified Clerk subject", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/wallet-controls"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/wallets"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("WHERE user_id = $1"));
+  assert.ok(route.includes("transfers_enabled"));
+  assert.ok(route.includes("deposits_enabled"));
+  assert.ok(route.includes("withdrawals_enabled"));
+  assert.ok(route.includes("restriction_reason"));
+  assert.ok(!route.includes("withCustomerWrite"));
+  assert.ok(!route.includes("UPDATE public.bank_wallets"));
+  assert.ok(!route.includes("INSERT INTO public.bank_wallets"));
+  assert.ok(!route.includes("DELETE FROM public.bank_wallets"));
+});
