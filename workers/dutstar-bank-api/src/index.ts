@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { fetchExchangeRatesFromSupabase } from "./exchange-rates-data-api";
 
 export interface Env {
   APP_NAME: string;
@@ -12,6 +13,9 @@ export interface Env {
   CLERK_JWKS_URL?: string;
   CLERK_ISSUER?: string;
   CLERK_SECRET_KEY?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_EXCHANGE_RATES_ENABLED?: string;
   DUTSTAR_ADMIN_EMAILS?: string;
   SESSION_SECRET?: string;
   DB_IDENTITY_HMAC_SECRET?: string;
@@ -47,6 +51,7 @@ type ClerkClaims = {
   sid?: string;
   azp?: string;
   fva?: number[];
+  role?: string;
 };
 
 type JwkSet = { keys: JsonWebKey[] };
@@ -1227,6 +1232,36 @@ export default {
     if (url.pathname === "/api/bank/exchange-rates" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+
+      // Opt-in only after Supabase Third-Party Auth and the matching RLS
+      // policy have been configured. Never fall back to Hyperdrive on failure:
+      // that would hide a broken Data API cutover and weaken the test signal.
+      if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
+        if (claims.role !== "authenticated") {
+          return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
+        }
+        const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
+        if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !token) {
+          return json({ error: "SUPABASE_DATA_API_NOT_CONFIGURED" }, 503);
+        }
+        try {
+          const rows = await fetchExchangeRatesFromSupabase({
+            supabaseUrl: env.SUPABASE_URL,
+            publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+            clerkSessionToken: token,
+          });
+          return json(rows.map((row) => ({
+            sourceCurrency: row.source_currency,
+            destinationCurrency: row.destination_currency,
+            rate: String(row.rate),
+            updatedAt: row.updated_at,
+          })));
+        } catch {
+          return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503);
+        }
+      }
+
+      // Existing Hyperdrive implementation remains the default rollback path.
       try {
         const result = await withCustomerRead(env, claims.sub, (client) => client.query(
           `SELECT source_currency, destination_currency, rate::text, updated_at
