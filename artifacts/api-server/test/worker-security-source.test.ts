@@ -109,7 +109,7 @@ test("private Vault initialization is authenticated, four-digit, salted, and cus
   assert.ok(start >= 0 && end > start);
   const route = workerSource.slice(start, end);
   assert.ok(route.includes("verifyClerkSession(request, env)"));
-  assert.ok(route.includes("!/^\\\\d{4}$/.test(body.passcode)"));
+  assert.ok(route.includes("!/^\\d{4}$/.test(body.passcode)"));
   assert.ok(route.includes("randomBytes(16)"));
   assert.ok(route.includes("scryptCallback"));
   assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
