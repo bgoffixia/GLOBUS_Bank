@@ -165,3 +165,19 @@ test("admin overview SQL grants only the fixed read capability", () => {
   assert.ok(!migration.includes("GRANT UPDATE"));
   assert.ok(!migration.includes("GRANT DELETE"));
 });
+
+
+test("Private Vault unlock route matches the published API contract", () => {
+  assert.ok(workerSource.includes(
+    'url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session"',
+  ));
+  const routeStart = workerSource.indexOf(
+    'url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session"',
+  );
+  const routeEnd = workerSource.indexOf('if (url.pathname === "/api/bank/vault/session/lock"', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("VAULT_PASSCODE_INCORRECT"));
+});
