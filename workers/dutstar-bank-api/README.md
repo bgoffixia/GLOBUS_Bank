@@ -29,6 +29,18 @@ This branch adds:
 
 The follow-on database migrations are branch-only. They have not been applied to production. Do not deploy this branch until the database migrations have been reviewed and applied in a controlled release, all checks pass, and the production owner approves.
 
+## Optional Supabase Data API pilot
+
+The exchange-rate endpoint has an opt-in Clerk-authenticated Supabase PostgREST adapter on this branch:
+- `SUPABASE_EXCHANGE_RATES_ENABLED` must be exactly `true`; otherwise the existing Hyperdrive/pg query remains the default.
+- When enabled, the Worker requires the already-verified Clerk session JWT to contain `role: authenticated`, then sends that same JWT with the Supabase publishable key to the fixed read-only exchange-rate projection.
+- The adapter requests only `source_currency,destination_currency,rate,updated_at`; it does not accept caller-controlled table names, filters, or SQL.
+- Data API errors fail closed with 503 and do not fall back to Hyperdrive while the flag is enabled.
+- The pilot is not ready for production activation until Supabase Third-Party Auth is configured for the production Clerk issuer, the matching `authenticated` SELECT RLS policy and Data API exposure are reviewed, and cross-role access tests pass.
+- No production Supabase policy or Worker variable has been changed. Keep the feature flag unset/false until a separately approved cutover.
+
+CI includes unit coverage for fixed projection, Clerk bearer forwarding, HTTPS-only project URL, malformed/error responses, and the Worker fail-closed feature-flag path.
+
 ## Authentication and database identity
 
 - The Worker verifies Clerk JWT signatures and core claims against the configured issuer/JWKS.
