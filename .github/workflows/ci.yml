@@ -48,6 +48,8 @@ jobs:
         env:
           SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: pnpm --filter @workspace/api-server test:receipt-preferences
+      - name: Run transaction PIN format regression tests
+        run: pnpm --filter @workspace/api-server test:transaction-pin
       - name: Install Playwright Chromium
         run: pnpm --filter @workspace/globus-bank exec playwright install --with-deps chromium
       - name: Prepare authenticated admin viewport state
