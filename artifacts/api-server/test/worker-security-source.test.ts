@@ -158,8 +158,8 @@ test("admin overview SQL grants only the fixed read capability", () => {
   assert.ok(migration.includes("REVOKE dutstar_admin_fn FROM postgres"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_overview_v1(text) TO dutstar_admin_read"));
   assert.ok(migration.includes("LIMIT 100"));
-  assert.ok(migration.includes("s.type = 'withdrawal'"));
-  assert.ok(migration.includes("s.status IN ('pending_review', 'pending_provider_setup')"));
+  assert.ok(migration.includes("WHERE type = 'withdrawal'"));
+  assert.ok(migration.includes("status IN ('pending_review', 'pending_provider_setup')"));
   assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
   assert.ok(!migration.includes("GRANT INSERT"));
   assert.ok(!migration.includes("GRANT UPDATE"));
