@@ -680,3 +680,42 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .dutstar-reveal, .dutstar-float, .dutstar-orbit, .dutstar-brand-panel { animation: none !important; }
   .dutstar-brand-art, .dutstar-feature-card { transition: none !important; }
 }
+/* DUTSTAR viewport parity: let the flex layout, not a hard-coded viewport
+   subtraction, size the content region beneath the safe-area-aware header. */
+.app-shell,
+.app-shell > .bank-main-column {
+  min-height: 0;
+}
+
+.bank-main-column > main {
+  flex: 1 1 0%;
+  min-height: 0;
+  height: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-padding-top: max(.75rem, env(safe-area-inset-top));
+}
+
+.bank-main-column > main.profile-viewport-fixed {
+  flex: 1 1 0%;
+  min-height: 0;
+  height: auto;
+}
+
+@media (max-width: 767px) {
+  .app-shell {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .bank-main-column > main {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    scrollbar-gutter: auto;
+  }
+
+  .bank-sidebar nav {
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+}

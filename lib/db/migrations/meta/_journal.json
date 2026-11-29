@@ -134,6 +134,13 @@
       "when": 1795869100000,
       "tag": "20261128_dutstar_optional_profile_names",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795903200000,
+      "tag": "20261128_dutstar_receipt_preferences_full_catalog",
+      "breakpoints": true
     }
   ]
 }

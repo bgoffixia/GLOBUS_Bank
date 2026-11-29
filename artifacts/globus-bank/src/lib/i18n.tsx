@@ -34,6 +34,8 @@ const languageCodes = new Set<string>(appLanguages.map(language => language.code
 
 const translations: Partial<Record<AppLanguage, Record<string, string>>> = {
   fr: {
+    'Your financial picture,': 'Des relevés clairs.',
+    'in clearer focus.': 'en toute clarté.',
     'Language': 'Langue', 'Address': 'Adresse', 'Search languages': 'Rechercher une langue',
     'No language matches that search.': 'Aucune langue ne correspond à cette recherche.',
     'Language: {language}': 'Langue : {language}', 'Missing': 'Manquant', 'Features': 'Fonctionnalités', 'Account record': 'Relevé de compte',

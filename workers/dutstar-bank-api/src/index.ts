@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { fetchExchangeRatesFromSupabase } from "./exchange-rates-data-api";
 
 export interface Env {
   APP_NAME: string;
@@ -12,6 +13,9 @@ export interface Env {
   CLERK_JWKS_URL?: string;
   CLERK_ISSUER?: string;
   CLERK_SECRET_KEY?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_EXCHANGE_RATES_ENABLED?: string;
   DUTSTAR_ADMIN_EMAILS?: string;
   SESSION_SECRET?: string;
   DB_IDENTITY_HMAC_SECRET?: string;
@@ -47,6 +51,7 @@ type ClerkClaims = {
   sid?: string;
   azp?: string;
   fva?: number[];
+  role?: string;
 };
 
 type JwkSet = { keys: JsonWebKey[] };
@@ -255,10 +260,9 @@ async function withCustomerRead<T>(
       "SELECT set_config('app.clerk_user_id', $1, true)",
       [clerkUserId],
     );
-    if (env.DB_IDENTITY_HMAC_SECRET) {
-      const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
-      await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
-    }
+    if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error("Database identity signing is not configured");
+    const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
+    await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
     const result = await work(client);
     await client.query("COMMIT");
     inTransaction = false;
@@ -289,16 +293,38 @@ function deriveTransactionPinKey(pin: string, salt: Buffer): Promise<Buffer> {
 async function hashTransactionPin(pin: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await deriveTransactionPinKey(pin, salt);
-  return `scrypt${salt.toString("hex")}${key.toString("hex")}`;
+  // Use an unambiguous, versioned delimiter format for newly stored hashes.
+  return "scrypt$" + salt.toString("hex") + "$" + key.toString("hex");
 }
 
 async function matchesTransactionPin(pin: string, encodedHash: string): Promise<boolean> {
   const parts = encodedHash.split("$");
-  if (parts.length !== 3 || parts[0] !== "scrypt" ||
-      !/^[a-f0-9]{32}$/.test(parts[1]) || !/^[a-f0-9]{128}$/.test(parts[2])) return false;
-  const expected = Buffer.from(parts[2], "hex");
-  const actual = await deriveTransactionPinKey(pin, Buffer.from(parts[1], "hex"));
+  let saltHex: string;
+  let keyHex: string;
+
+  if (parts.length === 3 && parts[0] === "scrypt") {
+    // Canonical format written by the current implementation.
+    [, saltHex, keyHex] = parts;
+  } else if (/^scrypt[a-f0-9]{160}$/.test(encodedHash)) {
+    // Backward compatibility for hashes written by the earlier delimiter-free format.
+    saltHex = encodedHash.slice(6, 38);
+    keyHex = encodedHash.slice(38);
+  } else {
+    return false;
+  }
+
+  if (!/^[a-f0-9]{32}$/.test(saltHex) || !/^[a-f0-9]{128}$/.test(keyHex)) return false;
+  const expected = Buffer.from(keyHex, "hex");
+  const actual = await deriveTransactionPinKey(pin, Buffer.from(saltHex, "hex"));
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+const MAX_SUPPORTED_MINOR_AMOUNT = 9_223_372_036_854_775_807n;
+
+function isValidMinorAmount(value: string, allowZero = true): boolean {
+  if (!/^\d{1,19}$/.test(value)) return false;
+  const amount = BigInt(value);
+  return amount <= MAX_SUPPORTED_MINOR_AMOUNT && (allowZero || amount > 0n);
 }
 
 function moneyMinor(value: string | number | bigint | null | undefined): string {
@@ -351,10 +377,9 @@ async function withCustomerWrite<T>(
     inTransaction = true;
     await client.query("SET LOCAL ROLE dutstar_api");
     await client.query("SELECT set_config('app.clerk_user_id', $1, true)", [clerkUserId]);
-    if (env.DB_IDENTITY_HMAC_SECRET) {
-      const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
-      await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
-    }
+    if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error("Database identity signing is not configured");
+    const identityToken = await createDatabaseIdentityToken(clerkUserId, env.DB_IDENTITY_HMAC_SECRET);
+    await client.query("SELECT set_config('app.dutstar_identity_token', $1, true)", [identityToken]);
     const result = await work(client);
     await client.query("COMMIT");
     inTransaction = false;
@@ -377,6 +402,11 @@ async function customerProfile(client: DbClient, clerkUserId: string) {
             (transaction_pin_hash IS NOT NULL) AS transaction_pin_configured,
             account_status, admin_account_tier, testing_mode_disabled,
             vault_subscription_status, vault_subscription_expires_at,
+            EXISTS (
+              SELECT 1 FROM public.bank_vault_admin_entitlements grant_row
+               WHERE grant_row.user_id = bank_users.id
+                 AND (grant_row.expires_at IS NULL OR grant_row.expires_at > now())
+            ) AS vault_admin_grant_active,
             created_at,
             ARRAY(SELECT x.restriction_type FROM public.bank_restrictions x WHERE x.user_id = bank_users.id AND x.wallet_id IS NULL AND x.status = 'active' AND x.effective_at <= now() AND (x.expires_at IS NULL OR x.expires_at > now())) AS active_restrictions
        FROM public.bank_users
@@ -684,7 +714,13 @@ export default {
               transactionPinConfigured: Boolean(profile.transaction_pin_configured),
               accountStatus,
               vaultSubscriptionActive: profile.vault_subscription_status === "active" && profile.vault_subscription_expires_at && new Date(profile.vault_subscription_expires_at).getTime() > Date.now(),
-              vaultAccessActive: false, vaultAccessSource: "none",
+              vaultAccessActive: Boolean(profile.vault_admin_grant_active) ||
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now()),
+              vaultAccessSource: Boolean(profile.vault_admin_grant_active) ? "admin_grant" :
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now())
+                  ? "paystack_subscription" : "none",
               depositAllowed: false, withdrawalAllowed: false,
               accountTier: { id: tierId, name: tierNames[tierId], source: profile.admin_account_tier ? "admin_assignment" : "default" },
               testingMode: false,
@@ -736,7 +772,13 @@ export default {
           transactionPinConfigured: Boolean(profile.transaction_pin_configured),
           accountStatus: profile.account_status === "suspended" || profile.active_restrictions.includes("suspend_user") ? "suspended" : profile.account_status === "restricted" || profile.active_restrictions.length > 0 ? "restricted" : "active",
           vaultSubscriptionActive: profile.vault_subscription_status === "active" && profile.vault_subscription_expires_at && new Date(profile.vault_subscription_expires_at).getTime() > Date.now(),
-          vaultAccessActive: false, vaultAccessSource: "none",
+          vaultAccessActive: Boolean(profile.vault_admin_grant_active) ||
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now()),
+              vaultAccessSource: Boolean(profile.vault_admin_grant_active) ? "admin_grant" :
+                (profile.vault_subscription_status === "active" && Boolean(profile.vault_subscription_expires_at) &&
+                  new Date(profile.vault_subscription_expires_at).getTime() > Date.now())
+                  ? "paystack_subscription" : "none",
           depositAllowed: false, withdrawalAllowed: false,
           accountTier: { id: ["silver","gold","bronze"].includes(profile.admin_account_tier) ? profile.admin_account_tier : "standard", name: ({standard:"Standard 🏦",silver:"Silver",gold:"Gold",bronze:"Bronze"} as Record<string,string>)[profile.admin_account_tier] ?? "Standard 🏦", source: profile.admin_account_tier ? "admin_assignment" : "default" },
           createdAt: profile.created_at,
@@ -1141,6 +1183,151 @@ export default {
       } catch { return json({ error: "VAULT_SESSION_LOCK_UNAVAILABLE" }, 503); }
     }
 
+    // Customer receipt preferences are scoped to the verified Clerk subject.
+    // Values intentionally match the shared API ReceiptTemplate enum.
+    if (url.pathname === "/api/bank/receipt-preferences" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          "SELECT preferred_receipt_template FROM public.bank_users WHERE id = $1 LIMIT 1",
+          [claims.sub],
+        ));
+        const row = result.rows[0];
+        if (!row) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
+          "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
+          "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
+        const preferredTemplate = allowed.includes(String(row.preferred_receipt_template))
+          ? String(row.preferred_receipt_template) : "standard";
+        return json({ preferredTemplate });
+      } catch { return json({ error: "RECEIPT_PREFERENCES_UNAVAILABLE" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/receipt-preferences" && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
+        "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
+        "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
+      if (Object.keys(body).length !== 1 || !allowed.includes(String(body.preferredTemplate))) {
+        return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
+      }
+      try {
+        const result = await withCustomerWrite(env, claims.sub, (client) => client.query(
+          `UPDATE public.bank_users SET preferred_receipt_template = $2, updated_at = now()
+            WHERE id = $1 RETURNING preferred_receipt_template`,
+          [claims.sub, body.preferredTemplate],
+        ));
+        if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        return json({ preferredTemplate: result.rows[0].preferred_receipt_template });
+      } catch { return json({ error: "RECEIPT_PREFERENCES_UPDATE_FAILED" }, 503); }
+    }
+
+    // Exchange-rate table is customer-readable; rates are informational only.
+    // No conversion or balance mutation is performed by this endpoint.
+    if (url.pathname === "/api/bank/exchange-rates" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+
+      // Opt-in only after Supabase Third-Party Auth and the matching RLS
+      // policy have been configured. Never fall back to Hyperdrive on failure:
+      // that would hide a broken Data API cutover and weaken the test signal.
+      if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
+        if (claims.role !== "authenticated") {
+          return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
+        }
+        const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
+        if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !token) {
+          return json({ error: "SUPABASE_DATA_API_NOT_CONFIGURED" }, 503);
+        }
+        try {
+          const rows = await fetchExchangeRatesFromSupabase({
+            supabaseUrl: env.SUPABASE_URL,
+            publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+            clerkSessionToken: token,
+          });
+          return json(rows.map((row) => ({
+            sourceCurrency: row.source_currency,
+            destinationCurrency: row.destination_currency,
+            rate: String(row.rate),
+            updatedAt: row.updated_at,
+          })));
+        } catch {
+          return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503);
+        }
+      }
+
+      // Existing Hyperdrive implementation remains the default rollback path.
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          `SELECT source_currency, destination_currency, rate::text, updated_at
+             FROM public.bank_exchange_rates
+            ORDER BY source_currency, destination_currency`,
+        ));
+        return json(result.rows.map((row) => ({
+          sourceCurrency: row.source_currency,
+          destinationCurrency: row.destination_currency,
+          rate: String(row.rate),
+          updatedAt: row.updated_at,
+        })));
+      } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
+    }
+
+    // Saved payment methods expose only masked metadata. Encrypted account
+    // numbers are never selected or returned by this read endpoint.
+    if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          `SELECT id, method, card_brand, bank_name, account_holder, country,
+                  last_four, created_at
+             FROM public.bank_saved_payment_methods
+            WHERE user_id = $1 AND deleted_at IS NULL
+            ORDER BY created_at DESC
+            LIMIT 20`,
+          [claims.sub],
+        ));
+        return json(result.rows.map((row) => ({
+          id: row.id,
+          method: row.method,
+          ...(row.card_brand ? { cardBrand: row.card_brand } : {}),
+          ...(row.bank_name ? { bankName: row.bank_name } : {}),
+          ...(row.account_holder ? { accountHolder: row.account_holder } : {}),
+          ...(row.country ? { country: row.country } : {}),
+          lastFour: row.last_four,
+          createdAt: new Date(row.created_at as string | Date).toISOString(),
+        })));
+      } catch {
+        return json({ error: "SAVED_PAYMENT_METHODS_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const savedPaymentMethodDeleteMatch = url.pathname.match(
+      /^\/api\/bank\/saved-payment-methods\/([0-9a-f-]{36})$/i,
+    );
+    if (savedPaymentMethodDeleteMatch && request.method === "DELETE") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerWrite(env, claims.sub, (client) => client.query(
+          `UPDATE public.bank_saved_payment_methods
+              SET deleted_at = now()
+            WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+            RETURNING id`,
+          [savedPaymentMethodDeleteMatch[1], claims.sub],
+        ));
+        if (!result.rows[0]) return json({ error: "SAVED_PAYMENT_METHOD_NOT_FOUND" }, 404);
+        return json({ id: result.rows[0].id, deleted: true });
+      } catch {
+        return json({ error: "SAVED_PAYMENT_METHOD_DELETE_FAILED" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/wallets" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -1446,7 +1633,7 @@ export default {
       const purpose = typeof body.purpose === "string" ? body.purpose.trim() : "";
       const termMonths = Number(body.termMonths);
       if (Object.keys(body).some((key) => !["requestedAmountMinor", "currency", "purpose", "termMonths"].includes(key)) ||
-          !/^[0-9]{1,19}$/.test(amount) || BigInt(amount) <= 0n ||
+          !isValidMinorAmount(amount, false) ||
           !currencies.includes(String(body.currency)) || !purpose || purpose.length > 160 ||
           !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) {
         return json({ error: "INVALID_FINANCE_LOAN_APPLICATION" }, 400);
@@ -1501,6 +1688,102 @@ export default {
       } catch { return json({ error: "FINANCE_LOAN_APPLICATION_WITHDRAW_FAILED" }, 503); }
     }
 
+    // Finance overview mirrors the source store's period summaries, trend,
+    // category breakdown and six most recent expenses. All reads are owner-scoped.
+    if (url.pathname === "/api/bank/personal-finance/overview" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const period = url.searchParams.get("period") ?? "month";
+      if (!["month", "quarter", "year"].includes(period)) {
+        return json({ error: "INVALID_PERIOD" }, 400);
+      }
+      const now = new Date();
+      const year = now.getUTCFullYear();
+      const month = now.getUTCMonth();
+      const startMonth = period === "year" ? 0 :
+        period === "quarter" ? Math.floor(month / 3) * 3 : month;
+      const startDate = new Date(Date.UTC(year, startMonth, 1)).toISOString().slice(0, 10);
+      const trendBucket = period === "month"
+        ? "to_char(record_date, 'YYYY-MM-DD')"
+        : "to_char(record_date, 'YYYY-MM')";
+      try {
+        const overview = await withCustomerRead(env, claims.sub, async (client) => {
+          const currencySummaries = await client.query(
+            `SELECT currency,
+                    COALESCE(SUM(CASE WHEN kind = 'expense' AND record_date >= $2 THEN amount_minor ELSE 0 END), 0)::text AS expenses_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'savings' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS savings_balance_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'savings' AND status = 'active' THEN target_amount_minor ELSE 0 END), 0)::text AS savings_target_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'investment' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS investment_value_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'loan' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS loan_balance_minor,
+                    COALESCE(SUM(CASE WHEN kind = 'bill' AND status = 'active' THEN amount_minor ELSE 0 END), 0)::text AS unpaid_bills_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1
+              GROUP BY currency
+              ORDER BY currency`,
+            [claims.sub, startDate],
+          );
+          const expenseTrend = await client.query(
+            `SELECT ${trendBucket} AS period, currency,
+                    COALESCE(SUM(amount_minor), 0)::text AS amount_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'expense' AND record_date >= $2
+              GROUP BY period, currency
+              ORDER BY period, currency`,
+            [claims.sub, startDate],
+          );
+          const expenseCategories = await client.query(
+            `SELECT COALESCE(NULLIF(btrim(category), ''), 'Uncategorized') AS category,
+                    currency, COALESCE(SUM(amount_minor), 0)::text AS amount_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'expense' AND record_date >= $2
+              GROUP BY COALESCE(NULLIF(btrim(category), ''), 'Uncategorized'), currency
+              ORDER BY SUM(amount_minor) DESC`,
+            [claims.sub, startDate],
+          );
+          const recentExpenses = await client.query(
+            `SELECT id, kind, title, category, currency, amount_minor::text,
+                    target_amount_minor::text, record_date, due_date, frequency,
+                    status, notes, created_at, updated_at
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'expense'
+              ORDER BY record_date DESC, created_at DESC
+              LIMIT 6`,
+            [claims.sub],
+          );
+          return { currencySummaries: currencySummaries.rows,
+            expenseTrend: expenseTrend.rows, expenseCategories: expenseCategories.rows,
+            recentExpenses: recentExpenses.rows };
+        });
+        return json({
+          period,
+          currencySummaries: overview.currencySummaries.map((row) => ({
+            currency: row.currency,
+            expensesMinor: String(row.expenses_minor),
+            savingsBalanceMinor: String(row.savings_balance_minor),
+            savingsTargetMinor: String(row.savings_target_minor),
+            investmentValueMinor: String(row.investment_value_minor),
+            loanBalanceMinor: String(row.loan_balance_minor),
+            unpaidBillsMinor: String(row.unpaid_bills_minor),
+          })),
+          expenseTrend: overview.expenseTrend.map((row) => ({
+            period: row.period, currency: row.currency, amountMinor: String(row.amount_minor),
+          })),
+          expenseCategories: overview.expenseCategories.map((row) => ({
+            category: row.category, currency: row.currency, amountMinor: String(row.amount_minor),
+          })),
+          recentExpenses: overview.recentExpenses.map((row) => ({
+            id: row.id, kind: row.kind, title: row.title, category: row.category,
+            currency: row.currency, amountMinor: String(row.amount_minor),
+            targetAmountMinor: row.target_amount_minor === null ? null : String(row.target_amount_minor),
+            recordDate: row.record_date, dueDate: row.due_date, frequency: row.frequency,
+            status: row.status, notes: row.notes, createdAt: row.created_at, updatedAt: row.updated_at,
+          })),
+        });
+      } catch {
+        return json({ error: "PERSONAL_FINANCE_OVERVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/personal-finance/accounts" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -1531,14 +1814,14 @@ export default {
       const currentValue = typeof body.currentValueMinor === "string" ? body.currentValueMinor : "";
       const target = body.targetAmountMinor == null ? null : String(body.targetAmountMinor);
       const validDate = (value: unknown) => typeof value === "string" &&
-        /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value) &&
         Number.isFinite(new Date(value + "T00:00:00.000Z").getTime()) &&
         new Date(value + "T00:00:00.000Z").toISOString().slice(0, 10) === value;
       if (Object.keys(body).some((key) => !["type","name","currency","currentValueMinor","targetAmountMinor","openedOn","notes"].includes(key)) ||
           !["savings","investment"].includes(String(body.type)) ||
           typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 120 ||
-          !currencies.includes(String(body.currency)) || !/^\\d{1,19}$/.test(currentValue) ||
-          (target !== null && (!/^\\d{1,19}$/.test(target) || BigInt(target) <= 0n)) ||
+          !currencies.includes(String(body.currency)) || !isValidMinorAmount(currentValue) ||
+          (target !== null && !isValidMinorAmount(target, false)) ||
           (body.type === "investment" && target !== null) || !validDate(body.openedOn) ||
           (body.notes !== undefined && body.notes !== null && typeof body.notes !== "string")) {
         return json({ error: "INVALID_FINANCIAL_ACCOUNT" }, 400);
@@ -1585,7 +1868,7 @@ export default {
           if (value === null && key === "targetAmountMinor") values.push(null);
           else {
             const amount = String(value);
-            if (!/^\\d{1,19}$/.test(amount) || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_ACCOUNT_AMOUNT" }, 400);
+            if (!isValidMinorAmount(amount, key === "currentValueMinor") || (key === "targetAmountMinor" && BigInt(amount) <= 0n)) return json({ error: "INVALID_ACCOUNT_AMOUNT" }, 400);
             values.push(amount);
           }
           sets.push(`${key === "currentValueMinor" ? "current_value_minor" : "target_amount_minor"} = ${values.length}`);
@@ -1685,12 +1968,12 @@ export default {
       const target = body.targetAmountMinor == null ? null : String(body.targetAmountMinor);
       if (!kinds.includes(String(body.kind)) || !currencies.includes(String(body.currency)) ||
           typeof body.title !== "string" || !body.title.trim() || body.title.length > 160 ||
-          !/^\d+$/.test(amount) || BigInt(amount) < 0n ||
+          !isValidMinorAmount(amount) ||
           (body.kind === "expense" && BigInt(amount) === 0n) ||
           typeof body.recordDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.recordDate) ||
           (body.dueDate != null && (typeof body.dueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate))) ||
           (body.frequency != null && !frequencies.includes(String(body.frequency))) ||
-          (body.kind === "savings" && (!target || !/^\d+$/.test(target) || BigInt(target) <= 0n)) ||
+          (body.kind === "savings" && (!target || !isValidMinorAmount(target, false))) ||
           (body.kind !== "savings" && target !== null)) {
         return json({ error: "INVALID_PERSONAL_FINANCE_RECORD" }, 400);
       }
@@ -1747,9 +2030,16 @@ export default {
       const values: unknown[] = [personalFinanceRecordMatch[1], claims.sub];
       for (const [key, value] of entries) {
         if (key === "amountMinor" || key === "targetAmountMinor") {
-          const amount = String(value);
-          if (!/^\d+$/.test(amount)) return json({ error: "INVALID_AMOUNT" }, 400);
-          values.push(amount);
+          if (key === "targetAmountMinor" && value === null) {
+            values.push(null);
+          } else {
+            const amount = String(value);
+            if (!isValidMinorAmount(amount, key === "amountMinor") ||
+                (key === "targetAmountMinor" && BigInt(amount) <= 0n)) {
+              return json({ error: "INVALID_AMOUNT" }, 400);
+            }
+            values.push(amount);
+          }
         } else if (key === "status") {
           if (!["active", "paid", "closed"].includes(String(value))) return json({ error: "INVALID_STATUS" }, 400);
           values.push(value);
@@ -1810,7 +2100,7 @@ export default {
             [planCode],
           );
           const selected = plan.rows[0];
-          if (!selected || !/^\\d{1,12}$/.test(String(selected.amount_minor)) ||
+          if (!selected || !/^\d{1,12}$/.test(String(selected.amount_minor)) ||
               !Number.isInteger(Number(selected.duration_days)) || Number(selected.duration_days) < 1 ||
               Number(selected.duration_days) > 366) return { planMissing: true as const };
           const reference = "DUTSTAR_VAULT_" + crypto.randomUUID().replace(/-/g, "");

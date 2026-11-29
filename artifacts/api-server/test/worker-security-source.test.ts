@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const workerSource = readFileSync(
+  new URL("../../../workers/dutstar-bank-api/src/index.ts", import.meta.url),
+  "utf8",
+);
+
+test("Worker admin allowlist is based on Clerk's verified primary email", () => {
+  assert.ok(workerSource.includes("https://api.clerk.com/v1/users/"));
+  assert.ok(workerSource.includes("identity.primary_email_address_id"));
+  assert.ok(workerSource.includes('primary.verification?.status !== "verified"'));
+  assert.ok(workerSource.includes('env.DUTSTAR_ADMIN_EMAILS || ""'));
+  assert.ok(workerSource.includes("email.trim().toLowerCase()"));
+  assert.ok(workerSource.includes("allowed.has(normalized)"));
+});
+
+test("admin data routes fail closed until action-specific APIs are migrated", () => {
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/admin/access"'));
+  assert.ok(workerSource.includes('url.pathname.startsWith("/api/bank/admin/")'));
+  assert.ok(workerSource.includes('return json({ error: "ADMIN_ACCESS_DENIED" }, 403)'));
+  assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+});
+
+test("saved payment method list is owner-filtered and never selects encrypted account data", () => {
+  const start = workerSource.indexOf('if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "GET")');
+  const end = workerSource.indexOf("const savedPaymentMethodDeleteMatch", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("WHERE user_id = $1 AND deleted_at IS NULL"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("last_four"));
+  assert.ok(!route.includes("account_number_encrypted"));
+});
+
+test("saved payment method deletion is owner-filtered and soft-deletes only", () => {
+  const start = workerSource.indexOf("const savedPaymentMethodDeleteMatch");
+  const end = workerSource.indexOf('if (url.pathname === "/api/bank/wallets"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL"));
+  assert.ok(route.includes("SET deleted_at = now()"));
+  assert.ok(!route.includes("DELETE FROM public.bank_saved_payment_methods"));
+});
+
+
+test("admin routes cannot fall back to the customer database identity", () => {
+  const adminBlockStart = workerSource.indexOf(
+    'if (url.pathname.startsWith("/api/bank/admin/"))',
+  );
+  const adminBlockEnd = workerSource.indexOf(
+    'if (url.pathname === "/api/bank/dashboard"',
+    adminBlockStart,
+  );
+  assert.ok(adminBlockStart >= 0 && adminBlockEnd > adminBlockStart);
+  const adminBlock = workerSource.slice(adminBlockStart, adminBlockEnd);
+
+  // Until the independent admin verifier, role, and grants exist, every data
+  // route remains unavailable after server-side Clerk allowlist validation.
+  assert.ok(adminBlock.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(adminBlock.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+  assert.ok(!adminBlock.includes("withCustomerRead("));
+  assert.ok(!adminBlock.includes("withCustomerWrite("));
+  assert.ok(!adminBlock.includes("SET LOCAL ROLE"));
+  assert.ok(!adminBlock.includes("DB_IDENTITY_HMAC_SECRET"));
+});
+
+test("customer identity signer remains a separate short-lived customer scope", () => {
+  const signerStart = workerSource.indexOf("async function createDatabaseIdentityToken(");
+  const signerEnd = workerSource.indexOf("async function withCustomerRead", signerStart);
+  assert.ok(signerStart >= 0 && signerEnd > signerStart);
+  const signer = workerSource.slice(signerStart, signerEnd);
+  assert.ok(signer.includes("sub: clerkUserId"));
+  assert.ok(signer.includes("iat: now"));
+  assert.ok(signer.includes("exp: now + 90"));
+  assert.ok(!signer.includes("admin"));
+});
+
+test("exchange-rate Data API migration is opt-in and fails closed without Clerk role", () => {
+  assert.ok(workerSource.includes('env.SUPABASE_EXCHANGE_RATES_ENABLED === "true"'));
+  assert.ok(workerSource.includes('claims.role !== "authenticated"'));
+  assert.ok(workerSource.includes('SUPABASE_AUTH_CLAIM_NOT_CONFIGURED'));
+  assert.ok(workerSource.includes("fetchExchangeRatesFromSupabase"));
+  const start = workerSource.indexOf('if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true")');
+  const end = workerSource.indexOf("// Existing Hyperdrive implementation remains the default rollback path", start);
+  assert.ok(start >= 0 && end > start);
+  const enabledPath = workerSource.slice(start, end);
+  assert.ok(enabledPath.includes('return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503)'));
+  assert.ok(!enabledPath.includes("withCustomerRead("));
+});
+
+test("exchange-rate Data API adapter never uses a service-role credential", () => {
+  const adapter = readFileSync(
+    new URL("../../../workers/dutstar-bank-api/src/exchange-rates-data-api.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(adapter.includes('method: "GET"'));
+  assert.ok(adapter.includes('apikey: publishableKey'));
+  assert.ok(adapter.includes('authorization: `Bearer ${clerkSessionToken}`'));
+  assert.ok(!adapter.includes("service_role"));
+  assert.ok(adapter.includes("source_currency,destination_currency,rate,updated_at"));
+});
