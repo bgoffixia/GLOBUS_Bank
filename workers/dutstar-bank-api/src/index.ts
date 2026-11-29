@@ -1226,7 +1226,7 @@ export default {
       }
     }
 
-    if (url.pathname === "/api/bank/vault/session" && request.method === "POST") {
+    if ((url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session") && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       if (!env.SESSION_SECRET) return json({ error: "VAULT_SECURITY_NOT_CONFIGURED" }, 503);
