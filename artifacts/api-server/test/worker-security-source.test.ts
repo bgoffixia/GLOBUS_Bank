@@ -16,11 +16,41 @@ test("Worker admin allowlist is based on Clerk's verified primary email", () => 
   assert.ok(workerSource.includes("allowed.has(normalized)"));
 });
 
-test("admin data routes fail closed until action-specific APIs are migrated", () => {
-  assert.ok(workerSource.includes('url.pathname === "/api/bank/admin/access"'));
-  assert.ok(workerSource.includes('url.pathname.startsWith("/api/bank/admin/")'));
-  assert.ok(workerSource.includes('return json({ error: "ADMIN_ACCESS_DENIED" }, 403)'));
-  assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+test("admin summary and withdrawal queue use the restricted read-only capability", () => {
+  const helperStart = workerSource.indexOf("async function withAdminOverviewRead");
+  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes('BEGIN READ ONLY'));
+  assert.ok(helper.includes('SET LOCAL ROLE dutstar_admin_read'));
+  assert.ok(helper.includes('private.dutstar_admin_overview_v1($1)'));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const summaryRoute = workerSource.indexOf('url.pathname === "/api/bank/admin/summary"');
+  const queueRoute = workerSource.indexOf('url.pathname === "/api/bank/admin/ledger-requests"');
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(summaryRoute >= 0 && queueRoute >= 0 && catchAll > queueRoute);
+  const firstAdminSlice = workerSource.slice(summaryRoute - 100, catchAll);
+  assert.ok(firstAdminSlice.includes("verifyClerkSession(request, env)"));
+  assert.ok(firstAdminSlice.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(firstAdminSlice.includes("withAdminOverviewRead"));
+  assert.ok(firstAdminSlice.includes("INVALID_ADMIN_QUEUE_FILTER"));
+  assert.ok(firstAdminSlice.includes("ADMIN_OVERVIEW_UNAVAILABLE"));
+  assert.ok(!firstAdminSlice.includes("withCustomerRead("));
+  assert.ok(!firstAdminSlice.includes("withCustomerWrite("));
+});
+
+test("unimplemented admin operations remain authenticated and fail closed", () => {
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  const dashboard = workerSource.indexOf('if (url.pathname === "/api/bank/dashboard"', catchAll);
+  assert.ok(catchAll >= 0 && dashboard > catchAll);
+  const block = workerSource.slice(catchAll, dashboard);
+  assert.ok(block.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(block.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+  assert.ok(!block.includes("withCustomerRead("));
+  assert.ok(!block.includes("withCustomerWrite("));
+  assert.ok(!block.includes("SET LOCAL ROLE dutstar_api"));
 });
 
 test("saved payment method list is owner-filtered and never selects encrypted account data", () => {
@@ -65,7 +95,7 @@ test("admin routes cannot fall back to the customer database identity", () => {
 
 test("customer identity signer remains a separate short-lived customer scope", () => {
   const signerStart = workerSource.indexOf("async function createDatabaseIdentityToken(");
-  const signerEnd = workerSource.indexOf("async function withCustomerRead", signerStart);
+  const signerEnd = workerSource.indexOf("/**\n * Restricted admin read capability", signerStart);
   assert.ok(signerStart >= 0 && signerEnd > signerStart);
   const signer = workerSource.slice(signerStart, signerEnd);
   assert.ok(signer.includes("sub: clerkUserId"));
@@ -112,4 +142,26 @@ test("private Vault initialization is authenticated, four-digit, salted, and cus
   assert.ok(route.includes("WHERE id = $1 FOR UPDATE"));
   assert.ok(route.includes("VAULT_ALREADY_CONFIGURED"));
   assert.ok(route.includes("initialize_private_vault"));
+});
+
+
+test("admin overview SQL grants only the fixed read capability", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261129210000_dutstar_admin_summary_withdrawal_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("CREATE ROLE dutstar_admin_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT"));
+  assert.ok(migration.includes("CREATE ROLE dutstar_admin_read NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT"));
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("private.dutstar_admin_overview_v1"));
+  assert.ok(migration.includes("REVOKE dutstar_admin_fn FROM postgres"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_overview_v1(text) TO dutstar_admin_read"));
+  assert.ok(migration.includes("LIMIT 100"));
+  assert.ok(migration.includes("WHERE type = 'withdrawal'"));
+  assert.ok(migration.includes("status IN ('pending_review', 'pending_provider_setup')"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
+  assert.ok(!migration.includes("GRANT INSERT"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
+  assert.ok(!migration.includes("GRANT DELETE"));
 });

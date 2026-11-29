@@ -239,6 +239,46 @@ async function createDatabaseIdentityToken(clerkUserId: string, secret: string):
   return `${payload}.${signatureHex}`;
 }
 
+
+/**
+ * Restricted admin read capability. The Worker performs Clerk session and
+ * verified-primary-email allowlist checks before this helper is reachable.
+ * The database role can execute only private.dutstar_admin_overview_v1(text).
+ */
+async function withAdminOverviewRead<T>(
+  env: Env,
+  userId: string | null,
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_overview_v1($1) AS payload",
+      [userId],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin overview payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -642,9 +682,45 @@ export default {
       }
     }
 
-    // Do not let the admin UI mistake missing Worker routes for an authorized
-    // operation. The access gate is live; data-management endpoints are not
-    // enabled until their server-side implementations are migrated.
+    // First admin data slice: summary and withdrawal queue are read-only.
+    // Every other admin operation remains fail-closed until separately reviewed.
+    if (
+      (url.pathname === "/api/bank/admin/summary" ||
+        url.pathname === "/api/bank/admin/ledger-requests") &&
+      request.method === "GET"
+    ) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const adminEmail = await getAllowlistedAdminEmail(claims.sub, env);
+        if (!adminEmail) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      try {
+        let userId: string | null = null;
+        if (url.pathname === "/api/bank/admin/ledger-requests") {
+          userId = url.searchParams.get("userId");
+          if (userId !== null && (userId.length < 1 || userId.length > 128)) {
+            return json({ error: "INVALID_ADMIN_QUEUE_FILTER" }, 400);
+          }
+        }
+        const overview = await withAdminOverviewRead<{
+          summary: Record<string, unknown>;
+          withdrawalQueue: unknown[];
+        }>(env, userId);
+        if (url.pathname === "/api/bank/admin/summary") {
+          return json(overview.summary);
+        }
+        return json(overview.withdrawalQueue);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_OVERVIEW_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_OVERVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname.startsWith("/api/bank/admin/")) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
