@@ -94,3 +94,13 @@ Current permission matrix:
 - `customer_support_administrator`, `security_administrator`, and `vault_administrator`: no routes granted yet; their permissions stay empty until dedicated, reviewed APIs exist.
 
 All admin writes remain disabled. Current allowlisted administrators retain super-administrator behavior unless a reviewed server-side role assignment is configured. No role assignments were changed in this release.
+
+
+## Encrypted Private Vault transaction notes
+
+- `GET /api/bank/vault/transaction-notes?transactionId=<uuid>`, `PUT` and `DELETE` are gated by a verified Clerk session, the per-device Vault session token, and a current paid or admin-granted Vault entitlement.
+- Notes are encrypted by the Worker with AES-256-GCM before database storage. The user and transaction identifiers are authenticated as additional data; plaintext is returned only after successful decryption.
+- A customer can attach a note only to a transaction where they are the sender, recipient, or initiator. Database RLS independently scopes note rows to the verified Clerk subject.
+- Note size is limited to 5,000 characters. No transaction, wallet, balance, or ledger fields are modified.
+- The production table was empty at implementation time, so the migration can enforce one note per customer/transaction pair without converting existing plaintext records.
+- Key derivation uses the existing `SESSION_SECRET`; rotating that secret will make existing encrypted notes unreadable unless a key-rotation process is implemented. Preserve the secret and plan key rotation before changing it.
