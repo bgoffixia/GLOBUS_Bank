@@ -197,10 +197,11 @@ export function PrivateVaultPanel() {
   const billing = useGetBankVaultBilling({
     query: {
       queryKey: getGetBankVaultBillingQueryKey(),
-      enabled: vaultSessionActive,
+      // Subscription plans must be visible before purchase; a paid Vault session
+      // cannot exist until the customer completes the first verified payment.
+      enabled: status.data?.configured === true,
       retry: false,
     },
-    request: vaultSessionActive ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
   });
   const initializePaystackPayment = useInitializeBankVaultPaystackPayment({
     request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
