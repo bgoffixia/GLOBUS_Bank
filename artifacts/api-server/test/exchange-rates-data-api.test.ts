@@ -64,20 +64,36 @@ test("exchange-rate adapter fails closed on Data API errors", async () => {
   );
 });
 
-test("exchange-rate adapter rejects malformed rows and does not return extra columns", async () => {
+test("exchange-rate adapter strips unrequested fields from the response", async () => {
+  const result = await fetchExchangeRatesFromSupabase({
+    ...baseOptions,
+    fetcher: async () => Response.json([{
+      source_currency: "NGN",
+      destination_currency: "USD",
+      rate: "0.00065",
+      updated_at: "2026-11-29T10:00:00Z",
+      account_number_encrypted: "must-not-pass",
+    }]),
+  });
+  assert.deepEqual(Object.keys(result[0]).sort(), [
+    "destination_currency",
+    "rate",
+    "source_currency",
+    "updated_at",
+  ]);
+  assert.equal("account_number_encrypted" in result[0], false);
+});
+
+test("exchange-rate adapter rejects malformed rows", async () => {
   await assert.rejects(
     fetchExchangeRatesFromSupabase({
       ...baseOptions,
       fetcher: async () => Response.json([{
         source_currency: "NGN",
         destination_currency: "USD",
-        rate: "0.00065",
-        updated_at: "2026-11-29T10:00:00Z",
-        account_number_encrypted: "must-not-pass",
-      }].map(({ account_number_encrypted: _secret, ...row }) => ({
-        ...row,
         rate: null,
-      }))),
+        updated_at: "2026-11-29T10:00:00Z",
+      }]),
     }),
     /row is invalid/,
   );
