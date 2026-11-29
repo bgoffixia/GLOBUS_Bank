@@ -88,6 +88,12 @@ Read-only checks against the connected production services found:
 - The Clerk production domain currently reports complete DNS and SSL for `www.bank.dutstar.online`, with frontend API host `clerk.www.bank.dutstar.online`. The OIDC discovery document at `https://clerk.www.bank.dutstar.online/.well-known/openid-configuration` could not be retrieved through the available verification channel, so its exact issuer and JWKS URI remain unverified. Do not substitute a guessed issuer.
 - Once an authorized server-side Management API credential is available through a secure secret mechanism, register the verified issuer, read back the provider list, and validate the issuer/JWKS and a freshly minted production Clerk session JWT before applying the exchange-rate SELECT-only policy or enabling the Worker flag.
 
+## Latest issuer and Management API validation
+- Supabase's create-third-party-auth endpoint requires the `auth:write` OAuth scope; a fine-grained PAT must include the `auth_config_write` permission. The endpoint accepts `oidc_issuer_url` and returns the created integration record on HTTP 201.
+- Clerk's current documentation says its production Frontend API exposes authorization-server metadata at `/.well-known/oauth-authorization-server` and OIDC discovery at `/.well-known/openid-configuration`. The configured production FAPI host is `https://clerk.www.bank.dutstar.online`; the exact discovery response and its returned `issuer` value could not be retrieved by the available web fetcher. This is a fetch limitation, not proof the endpoint is absent.
+- Do not assume the configured Worker `CLERK_ISSUER` is the issuer value Supabase must trust until it is compared against the discovery document and an actual production Clerk session token's `iss` claim. Keep the Worker feature flag unset and do not create a guessed third-party provider entry.
+- Read-only Supabase project metadata confirms the API base URL is `https://pqarxcnoarfjbyjymepe.supabase.co` and an active publishable key is available. Neither value has been added to the production Worker yet; no Worker settings or secrets were changed in this validation.
+
 ## Rollback
 
 If the Data API path fails validation, restore the Worker endpoint to its existing Hyperdrive/pg implementation. Do not remove the legacy policy or revoke `dutstar_api` grants as part of this first slice. Revert the new authenticated policy and grants only after confirming the Data API path is no longer used.
