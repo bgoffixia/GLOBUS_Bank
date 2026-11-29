@@ -39,7 +39,6 @@ ALTER POLICY dutstar_api_personal_finance_owner_update
   USING (user_id = private.dutstar_current_clerk_user_id())
   WITH CHECK (user_id = private.dutstar_current_clerk_user_id());
 
-COMMIT;
 
 
 -- Remaining customer-owned Worker policies are migrated in the same cutover.
@@ -134,3 +133,5 @@ ALTER POLICY dutstar_vault_sessions_owner_insert
 ALTER POLICY dutstar_vault_sessions_owner_select
   ON public.bank_vault_sessions
   USING (user_id = private.dutstar_current_clerk_user_id());
+
+COMMIT;
