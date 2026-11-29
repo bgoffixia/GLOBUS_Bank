@@ -2426,17 +2426,11 @@ export default {
     if (url.pathname === "/api/bank/vault/billing" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      const token = vaultSessionCredential(request);
-      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 403);
+      // Plan prices and this customer's entitlement summary are not Vault-private
+      // records. They must remain available before purchase, when no Vault session
+      // can yet exist. All private Vault data routes still require a Vault session.
       try {
-        const tokenHash = await vaultSessionTokenHash(token);
         const billing = await withCustomerRead(env, claims.sub, async (client) => {
-          const session = await client.query(
-            `SELECT 1 FROM public.bank_vault_sessions
-              WHERE user_id = $1 AND token_hash = $2 AND expires_at > now() LIMIT 1`,
-            [claims.sub, tokenHash],
-          );
-          if (!session.rowCount) return { unauthorized: true as const };
           const user = await client.query(
             `SELECT vault_subscription_status, vault_subscription_expires_at
                FROM public.bank_users WHERE id = $1 LIMIT 1`,
@@ -2459,7 +2453,6 @@ export default {
             new Date(user.rows[0].vault_subscription_expires_at).getTime() > Date.now();
           const adminGrantActive = Boolean(grant.rowCount);
           return {
-            unauthorized: false as const,
             adminGrantActive,
             accessActive: adminGrantActive || subscriptionActive,
             accessSource: adminGrantActive ? "admin_grant" : subscriptionActive ? "paystack_subscription" : "none",
@@ -2473,15 +2466,12 @@ export default {
           };
         });
         if ("missing" in billing) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
-        if (billing.unauthorized) return json({ error: "VAULT_SESSION_REQUIRED" }, 403);
         return json({
           configured: Boolean(env.PAYSTACK_SECRET_KEY) && billing.plans.length > 0,
           provider: env.PAYSTACK_SECRET_KEY ? "paystack" : "unavailable",
           adminGrantActive: billing.adminGrantActive,
           accessActive: billing.accessActive,
           accessSource: billing.accessSource,
-          // Recurring billing remains disabled until signed subscription/renewal webhook
-          // handling and cancellation management are fully verified.
           recurringEnabled: false,
           plans: billing.plans,
         });
@@ -2491,13 +2481,18 @@ export default {
     }
 
     // Paystack subscription checkout: the browser never supplies an amount.
-    if (url.pathname === "/api/bank/vault/subscription/initialize" && request.method === "POST") {
+    if ((url.pathname === "/api/bank/vault/paystack/initialize" || url.pathname === "/api/bank/vault/subscription/initialize") && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       if (!env.PAYSTACK_SECRET_KEY) return json({ error: "PAYSTACK_NOT_CONFIGURED" }, 503);
       let body: Record<string, unknown>;
       try { body = await request.json() as Record<string, unknown>; }
       catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).some((key) => !["planCode","autoRenew"].includes(key)) ||
+          (body.autoRenew !== undefined && typeof body.autoRenew !== "boolean")) {
+        return json({ error: "INVALID_SUBSCRIPTION_OPTIONS" }, 400);
+      }
+      if (body.autoRenew === true) return json({ error: "VAULT_RECURRING_NOT_AVAILABLE" }, 409);
       const planCode = typeof body.planCode === "string" ? body.planCode.trim() : "";
       if (!/^[a-zA-Z0-9_-]{1,64}$/.test(planCode)) return json({ error: "INVALID_PLAN" }, 400);
       try {
@@ -2597,7 +2592,7 @@ export default {
       });
     }
 
-    if (url.pathname === "/api/bank/vault/subscription/verify" && request.method === "POST") {
+    if ((url.pathname === "/api/bank/vault/paystack/verify" || url.pathname === "/api/bank/vault/subscription/verify") && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       let body: Record<string, unknown>;
