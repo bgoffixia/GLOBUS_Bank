@@ -168,6 +168,21 @@ test("admin overview SQL grants only the fixed read capability", () => {
 });
 
 
+test("finance report Worker API is authenticated, owner-scoped, bounded and read-only", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/personal-finance/report"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/personal-finance/loan-applications"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("t.status IN ('completed','reversed')"));
+  assert.ok(route.includes("LIMIT 20"));
+  assert.ok(route.includes("FINANCE_REPORT_UNAVAILABLE"));
+  assert.ok(!route.includes("withCustomerWrite("));
+  assert.ok(!route.includes("INSERT INTO public.bank_"));
+  assert.ok(!route.includes("UPDATE public.bank_"));
+});
+
 test("Private Vault unlock route matches the published API contract", () => {
   assert.ok(workerSource.includes(
     'url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session"',

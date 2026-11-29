@@ -2181,6 +2181,121 @@ export default {
       } catch { return json({ error: "SUPPORT_READ_UPDATE_FAILED" }, 503); }
     }
 
+    // Finance report: customer-scoped posted ledger activity plus manually tracked finance summaries.
+    if (url.pathname === "/api/bank/personal-finance/report" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const period = url.searchParams.get("period") ?? "month";
+      if (!["month", "quarter", "year"].includes(period)) return json({ error: "INVALID_PERIOD" }, 400);
+      const now = new Date();
+      const startMonth = period === "year" ? 0 :
+        period === "quarter" ? Math.floor(now.getUTCMonth() / 3) * 3 : now.getUTCMonth();
+      const startDate = new Date(Date.UTC(now.getUTCFullYear(), startMonth, 1)).toISOString().slice(0, 10);
+      const effectiveDate = "COALESCE(t.transaction_date, (t.created_at AT TIME ZONE 'UTC')::date)";
+      const bucket = period === "month"
+        ? "to_char(" + effectiveDate + ", 'YYYY-MM-DD')"
+        : "to_char(" + effectiveDate + ", 'YYYY-MM')";
+      try {
+        const report = await withCustomerRead(env, claims.sub, async (client) => {
+          const ledgerSummaries = await client.query(
+            `SELECT w.id AS wallet_id, le.currency,
+                    COALESCE(SUM(CASE WHEN le.side = 'credit' AND NOT (t.from_user_id = $1 AND t.to_user_id = $1) THEN le.amount_minor ELSE 0 END),0)::text AS inflow_minor,
+                    COALESCE(SUM(CASE WHEN le.side = 'debit' AND NOT (t.from_user_id = $1 AND t.to_user_id = $1) THEN le.amount_minor ELSE 0 END),0)::text AS outflow_minor,
+                    COALESCE(SUM(CASE WHEN NOT (t.from_user_id = $1 AND t.to_user_id = $1) AND le.side = 'credit' THEN le.amount_minor WHEN NOT (t.from_user_id = $1 AND t.to_user_id = $1) AND le.side = 'debit' THEN -le.amount_minor ELSE 0 END),0)::text AS net_minor
+               FROM public.bank_ledger_entries le
+               JOIN public.bank_transactions t ON t.id = le.transaction_id
+               JOIN public.bank_wallets w ON w.id = le.wallet_id
+              WHERE w.user_id = $1 AND t.status IN ('completed','reversed')
+                AND le.side IN ('credit','debit') AND ${effectiveDate} >= $2
+              GROUP BY w.id, le.currency ORDER BY le.currency, w.id`,
+            [claims.sub, startDate],
+          );
+          const ledgerTrend = await client.query(
+            `SELECT w.id AS wallet_id, ${bucket} AS period, le.currency,
+                    COALESCE(SUM(CASE WHEN le.side = 'credit' AND NOT (t.from_user_id = $1 AND t.to_user_id = $1) THEN le.amount_minor ELSE 0 END),0)::text AS inflow_minor,
+                    COALESCE(SUM(CASE WHEN le.side = 'debit' AND NOT (t.from_user_id = $1 AND t.to_user_id = $1) THEN le.amount_minor ELSE 0 END),0)::text AS outflow_minor
+               FROM public.bank_ledger_entries le
+               JOIN public.bank_transactions t ON t.id = le.transaction_id
+               JOIN public.bank_wallets w ON w.id = le.wallet_id
+              WHERE w.user_id = $1 AND t.status IN ('completed','reversed')
+                AND le.side IN ('credit','debit') AND ${effectiveDate} >= $2
+              GROUP BY w.id, period, le.currency ORDER BY period, le.currency, w.id`,
+            [claims.sub, startDate],
+          );
+          const recentActivity = await client.query(
+            `SELECT le.id, t.id AS transaction_id, w.id AS wallet_id,
+                    COALESCE(t.reference, t.id::text) AS reference, t.type, t.status,
+                    le.currency, le.side, t.from_user_id, t.to_user_id,
+                    le.amount_minor::text AS amount_minor, COALESCE(t.description,'') AS description,
+                    w.currency AS wallet_currency, ${effectiveDate}::text AS effective_date,
+                    t.created_at
+               FROM public.bank_ledger_entries le
+               JOIN public.bank_transactions t ON t.id = le.transaction_id
+               JOIN public.bank_wallets w ON w.id = le.wallet_id
+              WHERE w.user_id = $1 AND t.status IN ('completed','reversed')
+                AND le.side IN ('credit','debit')
+              ORDER BY t.created_at DESC, le.created_at DESC LIMIT 20`,
+            [claims.sub],
+          );
+          const accountSummaries = await client.query(
+            `SELECT account_type AS type, currency, COUNT(*)::int AS account_count,
+                    COALESCE(SUM(current_value_minor),0)::text AS current_value_minor,
+                    COALESCE(SUM(target_amount_minor),0)::text AS target_amount_minor
+               FROM public.bank_financial_accounts
+              WHERE user_id = $1 AND status = 'active'
+              GROUP BY account_type, currency ORDER BY account_type, currency`,
+            [claims.sub],
+          );
+          const billSummaries = await client.query(
+            `SELECT currency,
+                    COUNT(*) FILTER (WHERE status = 'active')::int AS unpaid_count,
+                    COALESCE(SUM(amount_minor) FILTER (WHERE status = 'active'),0)::text AS unpaid_amount_minor,
+                    COUNT(*) FILTER (WHERE status = 'paid')::int AS recorded_paid_count,
+                    COALESCE(SUM(amount_minor) FILTER (WHERE status = 'paid'),0)::text AS recorded_paid_amount_minor
+               FROM public.bank_personal_finance_records
+              WHERE user_id = $1 AND kind = 'bill' GROUP BY currency ORDER BY currency`,
+            [claims.sub],
+          );
+          const loanSummaries = await client.query(
+            `SELECT currency,
+                    COUNT(*) FILTER (WHERE status = 'submitted')::int AS submitted_count,
+                    COUNT(*) FILTER (WHERE status = 'withdrawn')::int AS withdrawn_count,
+                    COALESCE(SUM(requested_amount_minor) FILTER (WHERE status = 'submitted'),0)::text AS requested_amount_minor
+               FROM public.bank_finance_loan_applications
+              WHERE user_id = $1 GROUP BY currency ORDER BY currency`,
+            [claims.sub],
+          );
+          return { ledgerSummaries: ledgerSummaries.rows, ledgerTrend: ledgerTrend.rows,
+            recentActivity: recentActivity.rows, accountSummaries: accountSummaries.rows,
+            billSummaries: billSummaries.rows, loanSummaries: loanSummaries.rows };
+        });
+        return json({
+          period,
+          ledgerSummaries: report.ledgerSummaries.map((r) => ({ walletId:r.wallet_id, currency:r.currency,
+            inflowMinor:String(r.inflow_minor), outflowMinor:String(r.outflow_minor), netMinor:String(r.net_minor) })),
+          ledgerTrend: report.ledgerTrend.map((r) => ({ walletId:r.wallet_id, period:r.period, currency:r.currency,
+            inflowMinor:String(r.inflow_minor), outflowMinor:String(r.outflow_minor) })),
+          recentActivity: report.recentActivity.map((r) => ({
+            id:r.id, transactionId:r.transaction_id, walletId:r.wallet_id, reference:r.reference,
+            type:r.type, status:r.status, currency:r.currency,
+            direction: r.from_user_id && r.from_user_id === r.to_user_id ? "transfer" : r.side === "credit" ? "inflow" : "outflow",
+            amountMinor:String(r.amount_minor), description:r.description, walletCurrency:r.wallet_currency,
+            effectiveDate:String(r.effective_date).slice(0,10), createdAt:r.created_at,
+          })),
+          accountSummaries: report.accountSummaries.map((r) => ({ type:r.type, currency:r.currency,
+            accountCount:Number(r.account_count), currentValueMinor:String(r.current_value_minor), targetAmountMinor:String(r.target_amount_minor) })),
+          billSummaries: report.billSummaries.map((r) => ({ currency:r.currency,
+            unpaidCount:Number(r.unpaid_count), unpaidAmountMinor:String(r.unpaid_amount_minor),
+            recordedPaidCount:Number(r.recorded_paid_count), recordedPaidAmountMinor:String(r.recorded_paid_amount_minor) })),
+          loanSummaries: report.loanSummaries.map((r) => ({ currency:r.currency,
+            submittedCount:Number(r.submitted_count), withdrawnCount:Number(r.withdrawn_count),
+            requestedAmountMinor:String(r.requested_amount_minor) })),
+        });
+      } catch {
+        return json({ error: "FINANCE_REPORT_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/personal-finance/loan-applications" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
