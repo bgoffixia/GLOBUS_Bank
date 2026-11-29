@@ -44,3 +44,36 @@ test("saved payment method deletion is owner-filtered and soft-deletes only", ()
   assert.ok(route.includes("SET deleted_at = now()"));
   assert.ok(!route.includes("DELETE FROM public.bank_saved_payment_methods"));
 });
+
+
+test("admin routes cannot fall back to the customer database identity", () => {
+  const adminBlockStart = workerSource.indexOf(
+    'if (url.pathname.startsWith("/api/bank/admin/"))',
+  );
+  const adminBlockEnd = workerSource.indexOf(
+    'if (url.pathname === "/api/bank/dashboard"',
+    adminBlockStart,
+  );
+  assert.ok(adminBlockStart >= 0 && adminBlockEnd > adminBlockStart);
+  const adminBlock = workerSource.slice(adminBlockStart, adminBlockEnd);
+
+  // Until the independent admin verifier, role, and grants exist, every data
+  // route remains unavailable after server-side Clerk allowlist validation.
+  assert.ok(adminBlock.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(adminBlock.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+  assert.ok(!adminBlock.includes("withCustomerRead("));
+  assert.ok(!adminBlock.includes("withCustomerWrite("));
+  assert.ok(!adminBlock.includes("SET LOCAL ROLE"));
+  assert.ok(!adminBlock.includes("DB_IDENTITY_HMAC_SECRET"));
+});
+
+test("customer identity signer remains a separate short-lived customer scope", () => {
+  const signerStart = workerSource.indexOf("async function createDatabaseIdentityToken(");
+  const signerEnd = workerSource.indexOf("async function withCustomerRead", signerStart);
+  assert.ok(signerStart >= 0 && signerEnd > signerStart);
+  const signer = workerSource.slice(signerStart, signerEnd);
+  assert.ok(signer.includes("sub: clerkUserId"));
+  assert.ok(signer.includes("iat: now"));
+  assert.ok(signer.includes("exp: now + 90"));
+  assert.ok(!signer.includes("admin"));
+});
