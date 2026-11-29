@@ -424,3 +424,30 @@ test("receipt preferences require an active Vault session and current Vault enti
   assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
   assert.ok(route.includes("WHERE id = $1 RETURNING preferred_receipt_template"));
 });
+
+
+test("admin restriction register is read-only, permission-gated, and uses the dedicated restricted database capability", () => {
+  const helperStart = workerSource.indexOf("async function withAdminRestrictionsRead");
+  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_restrictions_read_v1"));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/restrictions"');
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(routeStart >= 0 && catchAll > routeStart);
+  const route = workerSource.slice(routeStart, catchAll);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('"admin:restrictions:read"'));
+  assert.ok(route.includes("allowedTypes"));
+  assert.ok(route.includes("allowedStatuses"));
+  assert.ok(route.includes("withAdminRestrictionsRead"));
+  assert.ok(!route.includes("withCustomerWrite("));
+  assert.ok(workerSource.includes('security_administrator: ["admin:restrictions:read"]'));
+  assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+});
