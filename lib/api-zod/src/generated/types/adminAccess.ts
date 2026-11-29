@@ -9,4 +9,5 @@
 export interface AdminAccess {
   allowed: boolean;
   roles: string[];
+  permissions: string[];
 }
