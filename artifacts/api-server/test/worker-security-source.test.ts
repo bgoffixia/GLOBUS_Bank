@@ -458,7 +458,7 @@ test("admin restrictions SQL capability is stable, bounded, and execute-only for
     new URL("../../../supabase/migrations/20261129234000_dutstar_admin_restrictions_read.sql", import.meta.url),
     "utf8",
   );
-  assert.ok(migration.includes("LANGUAGE plpgsql\\nSTABLE\\nSECURITY DEFINER"));
+  assert.match(migration, /LANGUAGE plpgsql\\s+STABLE\\s+SECURITY DEFINER/);
   assert.ok(migration.includes("SET search_path = ''"));
   assert.ok(migration.includes("LIMIT v_size OFFSET (v_page-1)*v_size"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restrictions_read_v1(text,text,text,integer,integer) TO dutstar_admin_read"));
