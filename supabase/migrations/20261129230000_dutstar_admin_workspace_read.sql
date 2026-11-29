@@ -81,7 +81,7 @@ BEGIN
           ))) OR (p_status='suspended' AND u.account_status='suspended'))
         AND (p_type IS NULL OR p_type='' OR u.vault_subscription_status=p_type)
     )
-    SELECT count(*)::integer,
+    SELECT (SELECT count(*)::integer FROM filtered),
       coalesce(jsonb_agg(jsonb_build_object(
         'id',x.id,'email',x.email,'accountTierName',
           CASE coalesce(x.admin_account_tier,x.account_tier_id,'standard')
@@ -118,7 +118,7 @@ BEGIN
         AND (p_currency IS NULL OR p_currency='' OR w.currency::text=p_currency)
         AND (p_status IS NULL OR p_status='' OR w.status=p_status)
     )
-    SELECT count(*)::integer,
+    SELECT (SELECT count(*)::integer FROM filtered),
       coalesce(jsonb_agg(jsonb_build_object(
         'id',x.id,'userId',x.user_id,'customerId',x.customer_id,
         'memberName',coalesce(nullif(trim(concat_ws(' ',x.first_name,x.last_name)),''),'DUTSTAR member'),
@@ -152,7 +152,7 @@ BEGIN
         AND (p_min_amount IS NULL OR t.amount_minor >= p_min_amount*100)
         AND (p_max_amount IS NULL OR t.amount_minor <= p_max_amount*100)
     )
-    SELECT count(*)::integer,
+    SELECT (SELECT count(*)::integer FROM filtered),
       coalesce(jsonb_agg(jsonb_build_object(
         'id',x.id,'reference',x.reference,'type',x.type::text,'status',x.status::text,
         'receiptTemplate',x.receipt_template,'currency',x.currency::text,
