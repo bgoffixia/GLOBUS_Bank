@@ -41,7 +41,7 @@ GRANT SELECT (id, first_name, last_name, email, account_status)
   ON TABLE public.bank_users TO dutstar_admin_fn;
 GRANT SELECT (user_id, restriction_type, status, effective_at, expires_at)
   ON TABLE public.bank_restrictions TO dutstar_admin_fn;
-GRANT SELECT (id, status, type)
+GRANT SELECT (id, status, type, description)
   ON TABLE public.bank_transactions TO dutstar_admin_fn;
 GRANT SELECT (currency, side, amount_minor)
   ON TABLE public.bank_ledger_entries TO dutstar_admin_fn;
@@ -80,7 +80,7 @@ SET search_path = ''
 AS $function$
   WITH user_counts AS (
     SELECT
-      count(*)::integer AS registered_users,
+      count(u.id)::integer AS registered_users,
       count(*) FILTER (
         WHERE u.account_status = 'active'
           AND NOT EXISTS (
@@ -129,8 +129,8 @@ AS $function$
   ),
   transaction_counts AS (
     SELECT
-      count(*) FILTER (WHERE t.status = 'pending' AND t.type <> 'deposit_request')::integer AS pending_operations,
-      count(*)::integer AS ledger_transactions
+      count(t.id) FILTER (WHERE t.status = 'pending' AND t.type <> 'deposit_request')::integer AS pending_operations,
+      count(t.id)::integer AS ledger_transactions
     FROM public.bank_transactions t
   ),
   ledger_totals AS (
@@ -172,7 +172,8 @@ AS $function$
       ORDER BY s.created_at DESC
     ), '[]'::jsonb) AS rows
     FROM (
-      SELECT *
+      SELECT id, transaction_id, reference, user_id, type, currency,
+             amount_minor, status, created_at, payment_method, payment_method_summary
         FROM public.bank_sandbox_requests
        WHERE type = 'withdrawal'
          AND status IN ('pending_review', 'pending_provider_setup')
