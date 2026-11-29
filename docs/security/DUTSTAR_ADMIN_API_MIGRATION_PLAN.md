@@ -145,3 +145,15 @@ A source review of the existing customer signer and SQL verifier found constrain
 5. Add one minimal summary query only after the verifier, role, RLS policy, exact column/table grants, read-only transaction helper, and negative isolation tests are reviewed together.
 
 No code, secrets, database objects, or production configuration were changed by this source review.
+
+## Isolated admin verifier dependency check (read-only, 2026-11-29)
+
+A read-only inspection of the connected DUTSTAR database found `pgcrypto` 1.3 installed in the `extensions` schema. The `pgsodium` extension and a libsodium HMAC verification function were not present in the inspected catalog.
+
+Consequences:
+- Do not write an admin verifier that assumes `pgsodium.crypto_auth_hmacsha256_verify` is available.
+- The existing `pgcrypto.hmac` plus SQL byte-string equality is not accepted as proof of constant-time MAC verification.
+- Do not enable admin data access or add an admin signing secret until a supported constant-time verification mechanism is selected, provisioned, and tested in an isolated environment.
+- Extension installation or production database changes are outside this read-only check and have not been attempted.
+
+This check made no schema, extension, role, grant, policy, secret, or data changes.
