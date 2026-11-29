@@ -61,7 +61,12 @@ DECLARE
 BEGIN
   IF p_kind = 'users' THEN
     WITH filtered AS (
-      SELECT u.*,
+      SELECT u.id,u.email,u.customer_id,u.first_name,u.last_name,u.address,u.country,
+        u.account_status,u.account_restriction_reason,u.account_restriction_notes,u.account_restricted_at,
+        u.profile_setup_completed_at,u.testing_mode_disabled,u.transfer_access_granted,
+        u.vault_subscription_status,u.vault_subscription_requested_at,u.vault_subscription_expires_at,
+        u.vault_subscription_reason,u.vault_subscription_plan,u.vault_subscription_amount_minor,
+        u.vault_subscription_auto_renew,u.created_at,u.account_tier_id,u.admin_account_tier,
         CASE WHEN u.account_status = 'suspended' THEN 'suspended'
              WHEN u.account_status = 'restricted' OR EXISTS (
                SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=u.id
@@ -137,7 +142,10 @@ BEGIN
     RETURN jsonb_build_object('items',v_items,'total',v_total,'page',v_page,'pageSize',v_size);
   ELSIF p_kind = 'transactions' THEN
     WITH filtered AS (
-      SELECT t.*,u.email AS member_email,concat_ws(' ',u.first_name,u.last_name) AS member_name
+      SELECT t.id,t.reference,t.initiated_by_user_id,t.from_user_id,t.to_user_id,t.type,t.status,
+        t.currency,t.amount_minor,t.fee_minor,t.counterparty,t.description,t.mode,t.created_at,
+        t.receipt_template,t.transaction_date,u.email AS member_email,
+        concat_ws(' ',u.first_name,u.last_name) AS member_name
       FROM public.bank_transactions t
       LEFT JOIN public.bank_users u ON u.id=coalesce(t.from_user_id,t.to_user_id,t.initiated_by_user_id)
       WHERE (v_search IS NULL OR t.reference ILIKE '%'||v_search||'%' OR
