@@ -16,6 +16,8 @@ Production database facts checked during the read-only review:
 - `bank_exchange_rates` has RLS enabled.
 - Existing policy `dutstar_api_exchange_rates_read` is SELECT-only and applies to `dutstar_api` with `USING (true)`.
 - The `authenticated` role has table grants but currently has no matching RLS policy.
+- Read-only privilege inspection on 2026-11-29 found that `authenticated` currently has SELECT, INSERT, UPDATE, and DELETE table privileges on `bank_exchange_rates`. RLS is enabled and there is no matching `authenticated` policy, so those grants do not currently bypass RLS; however, they are broader than the intended read-only API surface and must be narrowed as part of the approved endpoint switch.
+- The database advisor reports 10 public tables with RLS enabled but no policies. These tables are fail-closed for roles without a matching policy; each requires a separate access review before adding policies. No broad policies were created.
 - The current endpoint still uses the Worker Hyperdrive/pg path; it is not yet using Supabase PostgREST.
 
 ## Proposed migration, only when the endpoint is switched
