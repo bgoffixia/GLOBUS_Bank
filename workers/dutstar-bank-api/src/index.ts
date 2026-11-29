@@ -1012,7 +1012,7 @@ export default {
       let body: { passcode?: unknown };
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "INVALID_JSON" }, 400); }
-      if (typeof body.passcode !== "string" || !/^\\d{4}$/.test(body.passcode)) {
+      if (typeof body.passcode !== "string" || !/^\d{4}$/.test(body.passcode)) {
         return json({ error: "INVALID_VAULT_PASSCODE" }, 400);
       }
       try {
