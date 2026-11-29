@@ -157,3 +157,16 @@ Consequences:
 - Extension installation or production database changes are outside this read-only check and have not been attempted.
 
 This check made no schema, extension, role, grant, policy, secret, or data changes.
+
+## Verifier strategy decision: avoid database MAC verification for the first summary (design only, 2026-11-29)
+
+Given the production extension inventory, do not introduce a custom SQL constant-time HMAC verifier or assume an unavailable cryptographic extension. For the first admin summary only, prefer a narrower database capability boundary that removes the need to pass an admin identity token into SQL:
+
+1. The Worker must complete Clerk session verification and the existing verified-primary-email allowlist check before opening the admin database operation. The allowlist remains server-side; never accept an admin flag or email supplied by the browser.
+2. Use a dedicated `dutstar_admin_read` role with `NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, and `NOINHERIT`. The Worker may switch to it only inside a transaction. It must not reuse `dutstar_api` or leave the Hyperdrive connection role active for queries.
+3. Grant that role only `EXECUTE` on one reviewed, fixed-purpose `SECURITY DEFINER` summary function. Do not grant direct table access. The function owner must be a separate non-login, non-superuser, non-bypass role; use a fixed safe `search_path`, schema-qualified references, no dynamic SQL, bounded aggregates, and a minimal response with no customer emails or raw ledger detail.
+4. The function must not accept caller-selected table names, SQL fragments, filters that broaden access, role names, or arbitrary customer identifiers. Enforce strict time/range bounds internally.
+5. Test in an isolated database that the role cannot select from underlying tables, cannot execute unrelated functions, cannot mutate data, cannot assume other roles, and can invoke only the approved summary function. Test unauthenticated and non-allowlisted requests at the Worker boundary.
+6. Do not treat this as a general replacement for customer RLS or an admin identity verifier. It is a deliberately narrow capability for one aggregate read route. Every additional admin read or mutation requires a separate design and explicit grant review.
+
+This approach shifts the first summary's authorization boundary to the already-authenticated Worker plus a database role with one narrowly scoped callable capability. It is acceptable only if the Hyperdrive connection's role switching and grants are verified in isolation and the Worker cannot expose arbitrary SQL. No SQL function, role, grant, Worker route, or production setting was created or changed by this design decision.
