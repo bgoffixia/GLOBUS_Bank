@@ -25,7 +25,8 @@
     "test:finance-workspace": "tsx --test test/finance-workspace.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:vault-passcode-reset-email": "tsx --test test/vault-passcode-reset-email.test.ts",
-    "test:transaction-pin": "tsx --test test/transaction-pin-source.test.ts"
+    "test:transaction-pin": "tsx --test test/transaction-pin-source.test.ts",
+    "test:worker-security": "tsx --test test/worker-security-source.test.ts"
   },
   "dependencies": {
     "@clerk/express": "^2.1.80",
