@@ -458,10 +458,10 @@ test("admin restrictions SQL capability is stable, bounded, and execute-only for
     new URL("../../../supabase/migrations/20261129234000_dutstar_admin_restrictions_read.sql", import.meta.url),
     "utf8",
   );
-  assert.match(migration, /LANGUAGE plpgsql[\\s\\S]*?STABLE[\\s\\S]*?SECURITY DEFINER/i);
-  assert.match(migration, /SET search_path = ''/);
-  assert.match(migration, /LIMIT v_size OFFSET \(v_page-1\)\*v_size/);
-  assert.match(migration, /GRANT EXECUTE ON FUNCTION[\\s\\S]*?TO dutstar_admin_read/i);
-  assert.match(migration, /REVOKE ALL ON FUNCTION[\\s\\S]*?FROM PUBLIC,anon,authenticated/i);
+  assert.ok(migration.includes("LANGUAGE plpgsql\\nSTABLE\\nSECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("LIMIT v_size OFFSET (v_page-1)*v_size"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restrictions_read_v1(text,text,text,integer,integer) TO dutstar_admin_read"));
+  assert.ok(migration.includes("REVOKE ALL ON FUNCTION private.dutstar_admin_restrictions_read_v1(text,text,text,integer,integer) FROM PUBLIC,anon,authenticated"));
   assert.doesNotMatch(migration, /\\b(?:INSERT INTO|UPDATE public\\.|DELETE FROM|TRUNCATE)\\b/i);
 });
