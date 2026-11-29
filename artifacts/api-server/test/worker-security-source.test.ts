@@ -390,3 +390,18 @@ test("customer wallet controls are read-only and scoped to the verified Clerk su
   assert.ok(!route.includes("INSERT INTO public.bank_wallets"));
   assert.ok(!route.includes("DELETE FROM public.bank_wallets"));
 });
+
+
+test("customer notification preferences do not require Vault access and security alerts stay mandatory", () => {
+  const start = workerSource.indexOf('if (url.pathname === "/api/bank/notification-preferences"');
+  const end = workerSource.indexOf('if (url.pathname === "/api/bank/notifications"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(!route.includes("VAULT_SESSION_REQUIRED"));
+  assert.ok(!route.includes("bank_vault_sessions"));
+  assert.ok(route.includes('push_security_alerts_enabled = true'));
+  assert.ok(route.includes("securityAlertsEnabled: true"));
+  assert.ok(!route.includes('"securityAlertsEnabled"'));
+});
