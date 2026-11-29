@@ -82,3 +82,15 @@ This document is an implementation tracker, not a banking licence, live-money ce
 - Admin funding approvals, withdrawal approvals, balance edits, ledger corrections, currency conversion, wallet freezes, restriction creation/removal, or customer suspension.
 - Manual Vault subscription approval or recurring Paystack billing.
 - Blanket RLS policies or direct browser database access.
+
+## Granular admin role gate implementation
+
+The Cloudflare Worker now resolves roles only after Clerk JWT verification, a Clerk Backend API lookup, verified primary email confirmation, and membership in `DUTSTAR_ADMIN_EMAILS`. Optional `DUTSTAR_ADMIN_ROLE_MAP` is a server-side JSON object keyed by normalized allowlisted email. A malformed map fails closed. Browser-supplied roles, metadata, email, and request-body role claims are ignored.
+
+Current permission matrix:
+- `super_administrator`: existing read-only overview, customer, account, and transaction lists.
+- `operations_administrator`: read-only overview and account lists.
+- `finance_administrator`: read-only overview, account, and transaction lists.
+- `customer_support_administrator`, `security_administrator`, and `vault_administrator`: no routes granted yet; their permissions stay empty until dedicated, reviewed APIs exist.
+
+All admin writes remain disabled. Current allowlisted administrators retain super-administrator behavior unless a reviewed server-side role assignment is configured. No role assignments were changed in this release.
