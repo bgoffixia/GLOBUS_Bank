@@ -1738,7 +1738,7 @@ export default {
       }
     }
 
-    // Receipt preferences are Private Vault data: require the same active
+    // Customer receipt preferences are Private Vault data: require the same active
     // Vault session and paid/admin entitlement as other private Vault services.
     if ((url.pathname === "/api/bank/receipt-preferences") &&
         (request.method === "GET" || request.method === "PATCH")) {
