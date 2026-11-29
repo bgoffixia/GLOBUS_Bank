@@ -8,7 +8,7 @@ BEGIN
 END $$;
 
 GRANT SELECT (id,email,customer_id,first_name,last_name,address,phone,country,date_of_birth,
-  city_of_origin,occupation,profile_setup_completed_at,testing_mode_disabled,transfer_access_granted,
+  city_of_origin,occupation,profile_setup_completed_at,testing_mode_disabled,transfer_access_granted,support_access_granted,
   transaction_pin_hash,account_status,account_tier_id,admin_account_tier,account_restriction_reason,
   account_restriction_notes,account_restricted_at,vault_subscription_status,vault_subscription_expires_at,
   vault_subscription_requested_at,vault_subscription_reason,vault_subscription_plan,
@@ -49,7 +49,7 @@ BEGIN
     RAISE EXCEPTION 'Invalid customer identifier';
   END IF;
   SELECT id,email,customer_id,first_name,last_name,address,phone,country,date_of_birth,
-    city_of_origin,occupation,profile_setup_completed_at,testing_mode_disabled,transfer_access_granted,
+    city_of_origin,occupation,profile_setup_completed_at,testing_mode_disabled,transfer_access_granted,support_access_granted,
     transaction_pin_hash,account_status,account_tier_id,admin_account_tier,account_restriction_reason,
     account_restriction_notes,account_restricted_at,vault_subscription_status,vault_subscription_expires_at,
     vault_subscription_requested_at,vault_subscription_reason,vault_subscription_plan,
@@ -101,7 +101,7 @@ BEGIN
     'id',a.id,'actorName',coalesce(nullif(trim(concat_ws(' ',actor.first_name,actor.last_name)),''),'DUTSTAR administrator'),
     'actorEmail',coalesce(actor.email,''),'targetName',coalesce(nullif(trim(concat_ws(' ',v_user.first_name,v_user.last_name)),''),'DUTSTAR member'),
     'targetEmail',v_user.email,'action',a.action,'reason',coalesce(a.reason,''),'createdAt',a.created_at
-  ) ORDER BY a.created_at DESC),'[]'::jsonb) INTO v_audit
+  ) ORDER BY a.created_at DESC) FILTER (WHERE actor.email IS NOT NULL AND actor.email <> ''),'[]'::jsonb) INTO v_audit
   FROM (SELECT * FROM public.bank_audit_logs WHERE target_user_id=p_user_id ORDER BY created_at DESC LIMIT 50) a
   LEFT JOIN public.bank_users actor ON actor.id=a.actor_user_id;
 
@@ -117,7 +117,7 @@ BEGIN
       'accountRestrictionNotes',v_user.account_restriction_notes,'accountRestrictedAt',v_user.account_restricted_at,
       'profileSetupCompletedAt',v_user.profile_setup_completed_at,'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
       'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
-      'vaultSubscriptionStatus',v_user.vault_subscription_status,'vaultSubscriptionExpiresAt',v_user.vault_subscription_expires_at,
+      'vaultSubscriptionStatus',coalesce(v_user.vault_subscription_status,'inactive'),'vaultSubscriptionExpiresAt',v_user.vault_subscription_expires_at,
       'vaultSubscriptionRequestedAt',v_user.vault_subscription_requested_at,'vaultSubscriptionReason',v_user.vault_subscription_reason,
       'vaultSubscriptionPlan',v_user.vault_subscription_plan,'vaultSubscriptionAmountMinor',v_user.vault_subscription_amount_minor,
       'vaultSubscriptionAutoRenew',coalesce(v_user.vault_subscription_auto_renew,false),
@@ -128,6 +128,7 @@ BEGIN
     'profileSetupCompletedAt',v_user.profile_setup_completed_at,
     'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
     'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
+    'supportAccessGranted',coalesce(v_user.support_access_granted,false),
     'transactionPinConfigured',(v_user.transaction_pin_hash IS NOT NULL),
     'transactionCount',v_count,'wallets',v_wallets,'transactions',v_transactions,
     'administrativeHistory',v_audit
