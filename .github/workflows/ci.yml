@@ -52,6 +52,8 @@ jobs:
         run: pnpm --filter @workspace/api-server test:transaction-pin
       - name: Run Worker admin and saved-method security regression tests
         run: pnpm --filter @workspace/api-server test:worker-security
+      - name: Run Clerk Supabase exchange-rate adapter tests
+        run: pnpm --filter @workspace/api-server test:exchange-rates-data-api
       - name: Install Playwright Chromium
         run: pnpm --filter @workspace/globus-bank exec playwright install --with-deps chromium
       - name: Prepare authenticated admin viewport state
