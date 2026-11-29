@@ -16,9 +16,11 @@ Production database facts checked during the read-only review:
 - `bank_exchange_rates` has RLS enabled.
 - Existing policy `dutstar_api_exchange_rates_read` is SELECT-only and applies to `dutstar_api` with `USING (true)`.
 - The `authenticated` role has table grants but currently has no matching RLS policy.
-- Read-only privilege inspection on 2026-11-29 found that `authenticated` currently has SELECT, INSERT, UPDATE, and DELETE table privileges on `bank_exchange_rates`. RLS is enabled and there is no matching `authenticated` policy, so those grants do not currently bypass RLS; however, they are broader than the intended read-only API surface and must be narrowed as part of the approved endpoint switch.
+- Read-only privilege inspection on 2026-11-29 found that both `anon` and `authenticated` currently have all table-level privileges on `bank_exchange_rates` (including SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, and TRIGGER). RLS is enabled and the only policy is the SELECT-only `dutstar_api_exchange_rates_read` policy for `dutstar_api`, so the broad grants do not currently create a matching row-access path; however, they must be revoked before adding any `authenticated` SELECT policy. `dutstar_api` currently has SELECT only.
 - The database advisor reports 10 public tables with RLS enabled but no policies. These tables are fail-closed for roles without a matching policy; each requires a separate access review before adding policies. No broad policies were created.
 - The current endpoint still uses the Worker Hyperdrive/pg path; it is not yet using Supabase PostgREST.
+
+- Latest policy/grant read-back: the only policy on `bank_exchange_rates` is `dutstar_api_exchange_rates_read` (`FOR SELECT TO dutstar_api USING (true)`). Both `anon` and `authenticated` have all table-level privileges, while `dutstar_api` has SELECT only. The cutover migration must revoke all table privileges from `anon` and `authenticated`, then grant only SELECT to `authenticated` before creating its SELECT policy.
 
 ## Proposed migration, only when the endpoint is switched
 
