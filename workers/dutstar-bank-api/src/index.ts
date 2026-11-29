@@ -279,6 +279,54 @@ async function withAdminOverviewRead<T>(
   }
 }
 
+async function withAdminWorkspaceRead<T>(
+  env: Env,
+  args: {
+    kind: "users" | "accounts" | "transactions";
+    search: string | null;
+    status: string | null;
+    currency: string | null;
+    page: number;
+    pageSize: number;
+    customer: string | null;
+    type: string | null;
+    fromDate: string | null;
+    toDate: string | null;
+    minimumAmount: string | null;
+    maximumAmount: string | null;
+  },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_workspace_read_v1($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS payload",
+      [args.kind,args.search,args.status,args.currency,args.page,args.pageSize,args.customer,args.type,
+       args.fromDate,args.toDate,args.minimumAmount,args.maximumAmount],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin workspace payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -718,6 +766,75 @@ export default {
           errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_OVERVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    // Read-only admin workspace lists. Each route is allowlist-gated and
+    // delegates to a bounded SECURITY DEFINER query; the connection role gets
+    // no direct customer, wallet, transaction, or ledger table access.
+    if (
+      (url.pathname === "/api/bank/admin/users" ||
+       url.pathname === "/api/bank/admin/accounts" ||
+       url.pathname === "/api/bank/admin/transactions") &&
+      request.method === "GET"
+    ) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const adminEmail = await getAllowlistedAdminEmail(claims.sub, env);
+        if (!adminEmail) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      const kind = url.pathname.endsWith("/users") ? "users"
+        : url.pathname.endsWith("/accounts") ? "accounts" : "transactions";
+      const get = (key: string, max = 100) => {
+        const value = url.searchParams.get(key)?.trim() ?? "";
+        return value ? value.slice(0,max) : null;
+      };
+      const intParam = (key: string, fallback: number, max: number) => {
+        const raw = url.searchParams.get(key);
+        if (raw === null || raw === "") return fallback;
+        const parsed = Number(raw);
+        return Number.isInteger(parsed) && parsed >= 1 ? Math.min(parsed,max) : null;
+      };
+      const page = intParam("page",1,1_000_000);
+      const pageSize = intParam(kind === "users" ? "limit" : "pageSize", kind === "users" ? 50 : 25, 100);
+      if (page === null || pageSize === null) return json({ error: "INVALID_ADMIN_PAGE" },400);
+      const currency = get("currency",3);
+      if (currency && !["USD","EUR","GBP","NGN","CAD","AUD"].includes(currency)) {
+        return json({ error: "INVALID_ADMIN_CURRENCY" },400);
+      }
+      const fromDate = get("fromDate",10);
+      const toDate = get("toDate",10);
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      if ((fromDate && !datePattern.test(fromDate)) || (toDate && !datePattern.test(toDate))) {
+        return json({ error: "INVALID_ADMIN_DATE" },400);
+      }
+      const minimumAmount = get("minimumAmount",24);
+      const maximumAmount = get("maximumAmount",24);
+      const amountPattern = /^\d{1,12}(\.\d{1,2})?$/;
+      if ((minimumAmount && !amountPattern.test(minimumAmount)) ||
+          (maximumAmount && !amountPattern.test(maximumAmount))) {
+        return json({ error: "INVALID_ADMIN_AMOUNT_FILTER" },400);
+      }
+      try {
+        const payload = await withAdminWorkspaceRead<Record<string,unknown>>(env,{
+          kind, search:get("search"), status:get(kind === "users" ? "accountStatus" : "status",32),
+          currency, page, pageSize,
+          customer:kind === "transactions" ? get("customer") : null,
+          type:kind === "users" ? get("vaultSubscriptionStatus",32) : kind === "transactions" ? get("type",40) : null,
+          fromDate:kind === "transactions" ? fromDate : null,
+          toDate:kind === "transactions" ? toDate : null,
+          minimumAmount:kind === "transactions" ? minimumAmount : null,
+          maximumAmount:kind === "transactions" ? maximumAmount : null,
+        });
+        return json(payload);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_WORKSPACE_READ_FAILED", {
+          kind, errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_WORKSPACE_READ_UNAVAILABLE" },503);
       }
     }
 
