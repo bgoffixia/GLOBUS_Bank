@@ -1,6 +1,6 @@
 import { Link } from 'wouter';
-import type { ReactNode } from 'react';
-import { useClerk, useUser } from '@clerk/react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useAuth, useClerk, useUser } from '@clerk/react';
 import { ArrowRight, Bell, ChevronRight, Globe2, HelpCircle, KeyRound, LockKeyhole, LogOut, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
 import { AppLanguageSelector } from '@/components/app-language-selector';
 import { InstallAppButton } from '@/components/pwa-install-prompt';
@@ -8,6 +8,7 @@ import { useLanguage } from '@/lib/i18n';
 
 export function SettingsPage() {
   const { user } = useUser();
+  const notificationPreferences = <NotificationPreferences />;
   const { signOut } = useClerk();
   const { t } = useLanguage();
   const email = user?.primaryEmailAddress?.emailAddress ?? 'Email not available';
@@ -59,6 +60,7 @@ export function SettingsPage() {
         </SettingsGroup>
         <SettingsGroup title={t('Notifications & help')} description={t('Stay informed and get assistance')} icon={Bell}>
           <SettingsLink href="/notifications" icon={Bell} title={t('Notifications')} description={t('View account updates and recent alerts.')} />
+          {notificationPreferences}
           <SettingsLink href="/support" icon={HelpCircle} title={t('Help & support')} description={t('Contact the DUTSTAR support team.')} />
         </SettingsGroup>
       </div>
@@ -69,6 +71,79 @@ export function SettingsPage() {
           <button type="button" onClick={() => void signOut({ redirectUrl: import.meta.env.BASE_URL })} className="inline-flex items-center gap-2 rounded-lg border border-[#eed9d5] px-4 py-2.5 text-xs font-semibold text-[#9b514a] transition hover:bg-[#fff7f5]"><LogOut size={15} /> {t('Sign out')}</button>
         </div>
       </section>
+    </div>
+  );
+}
+
+function NotificationPreferences() {
+  const { getToken } = useAuth();
+  const [values, setValues] = useState({ emailAlertsEnabled: true, transferAlertsEnabled: true, walletAlertsEnabled: true, securityAlertsEnabled: true });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error('Your secure session is unavailable. Sign in again.');
+        const response = await fetch('/api/bank/notification-preferences', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not load notification preferences.');
+        if (active) setValues({ ...data, securityAlertsEnabled: true });
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : 'Could not load notification preferences.');
+      } finally { if (active) setLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [getToken]);
+
+  const save = async () => {
+    setSaving(true); setError(''); setNotice('');
+    try {
+      const token = await getToken();
+      if (!token) throw new Error('Your secure session is unavailable. Sign in again.');
+      const response = await fetch('/api/bank/notification-preferences', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emailAlertsEnabled: values.emailAlertsEnabled, transferAlertsEnabled: values.transferAlertsEnabled, walletAlertsEnabled: values.walletAlertsEnabled }),
+        cache: 'no-store',
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Could not save notification preferences.');
+      setValues({ ...data, securityAlertsEnabled: true });
+      setNotice('Notification preferences saved.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not save notification preferences.'); }
+    finally { setSaving(false); }
+  };
+
+  const toggle = (key: 'emailAlertsEnabled' | 'transferAlertsEnabled' | 'walletAlertsEnabled') =>
+    setValues(current => ({ ...current, [key]: !current[key] }));
+  const options = [
+    ['emailAlertsEnabled', 'Email alerts', 'Receive account updates by email.'],
+    ['transferAlertsEnabled', 'Transfer alerts', 'Receive notifications about transfers.'],
+    ['walletAlertsEnabled', 'Wallet alerts', 'Receive notifications about wallet activity and restrictions.'],
+  ] as const;
+  return (
+    <div className="border-t border-[#edf1f4] px-4 py-4" data-testid="notification-preferences">
+      <div className="mb-3"><p className="text-sm font-semibold text-[#29445e]">Notification preferences</p><p className="mt-1 text-xs text-[#8290a0]">Choose which routine account alerts you receive. Security alerts always remain enabled.</p></div>
+      {loading ? <p className="text-xs text-[#8290a0]">Loading preferences…</p> : <>
+        <div className="space-y-3">
+          {options.map(([key, title, description]) => <label key={key} className="flex items-center gap-3">
+            <input type="checkbox" checked={values[key]} onChange={() => toggle(key)} className="h-4 w-4 accent-[#078f95]" />
+            <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-[#29445e]">{title}</span><span className="mt-0.5 block text-[11px] text-[#8290a0]">{description}</span></span>
+          </label>)}
+          <div className="flex items-center gap-3 opacity-75">
+            <input type="checkbox" checked disabled className="h-4 w-4 accent-[#078f95]" />
+            <span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-[#29445e]">Security alerts <span className="ml-1 text-[9px] font-bold uppercase text-[#078f95]">Always on</span></span><span className="mt-0.5 block text-[11px] text-[#8290a0]">Critical account and security notices cannot be disabled.</span></span>
+          </div>
+        </div>
+        <button type="button" onClick={() => void save()} disabled={saving} className="mt-4 rounded-lg bg-[#173b62] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save notification preferences'}</button>
+      </>}
+      {error && <p role="alert" className="mt-3 text-xs text-[#a24940]">{error}</p>}
+      {notice && <p role="status" className="mt-3 text-xs text-[#28745e]">{notice}</p>}
     </div>
   );
 }
