@@ -2785,6 +2785,7 @@ components:
         occupation: { type: ["string", "null"] }
         profileSetupComplete: { type: boolean }
         transferAccessGranted: { type: boolean }
+        supportAccessGranted: { type: boolean }
         transactionPinConfigured: { type: boolean }
         accountStatus: { type: string, enum: [active, restricted, suspended] }
         vaultSubscriptionActive: { type: boolean }
@@ -3690,7 +3691,7 @@ components:
         administrativeHistory:
           type: array
           items: { $ref: "#/components/schemas/AdminAuditLog" }
-      required: [user, address, phone, dateOfBirth, cityOfOrigin, occupation, profileSetupCompletedAt, testingModeDisabled, transferAccessGranted, transactionPinConfigured, transactionCount, wallets, transactions, administrativeHistory]
+      required: [user, address, phone, dateOfBirth, cityOfOrigin, occupation, profileSetupCompletedAt, testingModeDisabled, transferAccessGranted, supportAccessGranted, transactionPinConfigured, transactionCount, wallets, transactions, administrativeHistory]
     AdminUserStatusInput:
       type: object
       properties:
