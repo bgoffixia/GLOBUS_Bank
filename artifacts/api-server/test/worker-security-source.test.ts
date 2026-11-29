@@ -233,14 +233,17 @@ test("remembered Vault sessions use a secure HttpOnly cookie and revalidate enti
   const statusRoute = workerSource.slice(statusStart, unlockStart);
   assert.ok(statusRoute.includes("vaultSessionTokenHash(token)"));
   assert.ok(statusRoute.includes("s.expires_at > now()"));
-  assert.ok(statusRoute.includes("vault_subscription_expires_at > now()"));
-  assert.ok(statusRoute.includes("bank_vault_admin_entitlements"));
+  assert.ok(!statusRoute.includes("vault_subscription_expires_at"));
+  assert.ok(!statusRoute.includes("bank_vault_admin_entitlements"));
+  assert.ok(statusRoute.includes("s.expires_at > now()"));
   assert.ok(statusRoute.includes("withCustomerRead(env, claims.sub"));
   const unlockEnd = workerSource.indexOf('if (url.pathname === "/api/bank/vault/session/lock"', unlockStart);
   const unlockRoute = workerSource.slice(unlockStart, unlockEnd);
   assert.ok(unlockRoute.includes("rememberedDevice"));
   assert.ok(unlockRoute.includes("vaultDeviceCookie"));
   assert.ok(unlockRoute.includes("sessionToken: rememberedDevice ? null : result.token"));
+  assert.ok(unlockRoute.includes("PIN unlock establishes a short-lived authenticated Vault session"));
+  assert.ok(!unlockRoute.includes("VAULT_SUBSCRIPTION_REQUIRED"));
 });
 
 test("Vault billing reads server-priced plans behind an active Vault session", () => {
