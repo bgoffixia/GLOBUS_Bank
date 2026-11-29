@@ -69,11 +69,11 @@ The existing `dutstar_api` policy and grants remain unchanged during the initial
 
 Read-only checks against the connected production services found:
 - Clerk application `DUTSTAR BANK` has both development and production instances; production domain `www.bank.dutstar.online` reports DNS, SSL, and mail status complete.
-- Production Clerk session configuration currently has `claims.reverification_id` only. It does not currently declare `role: "authenticated"`.
+- Production Clerk session configuration was updated and read back successfully: it retains `claims.reverification_id` and now also declares `role: "authenticated"`. This satisfies the Clerk token-claim prerequisite, but does not register Supabase Third-Party Auth or prove that Supabase trusts the production Clerk issuer/JWKS.
 - Therefore the Worker Data API feature flag MUST remain unset/false. If enabled now, the adapter intentionally returns `503 SUPABASE_AUTH_CLAIM_NOT_CONFIGURED`.
 - Supabase project `DUTSTAR` is `ACTIVE_HEALTHY`. This project-health check does not establish that Clerk Third-Party Auth is registered or that the required production RLS policy is present.
 - The next configuration gate is to add the `role: "authenticated"` custom session claim in the production Clerk instance, confirm Supabase Third-Party Auth trusts the exact production Clerk issuer/JWKS, and verify the SELECT policy and PostgREST exposure. These are live authentication/security settings and require explicit production-change approval before editing.
-- No Clerk configuration, Supabase auth integration, database policy, Cloudflare variable, or production Worker was changed during this check.
+- The production Clerk session claim was updated and verified. No Supabase third-party auth integration, database policy, Cloudflare variable, or production Worker was changed during this check.
 
 ## Rollback
 
