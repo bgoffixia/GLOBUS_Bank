@@ -33,7 +33,6 @@ ALTER TABLE public.bank_wallets ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS dutstar_admin_fn_wallets_read ON public.bank_wallets;
 CREATE POLICY dutstar_admin_fn_wallets_read ON public.bank_wallets
   FOR SELECT TO dutstar_admin_fn USING (true);
-ALTER TABLE public.bank_audit_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS dutstar_admin_fn_audit_read ON public.bank_audit_logs;
 CREATE POLICY dutstar_admin_fn_audit_read ON public.bank_audit_logs
   FOR SELECT TO dutstar_admin_fn USING (true);
@@ -44,12 +43,18 @@ SET LOCAL ROLE dutstar_admin_fn;
 CREATE OR REPLACE FUNCTION private.dutstar_admin_customer_detail_v1(p_user_id text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $function$
-DECLARE v_user public.bank_users%ROWTYPE; v_wallets jsonb; v_transactions jsonb; v_audit jsonb; v_count integer;
+DECLARE v_user record; v_wallets jsonb; v_transactions jsonb; v_audit jsonb; v_count integer;
 BEGIN
   IF p_user_id IS NULL OR length(p_user_id)<1 OR length(p_user_id)>128 THEN
     RAISE EXCEPTION 'Invalid customer identifier';
   END IF;
-  SELECT * INTO v_user FROM public.bank_users WHERE id=p_user_id;
+  SELECT id,email,customer_id,first_name,last_name,address,phone,country,date_of_birth,
+    city_of_origin,occupation,profile_setup_completed_at,testing_mode_disabled,transfer_access_granted,
+    transaction_pin_hash,account_status,account_tier_id,admin_account_tier,account_restriction_reason,
+    account_restriction_notes,account_restricted_at,vault_subscription_status,vault_subscription_expires_at,
+    vault_subscription_requested_at,vault_subscription_reason,vault_subscription_plan,
+    vault_subscription_amount_minor,vault_subscription_auto_renew,created_at
+    INTO v_user FROM public.bank_users WHERE id=p_user_id;
   IF NOT FOUND THEN RETURN NULL; END IF;
 
   SELECT coalesce(jsonb_agg(jsonb_build_object(
