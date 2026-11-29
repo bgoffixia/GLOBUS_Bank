@@ -3423,7 +3423,10 @@ components:
         roles:
           type: array
           items: { type: string }
-      required: [allowed, roles]
+        permissions:
+          type: array
+          items: { type: string }
+      required: [allowed, roles, permissions]
     AdminSummary:
       type: object
       properties:

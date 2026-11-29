@@ -33,7 +33,8 @@ test("admin summary and withdrawal queue use the restricted read-only capability
   assert.ok(summaryRoute >= 0 && queueRoute >= 0 && catchAll > queueRoute);
   const firstAdminSlice = workerSource.slice(summaryRoute - 100, catchAll);
   assert.ok(firstAdminSlice.includes("verifyClerkSession(request, env)"));
-  assert.ok(firstAdminSlice.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(firstAdminSlice.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(firstAdminSlice.includes('adminHasPermission(authorization, "admin:overview:read")'));
   assert.ok(firstAdminSlice.includes("withAdminOverviewRead"));
   assert.ok(firstAdminSlice.includes("INVALID_ADMIN_QUEUE_FILTER"));
   assert.ok(firstAdminSlice.includes("ADMIN_OVERVIEW_UNAVAILABLE"));
@@ -188,7 +189,8 @@ test("admin workspace list routes are allowlisted, bounded and read-only", () =>
   const routeEnd = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = workerSource.slice(routeStart, routeEnd);
-  assert.ok(route.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes("adminHasPermission(authorization, requiredPermission)"));
   assert.ok(route.includes("withAdminWorkspaceRead"));
   assert.ok(route.includes("Math.min(parsed,max)"));
   assert.ok(route.includes('return json({ error: "INVALID_ADMIN_CURRENCY" },400)'));
@@ -298,4 +300,35 @@ test("Vault first-purchase flow exposes plans before unlock and matches canonica
   const query = vaultPanel.slice(queryStart, queryEnd);
   assert.ok(query.includes("enabled: status.data?.configured === true"));
   assert.ok(!query.includes("enabled: vaultSessionActive"));
+});
+
+
+test("admin role map is server-side, allowlist-bound, and least-privilege by default", () => {
+  assert.ok(workerSource.includes("DUTSTAR_ADMIN_ROLE_MAP?: string"));
+  assert.ok(workerSource.includes("async function getAdminAuthorization("));
+  assert.ok(workerSource.includes("const email = await getAllowlistedAdminEmail(userId, env)"));
+  assert.ok(workerSource.includes("JSON.parse(env.DUTSTAR_ADMIN_ROLE_MAP)"));
+  assert.ok(workerSource.includes('assigned ?? "super_administrator"'));
+  assert.ok(workerSource.includes("admin:overview:read"));
+  assert.ok(workerSource.includes("admin:customers:read"));
+  assert.ok(workerSource.includes("admin:accounts:read"));
+  assert.ok(workerSource.includes("admin:transactions:read"));
+  assert.ok(workerSource.includes("ADMIN_PERMISSION_DENIED"));
+  assert.ok(workerSource.includes('roles: authorization ? [authorization.role] : []'));
+  assert.ok(workerSource.includes("permissions: authorization ? authorization.permissions : []"));
+  const mapStart = workerSource.indexOf("const DUTSTAR_ADMIN_ROLE_PERMISSIONS");
+  const mapEnd = workerSource.indexOf("async function getAdminAuthorization", mapStart);
+  assert.ok(mapStart >= 0 && mapEnd > mapStart);
+  const matrix = workerSource.slice(mapStart, mapEnd);
+  assert.ok(matrix.includes("operations_administrator"));
+  assert.ok(matrix.includes("finance_administrator"));
+  assert.ok(matrix.includes("customer_support_administrator: []"));
+  assert.ok(matrix.includes("security_administrator: []"));
+  assert.ok(matrix.includes("vault_administrator: []"));
+  const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
+  const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
+  const access = workerSource.slice(accessStart, accessEnd);
+  assert.ok(access.includes("getAdminAuthorization"));
+  assert.ok(!access.includes("request.json"));
+  assert.ok(!access.includes("request.headers.get"));
 });

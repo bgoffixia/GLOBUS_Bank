@@ -17,6 +17,9 @@ export interface Env {
   SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_EXCHANGE_RATES_ENABLED?: string;
   DUTSTAR_ADMIN_EMAILS?: string;
+  // JSON map of normalized, already-allowlisted emails to restricted admin roles.
+  // Omitted assignments remain super_administrator for backward compatibility.
+  DUTSTAR_ADMIN_ROLE_MAP?: string;
   SESSION_SECRET?: string;
   DB_IDENTITY_HMAC_SECRET?: string;
   // Production signing context is enabled only after the matching Vault secret is provisioned.
@@ -708,6 +711,75 @@ async function getAllowlistedAdminEmail(
   const normalized = primary.email_address.trim().toLowerCase();
   return allowed.has(normalized) ? normalized : null;
 }
+type DutstarAdminRole =
+  | "super_administrator"
+  | "operations_administrator"
+  | "finance_administrator"
+  | "customer_support_administrator"
+  | "security_administrator"
+  | "vault_administrator";
+
+const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]> = {
+  super_administrator: [
+    "admin:overview:read",
+    "admin:customers:read",
+    "admin:accounts:read",
+    "admin:transactions:read",
+  ],
+  operations_administrator: [
+    "admin:overview:read",
+    "admin:accounts:read",
+  ],
+  finance_administrator: [
+    "admin:overview:read",
+    "admin:accounts:read",
+    "admin:transactions:read",
+  ],
+  customer_support_administrator: [],
+  security_administrator: [],
+  vault_administrator: [],
+};
+
+async function getAdminAuthorization(
+  userId: string,
+  env: Env,
+): Promise<{ email: string; role: DutstarAdminRole; permissions: readonly string[] } | null> {
+  const email = await getAllowlistedAdminEmail(userId, env);
+  if (!email) return null;
+
+  let assignments: Record<string, unknown> = {};
+  if (env.DUTSTAR_ADMIN_ROLE_MAP?.trim()) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(env.DUTSTAR_ADMIN_ROLE_MAP); }
+    catch { throw new Error("DUTSTAR_ADMIN_ROLE_MAP must be valid JSON"); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("DUTSTAR_ADMIN_ROLE_MAP must be a JSON object");
+    }
+    assignments = parsed as Record<string, unknown>;
+  }
+  const assigned = assignments[email];
+  const allowedRoles: DutstarAdminRole[] = [
+    "super_administrator",
+    "operations_administrator",
+    "finance_administrator",
+    "customer_support_administrator",
+    "security_administrator",
+    "vault_administrator",
+  ];
+  if (assigned !== undefined && !allowedRoles.includes(assigned as DutstarAdminRole)) {
+    throw new Error("Unknown DUTSTAR administrator role");
+  }
+  const role = (assigned ?? "super_administrator") as DutstarAdminRole;
+  return { email, role, permissions: DUTSTAR_ADMIN_ROLE_PERMISSIONS[role] };
+}
+
+function adminHasPermission(
+  authorization: { permissions: readonly string[] },
+  permission: string,
+): boolean {
+  return authorization.permissions.includes(permission);
+}
+
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -759,11 +831,11 @@ export default {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       try {
-        const adminEmail = await getAllowlistedAdminEmail(claims.sub, env);
-        const allowed = Boolean(adminEmail);
+        const authorization = await getAdminAuthorization(claims.sub, env);
         return json({
-          allowed,
-          roles: allowed ? ["super_administrator"] : [],
+          allowed: Boolean(authorization),
+          roles: authorization ? [authorization.role] : [],
+          permissions: authorization ? authorization.permissions : [],
         });
       } catch {
         return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
@@ -780,8 +852,10 @@ export default {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       try {
-        const adminEmail = await getAllowlistedAdminEmail(claims.sub, env);
-        if (!adminEmail) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
       } catch {
         return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
       }
@@ -821,8 +895,15 @@ export default {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       try {
-        const adminEmail = await getAllowlistedAdminEmail(claims.sub, env);
-        if (!adminEmail) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+        const requestedKind = url.pathname.endsWith("/users") ? "users"
+          : url.pathname.endsWith("/accounts") ? "accounts" : "transactions";
+        const requiredPermission = requestedKind === "users" ? "admin:customers:read"
+          : requestedKind === "accounts" ? "admin:accounts:read" : "admin:transactions:read";
+        if (!adminHasPermission(authorization, requiredPermission)) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
       } catch {
         return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
       }
