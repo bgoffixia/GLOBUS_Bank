@@ -1021,7 +1021,7 @@ export default {
           scryptCallback(`${body.passcode as string}:${env.SESSION_SECRET}`, salt, 64,
             (error, key) => error ? reject(error) : resolve(key as Buffer));
         });
-        const encoded = `scrypt${salt.toString("hex")}${derived.toString("hex")}`;
+        const encoded = "scrypt$" + salt.toString("hex") + "$" + derived.toString("hex");
         const initialized = await withCustomerWrite(env, claims.sub, async (client) => {
           const selected = await client.query(
             "SELECT vault_passcode_hash FROM public.bank_users WHERE id = $1 FOR UPDATE",
