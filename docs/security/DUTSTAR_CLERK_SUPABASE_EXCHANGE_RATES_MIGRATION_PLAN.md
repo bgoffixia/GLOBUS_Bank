@@ -101,3 +101,9 @@ If the Data API path fails validation, restore the Worker endpoint to its existi
 ## Explicit exclusions
 
 This proposal does not migrate profile, wallet, transaction, ledger, admin, Paystack, saved-payment-method, identity-document, or push-subscription access. Those require separate policy and column-level reviews. It does not authorize applying migrations, deploying the Worker, enabling money movement, or changing production customer data.
+
+
+## User-confirmed Supabase Auth provider status (2026-11-29)
+- The user confirms that Clerk is already connected in the DUTSTAR Supabase Authentication provider settings. Treat provider registration as completed; do not request a Supabase Management API token or attempt to register a duplicate provider.
+- The remaining integration checks are runtime alignment: compare the exact Clerk issuer in production session JWTs with the registered Supabase provider issuer, then verify the narrowly scoped exchange-rates API path. Do not infer successful JWT trust solely from the provider appearing in the dashboard.
+- A fresh read-only Cloudflare Worker settings check still shows `APP_ORIGIN`, `CLERK_ISSUER`, and `CLERK_JWKS_URL`, but no `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, or `SUPABASE_EXCHANGE_RATES_ENABLED`. No Worker variables, secrets, database grants, policies, or deployment were changed in this check.
