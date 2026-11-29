@@ -1936,6 +1936,39 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /bank/admin/users/{userId}:
+    get:
+      operationId: getAdminUserDetail
+      tags: [admin]
+      summary: Retrieve one customer's administrative detail
+      description: Read-only customer detail, wallet summaries, recent transactions, and customer-scoped administrative history. Requires admin:customers:read.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: Customer detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: Customer detail is temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /bank/admin/vault-access:
     get:
       operationId: listAdminVaultAccess
