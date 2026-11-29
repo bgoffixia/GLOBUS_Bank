@@ -469,7 +469,7 @@ paths:
                   updatedAt: { type: [string, "null"], format: date-time }
                 required: [note, updatedAt]
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "423": { $ref: "#/components/responses/Locked" }
+        "423": { description: A current Private Vault session and entitlement are required }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
     put:
       operationId: saveBankVaultTransactionNote
@@ -497,7 +497,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "423": { $ref: "#/components/responses/Locked" }
+        "423": { description: A current Private Vault session and entitlement are required }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
     delete:
       operationId: deleteBankVaultTransactionNote
@@ -513,7 +513,7 @@ paths:
                 properties: { deleted: { type: boolean } }
                 required: [deleted]
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "423": { $ref: "#/components/responses/Locked" }
+        "423": { description: A current Private Vault session and entitlement are required }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /bank/vault/session/lock:
     post:
