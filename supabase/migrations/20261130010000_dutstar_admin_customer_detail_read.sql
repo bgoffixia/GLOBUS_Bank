@@ -53,7 +53,13 @@ BEGIN
     transaction_pin_hash,account_status,account_tier_id,admin_account_tier,account_restriction_reason,
     account_restriction_notes,account_restricted_at,vault_subscription_status,vault_subscription_expires_at,
     vault_subscription_requested_at,vault_subscription_reason,vault_subscription_plan,
-    vault_subscription_amount_minor,vault_subscription_auto_renew,created_at
+    vault_subscription_amount_minor,vault_subscription_auto_renew,created_at,
+    CASE WHEN account_status='suspended' THEN 'suspended'
+         WHEN account_status='restricted' OR EXISTS (
+           SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=bank_users.id
+             AND r.wallet_id IS NULL AND r.status='active' AND r.effective_at<=now()
+             AND (r.expires_at IS NULL OR r.expires_at>now())
+         ) THEN 'restricted' ELSE 'active' END AS effective_status
     INTO v_user FROM public.bank_users WHERE id=p_user_id;
   IF NOT FOUND THEN RETURN NULL; END IF;
 
@@ -107,7 +113,7 @@ BEGIN
       'accountTierSource',CASE WHEN v_user.admin_account_tier IS NOT NULL THEN 'admin_assignment' ELSE 'default' END,
       'adminAccountTier',v_user.admin_account_tier,'customerId',v_user.customer_id,
       'firstName',v_user.first_name,'lastName',v_user.last_name,'address',v_user.address,'country',v_user.country,
-      'accountStatus',v_user.account_status,'accountRestrictionReason',v_user.account_restriction_reason,
+      'accountStatus',v_user.effective_status,'accountRestrictionReason',v_user.account_restriction_reason,
       'accountRestrictionNotes',v_user.account_restriction_notes,'accountRestrictedAt',v_user.account_restricted_at,
       'profileSetupCompletedAt',v_user.profile_setup_completed_at,'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
       'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
