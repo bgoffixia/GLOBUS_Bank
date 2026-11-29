@@ -223,7 +223,7 @@ test("admin workspace migration exposes only bounded read-only list function", (
 test("remembered Vault sessions use a secure HttpOnly cookie and revalidate entitlement", () => {
   assert.ok(workerSource.includes('const VAULT_DEVICE_COOKIE = "dutstar_vault_device"'));
   assert.ok(workerSource.includes("HttpOnly; SameSite=Strict"));
-  assert.ok(workerSource.includes("Path=/api/bank/vault"));
+  assert.ok(workerSource.includes('const VAULT_DEVICE_COOKIE_PATH = "/api/bank/vault"'));
   assert.ok(workerSource.includes('url.pathname === "/api/bank/vault/session" && request.method === "GET"'));
   const statusStart = workerSource.indexOf('url.pathname === "/api/bank/vault/session" && request.method === "GET"');
   const unlockStart = workerSource.indexOf('url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session"', statusStart);
