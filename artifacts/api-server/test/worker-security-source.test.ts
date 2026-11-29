@@ -95,7 +95,7 @@ test("admin routes cannot fall back to the customer database identity", () => {
 
 test("customer identity signer remains a separate short-lived customer scope", () => {
   const signerStart = workerSource.indexOf("async function createDatabaseIdentityToken(");
-  const signerEnd = workerSource.indexOf("async function withAdminOverviewRead", signerStart);
+  const signerEnd = workerSource.indexOf("/**\n * Restricted admin read capability", signerStart);
   assert.ok(signerStart >= 0 && signerEnd > signerStart);
   const signer = workerSource.slice(signerStart, signerEnd);
   assert.ok(signer.includes("sub: clerkUserId"));
