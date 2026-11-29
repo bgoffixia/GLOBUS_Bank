@@ -168,6 +168,8 @@ BEGIN
 END;
 $function$;
 
+GRANT dutstar_admin_fn TO postgres;
 ALTER FUNCTION private.dutstar_admin_workspace_read_v1(text,text,text,text,integer,integer,text,text,date,date,numeric,numeric) OWNER TO dutstar_admin_fn;
 REVOKE ALL ON FUNCTION private.dutstar_admin_workspace_read_v1(text,text,text,text,integer,integer,text,text,date,date,numeric,numeric) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION private.dutstar_admin_workspace_read_v1(text,text,text,text,integer,integer,text,text,date,date,numeric,numeric) TO dutstar_admin_read;
+REVOKE dutstar_admin_fn FROM postgres;
