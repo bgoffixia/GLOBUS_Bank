@@ -1,7 +1,7 @@
 import { Link } from 'wouter';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
-import { ArrowRight, Bell, ChevronRight, Globe2, HelpCircle, KeyRound, LockKeyhole, LogOut, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
+import { ArrowRight, Bell, ChevronRight, Globe2, HelpCircle, ReceiptText, KeyRound, LockKeyhole, LogOut, ShieldCheck, Smartphone, UserRound } from 'lucide-react';
 import { AppLanguageSelector } from '@/components/app-language-selector';
 import { InstallAppButton } from '@/components/pwa-install-prompt';
 import { useLanguage } from '@/lib/i18n';
@@ -57,6 +57,7 @@ export function SettingsPage() {
             <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-[#29445e]">{t('Mobile app')}</p><p className="mt-1 text-xs text-[#8290a0]">{t('Install DUTSTAR Bank on your device.')}</p></div>
             <InstallAppButton className="rounded-lg border border-[#dce6ec] bg-white px-3 py-2 text-xs font-semibold text-[#315b70] hover:bg-[#f4f8fa]" />
           </div>
+          <SettingsLink href="/private-vault/receipts" icon={ReceiptText} title={t('Receipt preferences')} description={t('Preview receipt layouts and save your preferred design in Private Vault.')} />
         </SettingsGroup>
         <SettingsGroup title={t('Notifications & help')} description={t('Stay informed and get assistance')} icon={Bell}>
           <SettingsLink href="/notifications" icon={Bell} title={t('Notifications')} description={t('View account updates and recent alerts.')} />

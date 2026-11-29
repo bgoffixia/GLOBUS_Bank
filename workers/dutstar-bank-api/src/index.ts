@@ -1738,40 +1738,58 @@ export default {
       }
     }
 
-    // Customer receipt preferences are scoped to the verified Clerk subject.
-    // Values intentionally match the shared API ReceiptTemplate enum.
-    if (url.pathname === "/api/bank/receipt-preferences" && request.method === "GET") {
+    // Customer receipt preferences are Private Vault data: require the same active
+    // Vault session and paid/admin entitlement as other private Vault services.
+    if ((url.pathname === "/api/bank/receipt-preferences") &&
+        (request.method === "GET" || request.method === "PATCH")) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      try {
-        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
-          "SELECT preferred_receipt_template FROM public.bank_users WHERE id = $1 LIMIT 1",
-          [claims.sub],
-        ));
-        const row = result.rows[0];
-        if (!row) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+      let body: Record<string, unknown> = {};
+      if (request.method === "PATCH") {
+        try { body = await request.json() as Record<string, unknown>; }
+        catch { return json({ error: "INVALID_JSON" }, 400); }
         const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
           "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
           "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
-        const preferredTemplate = allowed.includes(String(row.preferred_receipt_template))
-          ? String(row.preferred_receipt_template) : "standard";
-        return json({ preferredTemplate });
-      } catch { return json({ error: "RECEIPT_PREFERENCES_UNAVAILABLE" }, 503); }
-    }
-
-    if (url.pathname === "/api/bank/receipt-preferences" && request.method === "PATCH") {
-      const claims = await verifyClerkSession(request, env);
-      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      let body: Record<string, unknown>;
-      try { body = await request.json() as Record<string, unknown>; }
-      catch { return json({ error: "INVALID_JSON" }, 400); }
-      const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
-        "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
-        "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
-      if (Object.keys(body).length !== 1 || !allowed.includes(String(body.preferredTemplate))) {
-        return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
+        if (Object.keys(body).length !== 1 || !allowed.includes(String(body.preferredTemplate))) {
+          return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
+        }
       }
       try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const sessionValid = await withCustomerRead(env, claims.sub, async (client) => {
+          const result = await client.query(
+            `SELECT 1
+               FROM public.bank_vault_sessions s
+               JOIN public.bank_users u ON u.id = s.user_id
+              WHERE s.user_id = $1 AND s.token_hash = $2 AND s.expires_at > now()
+                AND ((u.vault_subscription_status = 'active' AND u.vault_subscription_expires_at > now())
+                  OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                              WHERE e.user_id = $1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+              LIMIT 1`,
+            [claims.sub, tokenHash],
+          );
+          return result.rowCount === 1;
+        });
+        if (!sessionValid) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+
+        if (request.method === "GET") {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            "SELECT preferred_receipt_template FROM public.bank_users WHERE id = $1 LIMIT 1",
+            [claims.sub],
+          ));
+          const row = result.rows[0];
+          if (!row) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          const allowed = ["standard", "bank_payment", "transfer_journey", "transfer_ledger",
+            "settlement_statement", "editorial_ledger", "transfer_ledger_columnar",
+            "settlement_ledger", "reconciliation_statement", "settlement_timeline", "archival_statement"];
+          const preferredTemplate = allowed.includes(String(row.preferred_receipt_template))
+            ? String(row.preferred_receipt_template) : "standard";
+          return json({ preferredTemplate });
+        }
+
         const result = await withCustomerWrite(env, claims.sub, (client) => client.query(
           `UPDATE public.bank_users SET preferred_receipt_template = $2, updated_at = now()
             WHERE id = $1 RETURNING preferred_receipt_template`,
@@ -1779,7 +1797,9 @@ export default {
         ));
         if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
         return json({ preferredTemplate: result.rows[0].preferred_receipt_template });
-      } catch { return json({ error: "RECEIPT_PREFERENCES_UPDATE_FAILED" }, 503); }
+      } catch {
+        return json({ error: request.method === "GET" ? "RECEIPT_PREFERENCES_UNAVAILABLE" : "RECEIPT_PREFERENCES_UPDATE_FAILED" }, 503);
+      }
     }
 
     // Exchange-rate table is customer-readable; rates are informational only.
