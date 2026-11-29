@@ -1521,16 +1521,8 @@ export default {
           const result = await client.query(
             `SELECT s.expires_at
                FROM public.bank_vault_sessions s
-               JOIN public.bank_users u ON u.id = s.user_id
               WHERE s.user_id = $1 AND s.token_hash = $2
                 AND s.expires_at > now()
-                AND ((u.vault_subscription_status = 'active'
-                      AND u.vault_subscription_expires_at > now())
-                     OR EXISTS (
-                       SELECT 1 FROM public.bank_vault_admin_entitlements e
-                        WHERE e.user_id = $1
-                          AND (e.expires_at IS NULL OR e.expires_at > now())
-                     ))
               LIMIT 1`,
             [claims.sub, tokenHash],
           );
@@ -1558,8 +1550,7 @@ export default {
       try {
         const result = await withCustomerWrite(env, claims.sub, async (client) => {
           const selected = await client.query(
-            `SELECT vault_passcode_hash, vault_passcode_failed_attempts, vault_passcode_locked_until,
-                    vault_subscription_status, vault_subscription_expires_at
+            `SELECT vault_passcode_hash, vault_passcode_failed_attempts, vault_passcode_locked_until
                FROM public.bank_users WHERE id = $1 FOR UPDATE`,
             [claims.sub],
           );
@@ -1570,15 +1561,9 @@ export default {
             return { status: "locked" as const };
           }
           if (!user.vault_passcode_hash) return { status: "not_configured" as const };
-          const entitlement = await client.query(
-            `SELECT 1 FROM public.bank_vault_admin_entitlements
-              WHERE user_id = $1 AND (expires_at IS NULL OR expires_at > now()) LIMIT 1`,
-            [claims.sub],
-          );
-          const subscribed = user.vault_subscription_status === "active" &&
-            user.vault_subscription_expires_at &&
-            new Date(user.vault_subscription_expires_at).getTime() > now;
-          if (!subscribed && entitlement.rowCount === 0) return { status: "no_access" as const };
+          // PIN unlock establishes a short-lived authenticated Vault session.
+          // Paid subscription/admin entitlement is checked separately by premium
+          // Vault APIs, so customers can enter the workspace and view plans first.
           const parts = String(user.vault_passcode_hash).split("$");
           if (parts.length !== 3 || parts[0] !== "scrypt" ||
               !/^[a-f0-9]{32}$/.test(parts[1]) || !/^[a-f0-9]{128}$/.test(parts[2])) {
@@ -1630,7 +1615,6 @@ export default {
         }
         if (result.status === "missing") return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
         if (result.status === "not_configured") return json({ error: "VAULT_PASSCODE_NOT_CONFIGURED" }, 409);
-        if (result.status === "no_access") return json({ error: "VAULT_SUBSCRIPTION_REQUIRED" }, 403);
         if (result.status === "locked") return json({ error: "VAULT_PASSCODE_LOCKED", retryAfterSeconds: 900 }, 429);
         if (result.status === "invalid_hash") return json({ error: "VAULT_CREDENTIALS_UNAVAILABLE" }, 503);
         return json({ error: "VAULT_PASSCODE_INCORRECT" }, 403);
