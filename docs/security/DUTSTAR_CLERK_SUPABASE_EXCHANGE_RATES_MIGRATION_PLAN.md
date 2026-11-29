@@ -117,3 +117,12 @@ This proposal does not migrate profile, wallet, transaction, ledger, admin, Pays
 - The Supabase security advisor currently reports 10 RLS-enabled tables with no policies. This is fail-closed for roles without matching policies, but each table remains a separate review item. Do not add broad policies. Existing exchange-rate RLS/grants remain unchanged.
 - Current PR #37 remains open and draft. The latest head's frontend typecheck/production build passed; Cloudflare Worker build and a separate CI build were still running at the time of this checkpoint. Production deployment was skipped.
 - Production Worker does not yet have `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, or `SUPABASE_EXCHANGE_RATES_ENABLED`. No Worker settings, secrets, database grants, policies, customer data, or balances were changed during this checkpoint.
+
+
+## Exchange-rate RLS hardening applied (2026-11-29)
+- Applied migration `dutstar_exchange_rates_authenticated_read_only` to the DUTSTAR Supabase project.
+- Revoked all table privileges on `public.bank_exchange_rates` from `anon` and `authenticated`, then granted only SELECT to `authenticated`.
+- Added `dutstar_authenticated_exchange_rates_read` SELECT policy for `authenticated`; preserved the existing `dutstar_api_exchange_rates_read` policy and SELECT grant.
+- Read-back confirmed RLS remains enabled, both SELECT policies exist, and the only direct table grants for `anon`, `authenticated`, and `dutstar_api` are authenticated SELECT and dutstar_api SELECT. Anonymous has no table grants.
+- This migration is limited to the exchange-rate table. It does not change any other table, Worker setting, deployment, account, balance, or payment flow.
+- The Supabase Data API feature flag remains disabled pending confirmation of the actual production Clerk JWT issuer and a live endpoint test. The production Worker still uses its existing Hyperdrive path by default.
