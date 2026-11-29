@@ -60,3 +60,35 @@ A second slice can add paginated member/account/transaction read endpoints after
 - No change to Clerk, Supabase, Cloudflare secrets, DNS, customer records or balances.
 - No enabling of deposits, withdrawals, external settlement, funding, balance corrections, transfer processing or customer deletion.
 - No broadening of `dutstar_api` privileges.
+
+
+## Live database inspection (read-only, 2026-11-29)
+
+A read-only inspection of the linked DUTSTAR Supabase project confirmed:
+
+- `dutstar_api` exists with `NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, and `NOINHERIT`.
+- No `dutstar_admin_read` role currently exists.
+- The existing connection role `postgres` has `BYPASSRLS`; the Worker must continue to switch to an explicitly restricted role before querying customer data.
+- The database role membership catalog currently permits the connection role to `SET ROLE dutstar_api`. This is not a reason to give the customer role broader grants.
+- `dutstar_api` currently has SELECT on `bank_users`, `bank_transactions`, and `bank_ledger_entries`; SELECT and INSERT on `bank_wallets`. No admin-read grants were found.
+- No `dutstar_api` grant was found on `bank_audit_logs`. The postgres role has broad table privileges there; these must not be inherited by the Worker request path.
+- The inspected customer policies on `bank_users`, `bank_wallets`, and `bank_transactions` use the signed customer identity verifier. The live `bank_ledger_entries` policy still references the legacy `app.clerk_user_id` setting; the branch-only finance RLS migration that changes it has not been applied to production.
+
+These observations are production read-only metadata only. No roles, grants, policies, rows, secrets or migrations were changed.
+
+## Admin identity token design constraints (not yet implemented)
+
+The customer identity token must never be accepted as an admin token. Before writing SQL or Worker code:
+
+1. Use a distinct signing key for admin-read identity, provisioned independently in Cloudflare and Supabase Vault (for example, a dedicated `DB_ADMIN_READ_HMAC_SECRET` and Vault entry). Do not reuse the customer HMAC key.
+2. Define a canonical, versioned payload with the verified Clerk subject, a fixed scope such as `dutstar:admin:read:v1`, issued-at and expiry timestamps, and a unique request identifier. Reject unknown versions, scopes, oversized payloads, future issue times, expired tokens and excessive token lifetimes.
+3. Only mint this token after the Worker has verified the Clerk session and independently fetched the Clerk user's primary email from the Clerk Backend API, confirmed that exact primary email is verified, and matched it against the server-side normalized admin allowlist. Never rely on JWT email claims or client metadata.
+4. The SQL verifier must use a fixed Vault secret name, constant-time signature comparison where supported, strict parsing and fail-closed exception handling. The function owner, search path, execute grants and schema access must be explicitly constrained.
+5. The new role must be `NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, `NOINHERIT`; it must not own application tables or be a member of any privileged role. It should receive only the minimum SELECT grants and RLS policies needed for the first summary endpoint.
+6. Admin RLS policies must be explicitly scoped to the new admin role and require the signed admin-read verifier. Customer policies remain unchanged and continue to use the customer verifier.
+7. The Worker helper must execute `BEGIN READ ONLY`, `SET LOCAL ROLE dutstar_admin_read`, set only the transaction-local signed admin token, run parameterized SELECT statements, then commit/rollback and close the client. It must not call the customer write helper or allow arbitrary SQL.
+8. Add negative tests proving a customer token cannot satisfy the admin verifier, an admin token cannot satisfy the customer verifier, a forged GUC cannot authorize access, and the admin role cannot INSERT/UPDATE/DELETE/TRUNCATE or read ungranted columns/tables.
+
+### Important connection-role caveat
+
+The current Hyperdrive connection uses a role with broad database capabilities, while application queries are constrained by `SET LOCAL ROLE dutstar_api`. A future admin helper must explicitly set the separate restricted role inside a read-only transaction before any query. Never run admin SQL as the connection role. Do not grant membership or alter role attributes until a migration review proves the exact effective privileges, ownership and RLS behavior in a non-production environment.
