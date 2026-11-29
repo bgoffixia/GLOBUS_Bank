@@ -414,6 +414,36 @@ async function withAdminWorkspaceRead<T>(
   }
 }
 
+async function withAdminCustomerDetailRead<T>(env: Env, userId: string): Promise<T | null> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T | null }>(
+      "SELECT private.dutstar_admin_customer_detail_v1($1) AS payload",
+      [userId],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    return result.rows[0]?.payload ?? null;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -924,6 +954,41 @@ export default {
           errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_OVERVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    // Read-only single-customer detail. The user identifier is path-only;
+    // authorization is derived from the verified Clerk session and role map.
+    const adminUserDetailPrefix = "/api/bank/admin/users/";
+    if (url.pathname.startsWith(adminUserDetailPrefix) && request.method === "GET" &&
+        !url.pathname.slice(adminUserDetailPrefix.length).includes("/")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try {
+        authorization = await getAdminAuthorization(claims.sub, env);
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      if (!authorization) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+      if (!adminHasPermission(authorization, "admin:customers:read")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let userId: string;
+      try { userId = decodeURIComponent(url.pathname.slice(adminUserDetailPrefix.length)); }
+      catch { return json({ error: "INVALID_ADMIN_CUSTOMER_ID" }, 400); }
+      if (!userId || userId.length > 128 || userId.includes("/")) {
+        return json({ error: "INVALID_ADMIN_CUSTOMER_ID" }, 400);
+      }
+      try {
+        const detail = await withAdminCustomerDetailRead<Record<string, unknown>>(env, userId);
+        if (!detail) return json({ error: "CUSTOMER_NOT_FOUND" }, 404);
+        return json(detail);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_CUSTOMER_DETAIL_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_CUSTOMER_DETAIL_UNAVAILABLE" }, 503);
       }
     }
 
