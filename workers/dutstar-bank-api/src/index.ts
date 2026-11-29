@@ -289,7 +289,7 @@ async function hashTransactionPin(pin: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await deriveTransactionPinKey(pin, salt);
   // Use an unambiguous, versioned delimiter format for newly stored hashes.
-  return `scrypt${salt.toString("hex")}${key.toString("hex")}`;
+  return "scrypt$" + salt.toString("hex") + "$" + key.toString("hex");
 }
 
 async function matchesTransactionPin(pin: string, encodedHash: string): Promise<boolean> {
