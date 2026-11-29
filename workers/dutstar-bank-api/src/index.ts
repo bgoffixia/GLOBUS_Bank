@@ -86,6 +86,50 @@ async function vaultSessionTokenHash(token: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlToBytes(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function vaultNoteKey(secret: string): Promise<CryptoKey> {
+  const material = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`DUTSTAR_PRIVATE_VAULT_NOTES_V1:${secret}`),
+  );
+  return crypto.subtle.importKey("raw", material, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
+async function encryptVaultNote(note: string, userId: string, transactionId: string, secret: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const additionalData = new TextEncoder().encode(`${userId}:${transactionId}`);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData, tagLength: 128 },
+    await vaultNoteKey(secret),
+    new TextEncoder().encode(note),
+  );
+  return `v1:${bytesToBase64Url(iv)}:${bytesToBase64Url(new Uint8Array(encrypted))}`;
+}
+
+async function decryptVaultNote(value: string, userId: string, transactionId: string, secret: string): Promise<string> {
+  const parts = value.split(":");
+  if (parts.length !== 3 || parts[0] !== "v1") throw new Error("Unsupported Vault note format");
+  const decrypted = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64UrlToBytes(parts[1]),
+      additionalData: new TextEncoder().encode(`${userId}:${transactionId}`), tagLength: 128 },
+    await vaultNoteKey(secret),
+    base64UrlToBytes(parts[2]),
+  );
+  return new TextDecoder().decode(decrypted);
+}
+
+
 type ClerkClaims = {
   sub?: string;
   iss?: string;
@@ -1606,6 +1650,92 @@ export default {
         });
         return jsonWithHeaders({ locked: true }, 200, { "set-cookie": vaultDeviceCookie(null) });
       } catch { return json({ error: "VAULT_SESSION_LOCK_UNAVAILABLE" }, 503); }
+    }
+
+
+    // Private Vault transaction notes: encrypted at rest and available only to an
+    // authenticated customer with an active Vault session and current entitlement.
+    if (url.pathname === "/api/bank/vault/transaction-notes" &&
+        ["GET", "PUT", "DELETE"].includes(request.method)) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (!env.SESSION_SECRET) return json({ error: "VAULT_SECURITY_NOT_CONFIGURED" }, 503);
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+      const transactionId = url.searchParams.get("transactionId") ?? "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(transactionId)) {
+        return json({ error: "INVALID_TRANSACTION_ID" }, 400);
+      }
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const sessionValid = await withCustomerRead(env, claims.sub, async (client) => {
+          const result = await client.query(
+            `SELECT 1
+               FROM public.bank_vault_sessions s
+               JOIN public.bank_users u ON u.id = s.user_id
+              WHERE s.user_id = $1 AND s.token_hash = $2 AND s.expires_at > now()
+                AND ((u.vault_subscription_status = 'active' AND u.vault_subscription_expires_at > now())
+                  OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                              WHERE e.user_id = $1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+              LIMIT 1`,
+            [claims.sub, tokenHash],
+          );
+          return result.rowCount === 1;
+        });
+        if (!sessionValid) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+
+        if (request.method === "GET") {
+          const result = await withCustomerRead(env, claims.sub, async (client) => client.query(
+            `SELECT note, updated_at FROM public.bank_vault_transaction_notes
+              WHERE user_id = $1 AND transaction_id = $2 LIMIT 1`,
+            [claims.sub, transactionId],
+          ));
+          if (!result.rows[0]) return json({ note: null, updatedAt: null });
+          const note = await decryptVaultNote(String(result.rows[0].note), claims.sub, transactionId, env.SESSION_SECRET);
+          return json({ note, updatedAt: result.rows[0].updated_at });
+        }
+
+        if (request.method === "PUT") {
+          let body: { note?: unknown };
+          try { body = await request.json() as typeof body; }
+          catch { return json({ error: "INVALID_JSON" }, 400); }
+          if (Object.keys(body).length !== 1 || typeof body.note !== "string" ||
+              body.note.length > 5000 || body.note.trim().length === 0) {
+            return json({ error: "INVALID_VAULT_NOTE" }, 400);
+          }
+          const encrypted = await encryptVaultNote(body.note, claims.sub, transactionId, env.SESSION_SECRET);
+          const result = await withCustomerWrite(env, claims.sub, async (client) => {
+            const owned = await client.query(
+              `SELECT 1 FROM public.bank_transactions
+                WHERE id = $1 AND (from_user_id = $2 OR to_user_id = $2 OR initiated_by_user_id = $2)
+                LIMIT 1`,
+              [transactionId, claims.sub],
+            );
+            if (!owned.rows[0]) return false;
+            await client.query(
+              `INSERT INTO public.bank_vault_transaction_notes (id, user_id, transaction_id, note, created_at, updated_at)
+               VALUES ($1, $2, $3, $4, now(), now())
+               ON CONFLICT (user_id, transaction_id)
+               DO UPDATE SET note = EXCLUDED.note, updated_at = now()`,
+              [crypto.randomUUID(), claims.sub, transactionId, encrypted],
+            );
+            return true;
+          });
+          if (!result) return json({ error: "TRANSACTION_NOT_FOUND" }, 404);
+          return json({ saved: true });
+        }
+
+        const deleted = await withCustomerWrite(env, claims.sub, async (client) => {
+          const result = await client.query(
+            "DELETE FROM public.bank_vault_transaction_notes WHERE user_id = $1 AND transaction_id = $2",
+            [claims.sub, transactionId],
+          );
+          return (result.rowCount ?? 0) > 0;
+        });
+        return json({ deleted });
+      } catch {
+        return json({ error: "VAULT_TRANSACTION_NOTE_UNAVAILABLE" }, 503);
+      }
     }
 
     // Customer receipt preferences are scoped to the verified Clerk subject.

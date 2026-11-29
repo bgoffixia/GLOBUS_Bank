@@ -442,6 +442,79 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/BankVaultSessionStatus" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /bank/vault/transaction-notes:
+    parameters:
+      - name: transactionId
+        in: query
+        required: true
+        schema: { type: string, format: uuid }
+      - name: X-Globus-Vault-Session
+        in: header
+        required: false
+        schema: { type: string, minLength: 32, maxLength: 128 }
+    get:
+      operationId: getBankVaultTransactionNote
+      tags: [bank]
+      summary: Read an encrypted private note for an owned transaction
+      responses:
+        "200":
+          description: Decrypted note or no note
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  note: { type: [string, "null"], maxLength: 5000 }
+                  updatedAt: { type: [string, "null"], format: date-time }
+                required: [note, updatedAt]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "423": { description: A current Private Vault session and entitlement are required }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    put:
+      operationId: saveBankVaultTransactionNote
+      tags: [bank]
+      summary: Save an encrypted private note for an owned transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { type: string, minLength: 1, maxLength: 5000 }
+              required: [note]
+      responses:
+        "200":
+          description: Note saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { saved: { type: boolean, const: true } }
+                required: [saved]
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "423": { description: A current Private Vault session and entitlement are required }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    delete:
+      operationId: deleteBankVaultTransactionNote
+      tags: [bank]
+      summary: Delete the current customer's private transaction note
+      responses:
+        "200":
+          description: Deletion result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { deleted: { type: boolean } }
+                required: [deleted]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "423": { description: A current Private Vault session and entitlement are required }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /bank/vault/session/lock:
     post:
       operationId: lockBankVaultSession
