@@ -218,3 +218,52 @@ test("admin workspace migration exposes only bounded read-only list function", (
   assert.ok(!migration.includes("GRANT UPDATE"));
   assert.ok(!migration.includes("GRANT DELETE"));
 });
+
+
+test("remembered Vault sessions use a secure HttpOnly cookie and revalidate entitlement", () => {
+  assert.ok(workerSource.includes('const VAULT_DEVICE_COOKIE = "dutstar_vault_device"'));
+  assert.ok(workerSource.includes("HttpOnly; SameSite=Strict"));
+  assert.ok(workerSource.includes('const VAULT_DEVICE_COOKIE_PATH = "/api/bank/vault"'));
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/vault/session" && request.method === "GET"'));
+  const statusStart = workerSource.indexOf('url.pathname === "/api/bank/vault/session" && request.method === "GET"');
+  const unlockStart = workerSource.indexOf('url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session"', statusStart);
+  assert.ok(statusStart >= 0 && unlockStart > statusStart);
+  const statusRoute = workerSource.slice(statusStart, unlockStart);
+  assert.ok(statusRoute.includes("vaultSessionTokenHash(token)"));
+  assert.ok(statusRoute.includes("s.expires_at > now()"));
+  assert.ok(statusRoute.includes("vault_subscription_expires_at > now()"));
+  assert.ok(statusRoute.includes("bank_vault_admin_entitlements"));
+  assert.ok(statusRoute.includes("withCustomerRead(env, claims.sub"));
+  const unlockEnd = workerSource.indexOf('if (url.pathname === "/api/bank/vault/session/lock"', unlockStart);
+  const unlockRoute = workerSource.slice(unlockStart, unlockEnd);
+  assert.ok(unlockRoute.includes("rememberedDevice"));
+  assert.ok(unlockRoute.includes("vaultDeviceCookie"));
+  assert.ok(unlockRoute.includes("sessionToken: rememberedDevice ? null : result.token"));
+});
+
+test("Vault billing reads server-priced plans behind an active Vault session", () => {
+  const start = workerSource.indexOf('if (url.pathname === "/api/bank/vault/billing" && request.method === "GET")');
+  const end = workerSource.indexOf("// Paystack subscription checkout", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("FROM public.bank_vault_paystack_plans"));
+  assert.ok(route.includes("recurringEnabled: false"));
+  assert.ok(!route.includes("request.json"));
+  assert.ok(!route.includes("INSERT INTO public.bank_"));
+  assert.ok(!route.includes("UPDATE public.bank_"));
+});
+
+test("Vault plan catalog policy grants customer API read access only", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261129233000_dutstar_vault_plan_catalog_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("FOR SELECT"));
+  assert.ok(migration.includes("TO dutstar_api"));
+  assert.ok(migration.includes("USING (true)"));
+  assert.ok(migration.includes("GRANT SELECT ON TABLE public.bank_vault_paystack_plans TO dutstar_api"));
+  assert.ok(migration.includes("REVOKE INSERT, UPDATE, DELETE"));
+});

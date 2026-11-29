@@ -43,6 +43,46 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+const VAULT_DEVICE_COOKIE = "dutstar_vault_device";
+const VAULT_DEVICE_COOKIE_PATH = "/api/bank/vault";
+const VAULT_DEVICE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+
+function jsonWithHeaders(body: unknown, status: number, headers: Record<string, string>): Response {
+  const responseHeaders = new Headers(JSON_HEADERS);
+  for (const [name, value] of Object.entries(headers)) responseHeaders.set(name, value);
+  return new Response(JSON.stringify(body), { status, headers: responseHeaders });
+}
+
+function cookieValue(request: Request, name: string): string {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === name) {
+      try { return decodeURIComponent(part.slice(separator + 1).trim()); }
+      catch { return ""; }
+    }
+  }
+  return "";
+}
+
+function vaultSessionCredential(request: Request): string {
+  const header = request.headers.get("x-dutstar-vault-session") ?? "";
+  const candidate = header || cookieValue(request, VAULT_DEVICE_COOKIE);
+  return candidate.length >= 32 && candidate.length <= 128 ? candidate : "";
+}
+
+function vaultDeviceCookie(token: string | null): string {
+  const value = token ? encodeURIComponent(token) : "";
+  const maxAge = token ? VAULT_DEVICE_MAX_AGE_SECONDS : 0;
+  return `${VAULT_DEVICE_COOKIE}=${value}; Max-Age=${maxAge}; Path=${VAULT_DEVICE_COOKIE_PATH}; Secure; HttpOnly; SameSite=Strict`;
+}
+
+async function vaultSessionTokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 type ClerkClaims = {
   sub?: string;
   iss?: string;
@@ -1343,6 +1383,42 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/vault/session" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = cookieValue(request, VAULT_DEVICE_COOKIE);
+      if (!token || token.length < 32 || token.length > 128) {
+        return json({ active: false, expiresAt: null });
+      }
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const session = await withCustomerRead(env, claims.sub, async (client) => {
+          const result = await client.query(
+            `SELECT s.expires_at
+               FROM public.bank_vault_sessions s
+               JOIN public.bank_users u ON u.id = s.user_id
+              WHERE s.user_id = $1 AND s.token_hash = $2
+                AND s.expires_at > now()
+                AND ((u.vault_subscription_status = 'active'
+                      AND u.vault_subscription_expires_at > now())
+                     OR EXISTS (
+                       SELECT 1 FROM public.bank_vault_admin_entitlements e
+                        WHERE e.user_id = $1
+                          AND (e.expires_at IS NULL OR e.expires_at > now())
+                     ))
+              LIMIT 1`,
+            [claims.sub, tokenHash],
+          );
+          return result.rows[0] ?? null;
+        });
+        return session
+          ? json({ active: true, expiresAt: new Date(session.expires_at).toISOString() })
+          : json({ active: false, expiresAt: null });
+      } catch {
+        return json({ error: "VAULT_SESSION_STATUS_UNAVAILABLE" }, 503);
+      }
+    }
+
     if ((url.pathname === "/api/bank/vault/unlock" || url.pathname === "/api/bank/vault/session") && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -1419,7 +1495,14 @@ export default {
           );
           return { status: "valid" as const, token, expiresAt: expiresAt.toISOString() };
         });
-        if (result.status === "valid") return json({ sessionToken: result.token, expiresAt: result.expiresAt });
+        if (result.status === "valid") {
+          const rememberedDevice = body.rememberDevice === true;
+          return jsonWithHeaders({
+            sessionToken: rememberedDevice ? null : result.token,
+            expiresAt: result.expiresAt,
+            rememberedDevice,
+          }, 200, { "set-cookie": vaultDeviceCookie(rememberedDevice ? result.token : null) });
+        }
         if (result.status === "missing") return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
         if (result.status === "not_configured") return json({ error: "VAULT_PASSCODE_NOT_CONFIGURED" }, 409);
         if (result.status === "no_access") return json({ error: "VAULT_SUBSCRIPTION_REQUIRED" }, 403);
@@ -1432,16 +1515,15 @@ export default {
     if (url.pathname === "/api/bank/vault/session/lock" && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      const token = request.headers.get("x-dutstar-vault-session") ?? "";
-      if (!token) return json({ locked: true });
+      const token = vaultSessionCredential(request);
+      if (!token) return jsonWithHeaders({ locked: true }, 200, { "set-cookie": vaultDeviceCookie(null) });
       try {
-        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-        const tokenHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+        const tokenHash = await vaultSessionTokenHash(token);
         await withCustomerWrite(env, claims.sub, async (client) => {
           await client.query("DELETE FROM public.bank_vault_sessions WHERE user_id = $1 AND token_hash = $2",
             [claims.sub, tokenHash]);
         });
-        return json({ locked: true });
+        return jsonWithHeaders({ locked: true }, 200, { "set-cookie": vaultDeviceCookie(null) });
       } catch { return json({ error: "VAULT_SESSION_LOCK_UNAVAILABLE" }, 503); }
     }
 
@@ -2340,6 +2422,73 @@ export default {
       } catch { return json({ error: "PERSONAL_FINANCE_UPDATE_FAILED" }, 503); }
     }
 
+
+    if (url.pathname === "/api/bank/vault/billing" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 403);
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const billing = await withCustomerRead(env, claims.sub, async (client) => {
+          const session = await client.query(
+            `SELECT 1 FROM public.bank_vault_sessions
+              WHERE user_id = $1 AND token_hash = $2 AND expires_at > now() LIMIT 1`,
+            [claims.sub, tokenHash],
+          );
+          if (!session.rowCount) return { unauthorized: true as const };
+          const user = await client.query(
+            `SELECT vault_subscription_status, vault_subscription_expires_at
+               FROM public.bank_users WHERE id = $1 LIMIT 1`,
+            [claims.sub],
+          );
+          if (!user.rows[0]) return { missing: true as const };
+          const grant = await client.query(
+            `SELECT 1 FROM public.bank_vault_admin_entitlements
+              WHERE user_id = $1 AND (expires_at IS NULL OR expires_at > now()) LIMIT 1`,
+            [claims.sub],
+          );
+          const planRows = await client.query(
+            `SELECT plan_code, amount_minor, duration_days
+               FROM public.bank_vault_paystack_plans
+              WHERE plan_code IN ('1m','3m','1y')
+              ORDER BY CASE plan_code WHEN '1m' THEN 1 WHEN '3m' THEN 2 WHEN '1y' THEN 3 ELSE 4 END`,
+          );
+          const subscriptionActive = user.rows[0].vault_subscription_status === "active" &&
+            Boolean(user.rows[0].vault_subscription_expires_at) &&
+            new Date(user.rows[0].vault_subscription_expires_at).getTime() > Date.now();
+          const adminGrantActive = Boolean(grant.rowCount);
+          return {
+            unauthorized: false as const,
+            adminGrantActive,
+            accessActive: adminGrantActive || subscriptionActive,
+            accessSource: adminGrantActive ? "admin_grant" : subscriptionActive ? "paystack_subscription" : "none",
+            plans: planRows.rows.map((plan) => ({
+              code: String(plan.plan_code),
+              label: plan.plan_code === "1m" ? "1 month" : plan.plan_code === "3m" ? "3 months" : "1 year",
+              durationMonths: plan.plan_code === "1m" ? 1 : plan.plan_code === "3m" ? 3 : 12,
+              priceMinor: String(plan.amount_minor),
+              currency: "NGN",
+            })),
+          };
+        });
+        if ("missing" in billing) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        if (billing.unauthorized) return json({ error: "VAULT_SESSION_REQUIRED" }, 403);
+        return json({
+          configured: Boolean(env.PAYSTACK_SECRET_KEY) && billing.plans.length > 0,
+          provider: env.PAYSTACK_SECRET_KEY ? "paystack" : "unavailable",
+          adminGrantActive: billing.adminGrantActive,
+          accessActive: billing.accessActive,
+          accessSource: billing.accessSource,
+          // Recurring billing remains disabled until signed subscription/renewal webhook
+          // handling and cancellation management are fully verified.
+          recurringEnabled: false,
+          plans: billing.plans,
+        });
+      } catch {
+        return json({ error: "VAULT_BILLING_UNAVAILABLE" }, 503);
+      }
+    }
 
     // Paystack subscription checkout: the browser never supplies an amount.
     if (url.pathname === "/api/bank/vault/subscription/initialize" && request.method === "POST") {
