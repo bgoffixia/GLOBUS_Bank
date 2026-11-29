@@ -17,7 +17,7 @@ import {
   getListAdminRestrictionsQueryKey,
   getListAdminTransactionsQueryKey, getListAdminTransactionStatusHistoryQueryKey,
   getListAdminUsersQueryKey,
-  useCreateAdminFunding, useCreateAdminRestriction, useCreateAdminTransactionCorrection,
+  useCreateAdminFunding, useCreateAdminTransactionCorrection,
   useConvertAdminWalletCurrenciesToUsd, useGetAdminWalletCurrencyMigrationPreview,
   useGetAdminAccess,
   useGetAdminSettings, useGetAdminSummary, useGetAdminTransactionDetail,
@@ -26,7 +26,7 @@ import {
   useListAdminTransactions,
   useListAdminTransactionStatusHistory, useListAdminUsers,
   useResetAdminUserPassword, useResetAdminUserTransactionPin, useReviewAdminFunding, useReviewAdminLedgerRequest,
-  useProcessAdminInternalTransfer, useRemoveAdminRestriction,
+  useProcessAdminInternalTransfer,
   useAssignAdminUserAccountTier,
   useUpdateAdminSettings, useUpdateAdminTransactionStatus, useUpdateAdminUserProfile,
   useUpdateAdminTransactionDate,
@@ -38,7 +38,7 @@ import { AdminVaultAccessPage } from '../components/admin-vault-access-page';
 import { AdminSupportInbox } from '@/components/support-messaging';
 import type {
   ActiveCurrencyCode, AdminAccount, AdminAuditLog, AdminLedgerRequest, AdminUser, BankTransaction, CurrencyCode,
-  AdminRestriction, BankRestrictionType, ListAdminTransactionsParams, ListAdminUsersParams, TransactionType, Wallet,
+  BankRestrictionType, ListAdminTransactionsParams, ListAdminUsersParams, TransactionType, Wallet,
 } from '@workspace/api-client-react';
 import { customerTransactionDate, transactionDateInputValue } from '../lib/transaction-date';
 import { AppLanguageSelector } from '@/components/app-language-selector';
@@ -825,18 +825,13 @@ function localDateTimeValue(dateValue: Date) {
 }
 
 function RestrictionsPage({ memberId, compact = false }: { memberId?: string; compact?: boolean } = {}) {
-  const client = useQueryClient();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [filterType, setFilterType] = useState('');
   const [page, setPage] = useState(1);
-  const [memberSearch, setMemberSearch] = useState('');
-  const [userId, setUserId] = useState('');
-  const activeUserId = memberId || userId;
-  const detail = useGetAdminUserDetail(activeUserId, {
-    query: { queryKey: getGetAdminUserDetailQueryKey(activeUserId), enabled: !!activeUserId },
+  const detail = useGetAdminUserDetail(memberId || '', {
+    query: { queryKey: getGetAdminUserDetailQueryKey(memberId || ''), enabled: !!memberId },
   });
-  const member = memberId ? detail.data?.user : undefined;
   const params = useMemo(() => ({
     ...(memberId && detail.data ? { search: detail.data.user.email || detail.data.user.customerId || '' } : !memberId && search.trim() ? { search: search.trim() } : {}),
     ...(status ? { status: status as 'active' | 'scheduled' | 'expired' | 'removed' } : {}),
@@ -847,99 +842,16 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
   const restrictions = useListAdminRestrictions(params, {
     query: { queryKey: getListAdminRestrictionsQueryKey(params), enabled: !memberId || !!detail.data },
   });
-
-  const memberParams: ListAdminUsersParams = useMemo(() => ({
-    ...(memberSearch.trim() ? { search: memberSearch.trim() } : {}),
-    page: 1,
-    limit: 20,
-  }), [memberSearch]);
-  const members = useListAdminUsers(memberParams, {
-    query: { queryKey: getListAdminUsersQueryKey(memberParams), enabled: !memberId },
-  });
-  const selectedMember = memberId ? member : members.data?.items.find(user => user.id === userId);
   const matchingRestrictions = (restrictions.data?.items || []).filter(record => !memberId || record.userId === memberId);
 
-  const [type, setType] = useState<BankRestrictionType>('suspend_user');
-  const [walletId, setWalletId] = useState('');
-  const [effectiveAt, setEffectiveAt] = useState(() => localDateTimeValue(new Date()));
-  const [expiresAt, setExpiresAt] = useState('');
-  const [pin, setPin] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const create = useCreateAdminRestriction();
-  const remove = useRemoveAdminRestriction();
-  const [removeTarget, setRemoveTarget] = useState<AdminRestriction | null>(null);
-  const [removePin, setRemovePin] = useState('');
-  const [removeError, setRemoveError] = useState('');
-
-  const refresh = async () => {
-    await Promise.all([
-      client.invalidateQueries({ queryKey: getListAdminRestrictionsQueryKey() }),
-      client.invalidateQueries({ queryKey: getListAdminAccountsQueryKey() }),
-      client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }),
-      client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() }),
-      ...(activeUserId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(activeUserId) })] : []),
-    ]);
-  };
-  const createRestriction = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedMember) return;
-    setError('');
-    setNotice('');
-    try {
-      await create.mutateAsync({
-        data: {
-          userId: selectedMember.id,
-          walletId: walletId || null,
-          type,
-          effectiveAt: new Date(effectiveAt).toISOString(),
-          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-          transactionPin: pin,
-          confirmed: true,
-        },
-      });
-      setNotice(`Restriction recorded for ${nameOf(selectedMember)}.`);
-      setPin('');
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The restriction could not be recorded.');
-    }
-  };
-  const removeRestriction = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!removeTarget) return;
-    setRemoveError('');
-    try {
-      await remove.mutateAsync({
-        restrictionId: removeTarget.id,
-        data: { transactionPin: removePin, confirmed: true },
-      });
-      setRemoveTarget(null);
-      setRemovePin('');
-      await refresh();
-    } catch (err) {
-      setRemoveError(err instanceof Error ? err.message : 'The restriction could not be removed.');
-    }
-  };
-
   return <div className="space-y-3">
-    {!compact && <Heading kicker="Access and controls" title="Restrictions and suspension" subtitle="Apply time-bound or ongoing controls to a customer or one wallet. Each decision is audited; removing one record leaves every other restriction in place." />}
+    {!compact && <Heading kicker="Access and controls" title="Restrictions and suspension" subtitle="Search and review account and wallet restrictions, including their effective dates, expiry, and retained decision history." />}
     {memberId && detail.data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(detail.data.user)} · {detail.data.user.customerId || detail.data.user.email}</span><StatusPill status={detail.data.user.accountStatus} /></div>}
-    {notice && <p role="status" className="mb-4 rounded-lg bg-[#eef7f0] p-3 text-[10px] text-[#47755e]">{notice}</p>}
-    {error && <p role="alert" className="mb-4 rounded-lg bg-[#fff2ed] p-3 text-[10px] text-[#a45247]">{error}</p>}
-    <Panel title="Create a restriction" eyebrow="Administrator confirmation" note="Restrictions are enforced by the server on financial requests and again before wallet balances are updated. Frozen wallets may still receive credits.">
-      <form onSubmit={createRestriction} className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
-        {!memberId && <><Field label="Find customer"><input className={input} value={memberSearch} onChange={event => { setMemberSearch(event.target.value); setUserId(''); setWalletId(''); }} placeholder="Name, email or Customer ID" /></Field>
-        <Field label="Customer"><select required className={input} value={userId} onChange={event => { setUserId(event.target.value); setWalletId(''); }}><option value="">Select a customer</option>{members.data?.items.map(user => <option key={user.id} value={user.id}>{nameOf(user)} · {user.customerId || user.email}</option>)}</select></Field></>}
-        {memberId && <div className="rounded-lg border border-[#e3ebe6] bg-[#f8faf6] p-3 text-[10px] sm:col-span-2"><b>{selectedMember ? nameOf(selectedMember) : detail.isLoading ? 'Loading member…' : 'Member unavailable'}</b><span className="ml-2 text-[#7a8c8e]">{selectedMember?.customerId || selectedMember?.email}</span></div>}
-        <Field label="Restriction"><select className={input} value={type} onChange={event => setType(event.target.value as BankRestrictionType)}>{Object.entries(restrictionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-        <Field label="Account or wallet"><select className={input} value={walletId} onChange={event => setWalletId(event.target.value)} disabled={!selectedMember || detail.isLoading}><option value="">{type === 'freeze_wallet' ? 'Select a wallet' : 'All wallets / account-wide'}</option>{detail.data?.wallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.currency} · {money(wallet.available, wallet.currency)} · {human(wallet.status)}</option>)}</select></Field>
-        <Field label="Effective date and time"><input required type="datetime-local" className={input} value={effectiveAt} onChange={event => setEffectiveAt(event.target.value)} /></Field>
-        <Field label="Expiry date and time (optional)"><input type="datetime-local" className={input} value={expiresAt} onChange={event => setExpiresAt(event.target.value)} /></Field>
-        <Field label="Administrator six-digit PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
-        <label className="flex items-start gap-2 rounded-lg bg-[#f6f7f1] p-3 text-[10px] leading-5 text-[#718386] sm:col-span-2 xl:col-span-3"><input type="checkbox" required className="mt-1 accent-[#438481]" />I confirm this restriction and understand it will be enforced and permanently recorded in the administrative history.</label>
-         <button disabled={create.isPending || !selectedMember || pin.length !== 6 || (type === 'freeze_wallet' && !walletId)} className={`${button} sm:col-span-2 xl:col-span-3`}>{create.isPending ? 'Recording…' : 'Confirm restriction'}</button>
-      </form>
+    <Panel title="Restriction controls" eyebrow="Read-only rollout" note="Restriction records can be reviewed here. Creating or removing restrictions is temporarily unavailable while step-up authentication and immutable audit controls are being completed.">
+      <div className="p-5 text-[11px] leading-5 text-[#61777c]">
+        <p className="font-semibold text-[#315c66]">Restriction changes are locked during this rollout.</p>
+        <p className="mt-1">You can search and review the restriction history below. No customer account, wallet, balance, or ledger data can be changed from this page.</p>
+      </div>
     </Panel>
     <Panel title="Restriction history" eyebrow={`${restrictions.data?.total ?? 0} records`}>
       <div className={`grid gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-4 ${memberId ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
@@ -948,17 +860,11 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
         <Field label="Record state"><select className={input} value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All states</option>{['active', 'scheduled', 'expired', 'removed'].map(value => <option key={value} value={value}>{human(value)}</option>)}</select></Field>
       </div>
        {restrictions.isLoading || (memberId && detail.isLoading) ? <Skeleton /> : restrictions.isError ? <InlineError text="Restriction records could not be loaded." retry={() => restrictions.refetch()} /> : matchingRestrictions.length ? <>
-        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Restriction / scope', 'Effective window', 'State', 'Reason / history', ''] : ['Customer', 'Restriction / scope', 'Effective window', 'State', 'Reason / history', '']).map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{matchingRestrictions.map(record => <tr key={record.id} className="border-t border-[#edf1ee] text-[10px] align-top">{!memberId && <td className="px-4 py-3"><Link className="font-bold text-[#315c66] hover:underline" href={`/admin/users/${record.userId}`}>{record.userName}</Link><p className="mt-1 text-[9px] text-[#829292]">{record.email} · {record.customerId || 'No Customer ID'}</p></td>}<td className="px-4 py-3"><b>{restrictionLabels[record.type]}</b><p className="mt-1 font-mono text-[9px] text-[#829292]">{record.walletCurrency ? `${record.walletCurrency} wallet` : 'Account-wide'}</p></td><td className="px-4 py-3 whitespace-nowrap">{dateTime(record.effectiveAt)}<p className="mt-1 text-[#829292]">{record.expiresAt ? `Until ${dateTime(record.expiresAt)}` : 'No expiry'}</p></td><td className="px-4 py-3"><StatusPill status={record.status} /><p className="mt-1 text-[9px] text-[#829292]">By {record.createdByName}</p></td><td className="max-w-[300px] whitespace-pre-wrap px-4 py-3 text-[#61777c]">{record.reason}{record.internalNotes && <p className="mt-1 text-[9px] text-[#849394]">Notes: {record.internalNotes}</p>}{record.removalReason && <p className="mt-1 text-[9px] text-[#849394]">Removal: {record.removalReason}</p>}</td><td className="px-4 py-3">{record.status !== 'removed' && <button className={quietButton} onClick={() => { setRemoveTarget(record); setRemoveError(''); setRemovePin(''); }}>Remove</button>}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Restriction / scope', 'Effective window', 'State', 'Reason / history', ''] : ['Customer', 'Restriction / scope', 'Effective window', 'State', 'Reason / history', '']).map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{matchingRestrictions.map(record => <tr key={record.id} className="border-t border-[#edf1ee] text-[10px] align-top">{!memberId && <td className="px-4 py-3"><Link className="font-bold text-[#315c66] hover:underline" href={`/admin/users/${record.userId}`}>{record.userName}</Link><p className="mt-1 text-[9px] text-[#829292]">{record.email} · {record.customerId || 'No Customer ID'}</p></td>}<td className="px-4 py-3"><b>{restrictionLabels[record.type]}</b><p className="mt-1 font-mono text-[9px] text-[#829292]">{record.walletCurrency ? `${record.walletCurrency} wallet` : 'Account-wide'}</p></td><td className="px-4 py-3 whitespace-nowrap">{dateTime(record.effectiveAt)}<p className="mt-1 text-[#829292]">{record.expiresAt ? `Until ${dateTime(record.expiresAt)}` : 'No expiry'}</p></td><td className="px-4 py-3"><StatusPill status={record.status} /><p className="mt-1 text-[9px] text-[#829292]">By {record.createdByName}</p></td><td className="max-w-[300px] whitespace-pre-wrap px-4 py-3 text-[#61777c]">{record.reason}{record.internalNotes && <p className="mt-1 text-[9px] text-[#849394]">Notes: {record.internalNotes}</p>}{record.removalReason && <p className="mt-1 text-[9px] text-[#849394]">Removal: {record.removalReason}</p>}</td><td className="px-4 py-3">{record.status !== 'removed' && <span className="text-[9px] text-[#829292]">Removal locked</span>}</td></tr>)}</tbody></table></div>
         <Pager page={page} pages={Math.ceil(restrictions.data!.total / restrictions.data!.pageSize)} onChange={setPage} />
       </> : <Empty title="No restrictions found" text="No restriction records match the selected filters." />}
     </Panel>
-    {removeTarget && <Modal title="Remove one restriction" close={() => setRemoveTarget(null)}><form onSubmit={removeRestriction} className="space-y-3">
-      <p className="rounded-lg bg-[#f5f7f1] p-3 text-[10px] leading-5 text-[#718386]">This removes only “{restrictionLabels[removeTarget.type]}” for {removeTarget.userName}. Other active restrictions remain enforced.</p>
-      <Field label="Administrator six-digit PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={removePin} onChange={event => setRemovePin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
-      {removeError && <p role="alert" className="text-[10px] text-[#a45247]">{removeError}</p>}
-      <label className="flex items-start gap-2 rounded-lg bg-[#f6f7f1] p-3 text-[10px] leading-5 text-[#718386]"><input type="checkbox" required className="mt-1 accent-[#438481]" />I confirm removal of this restriction only.</label>
-       <div className="flex justify-end gap-2"><button type="button" className={quietButton} onClick={() => setRemoveTarget(null)}>Cancel</button><button disabled={remove.isPending || removePin.length !== 6} className={button}>{remove.isPending ? 'Saving…' : 'Confirm removal'}</button></div>
-    </form></Modal>}
+
   </div>;
 }
 

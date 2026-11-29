@@ -323,7 +323,7 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   assert.ok(matrix.includes("operations_administrator"));
   assert.ok(matrix.includes("finance_administrator"));
   assert.ok(matrix.includes("customer_support_administrator: []"));
-  assert.ok(matrix.includes("security_administrator: []"));
+  assert.ok(matrix.includes('security_administrator: ["admin:restrictions:read"]'));
   assert.ok(matrix.includes("vault_administrator: []"));
   const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
   const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
@@ -423,4 +423,45 @@ test("receipt preferences require an active Vault session and current Vault enti
   assert.ok(route.includes("VAULT_SESSION_INVALID_OR_EXPIRED"));
   assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
   assert.ok(route.includes("WHERE id = $1 RETURNING preferred_receipt_template"));
+});
+
+
+test("admin restriction register is read-only, permission-gated, and uses the dedicated restricted database capability", () => {
+  const helperStart = workerSource.indexOf("async function withAdminRestrictionsRead");
+  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_restrictions_read_v1"));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/restrictions"');
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(routeStart >= 0 && catchAll > routeStart);
+  const route = workerSource.slice(routeStart, catchAll);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('"admin:restrictions:read"'));
+  assert.ok(route.includes("allowedTypes"));
+  assert.ok(route.includes("allowedStatuses"));
+  assert.ok(route.includes("withAdminRestrictionsRead"));
+  assert.ok(!route.includes("withCustomerWrite("));
+  assert.ok(workerSource.includes('security_administrator: ["admin:restrictions:read"]'));
+  assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+});
+
+
+test("admin restrictions SQL capability is stable, bounded, and execute-only for the admin read role", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261129234000_dutstar_admin_restrictions_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /LANGUAGE plpgsql\s+STABLE\s+SECURITY DEFINER/);
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("LIMIT v_size OFFSET (v_page-1)*v_size"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restrictions_read_v1(text,text,text,integer,integer) TO dutstar_admin_read"));
+  assert.ok(migration.includes("REVOKE ALL ON FUNCTION private.dutstar_admin_restrictions_read_v1(text,text,text,integer,integer) FROM PUBLIC,anon,authenticated"));
+  assert.doesNotMatch(migration, /\\b(?:INSERT INTO|UPDATE public\\.|DELETE FROM|TRUNCATE)\\b/i);
 });
