@@ -16,11 +16,41 @@ test("Worker admin allowlist is based on Clerk's verified primary email", () => 
   assert.ok(workerSource.includes("allowed.has(normalized)"));
 });
 
-test("admin data routes fail closed until action-specific APIs are migrated", () => {
-  assert.ok(workerSource.includes('url.pathname === "/api/bank/admin/access"'));
-  assert.ok(workerSource.includes('url.pathname.startsWith("/api/bank/admin/")'));
-  assert.ok(workerSource.includes('return json({ error: "ADMIN_ACCESS_DENIED" }, 403)'));
-  assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+test("admin summary and withdrawal queue use the restricted read-only capability", () => {
+  const helperStart = workerSource.indexOf("async function withAdminOverviewRead");
+  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes('BEGIN READ ONLY'));
+  assert.ok(helper.includes('SET LOCAL ROLE dutstar_admin_read'));
+  assert.ok(helper.includes('private.dutstar_admin_overview_v1($1)'));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const summaryRoute = workerSource.indexOf('url.pathname === "/api/bank/admin/summary"');
+  const queueRoute = workerSource.indexOf('url.pathname === "/api/bank/admin/ledger-requests"');
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(summaryRoute >= 0 && queueRoute >= 0 && catchAll > queueRoute);
+  const firstAdminSlice = workerSource.slice(summaryRoute - 100, catchAll);
+  assert.ok(firstAdminSlice.includes("verifyClerkSession(request, env)"));
+  assert.ok(firstAdminSlice.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(firstAdminSlice.includes("withAdminOverviewRead"));
+  assert.ok(firstAdminSlice.includes("INVALID_ADMIN_QUEUE_FILTER"));
+  assert.ok(firstAdminSlice.includes("ADMIN_OVERVIEW_UNAVAILABLE"));
+  assert.ok(!firstAdminSlice.includes("withCustomerRead("));
+  assert.ok(!firstAdminSlice.includes("withCustomerWrite("));
+});
+
+test("unimplemented admin operations remain authenticated and fail closed", () => {
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  const dashboard = workerSource.indexOf('if (url.pathname === "/api/bank/dashboard"', catchAll);
+  assert.ok(catchAll >= 0 && dashboard > catchAll);
+  const block = workerSource.slice(catchAll, dashboard);
+  assert.ok(block.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(block.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+  assert.ok(!block.includes("withCustomerRead("));
+  assert.ok(!block.includes("withCustomerWrite("));
+  assert.ok(!block.includes("SET LOCAL ROLE dutstar_api"));
 });
 
 test("saved payment method list is owner-filtered and never selects encrypted account data", () => {
