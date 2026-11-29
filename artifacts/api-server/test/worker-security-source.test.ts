@@ -247,10 +247,10 @@ test("Vault billing reads server-priced plans behind an active Vault session", (
   assert.ok(start >= 0 && end > start);
   const route = workerSource.slice(start, end);
   assert.ok(route.includes("verifyClerkSession(request, env)"));
-  assert.ok(route.includes("vaultSessionCredential(request)"));
   assert.ok(route.includes("withCustomerRead(env, claims.sub"));
   assert.ok(route.includes("FROM public.bank_vault_paystack_plans"));
   assert.ok(route.includes("recurringEnabled: false"));
+  assert.ok(!route.includes("VAULT_SESSION_REQUIRED"));
   assert.ok(!route.includes("request.json"));
   assert.ok(!route.includes("INSERT INTO public.bank_"));
   assert.ok(!route.includes("UPDATE public.bank_"));
@@ -266,4 +266,36 @@ test("Vault plan catalog policy grants customer API read access only", () => {
   assert.ok(migration.includes("USING (true)"));
   assert.ok(migration.includes("GRANT SELECT ON TABLE public.bank_vault_paystack_plans TO dutstar_api"));
   assert.ok(migration.includes("REVOKE INSERT, UPDATE, DELETE"));
+});
+
+
+test("Vault first-purchase flow exposes plans before unlock and matches canonical Paystack routes", () => {
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/vault/paystack/initialize" || url.pathname === "/api/bank/vault/subscription/initialize"'));
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/vault/paystack/verify" || url.pathname === "/api/bank/vault/subscription/verify"'));
+  const billingStart = workerSource.indexOf('url.pathname === "/api/bank/vault/billing" && request.method === "GET"');
+  const billingEnd = workerSource.indexOf("// Paystack subscription checkout", billingStart);
+  assert.ok(billingStart >= 0 && billingEnd > billingStart);
+  const billing = workerSource.slice(billingStart, billingEnd);
+  assert.ok(billing.includes("verifyClerkSession(request, env)"));
+  assert.ok(billing.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(!billing.includes("vaultSessionCredential(request)"));
+  assert.ok(!billing.includes("VAULT_SESSION_REQUIRED"));
+
+  const initStart = workerSource.indexOf('url.pathname === "/api/bank/vault/paystack/initialize"');
+  const initEnd = workerSource.indexOf("async function verifyAndActivatePaystack", initStart);
+  const initialize = workerSource.slice(initStart, initEnd);
+  assert.ok(initialize.includes('body.autoRenew === true'));
+  assert.ok(initialize.includes("VAULT_RECURRING_NOT_AVAILABLE"));
+  assert.ok(initialize.includes("body.autoRenew !== undefined"));
+
+  const vaultPanel = readFileSync(
+    new URL("../../../artifacts/globus-bank/src/components/private-vault-panel.tsx", import.meta.url),
+    "utf8",
+  );
+  const queryStart = vaultPanel.indexOf("const billing = useGetBankVaultBilling");
+  const queryEnd = vaultPanel.indexOf("const initializePaystackPayment", queryStart);
+  assert.ok(queryStart >= 0 && queryEnd > queryStart);
+  const query = vaultPanel.slice(queryStart, queryEnd);
+  assert.ok(query.includes("enabled: status.data?.configured === true"));
+  assert.ok(!query.includes("enabled: vaultSessionActive"));
 });
