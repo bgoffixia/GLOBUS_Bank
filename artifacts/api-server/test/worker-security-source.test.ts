@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const workerSource = readFileSync(
+  new URL("../../../workers/dutstar-bank-api/src/index.ts", import.meta.url),
+  "utf8",
+);
+
+test("Worker admin allowlist is based on Clerk's verified primary email", () => {
+  assert.ok(workerSource.includes("https://api.clerk.com/v1/users/"));
+  assert.ok(workerSource.includes("identity.primary_email_address_id"));
+  assert.ok(workerSource.includes('primary.verification?.status !== "verified"'));
+  assert.ok(workerSource.includes('env.DUTSTAR_ADMIN_EMAILS || ""'));
+  assert.ok(workerSource.includes("email.trim().toLowerCase()"));
+  assert.ok(workerSource.includes("allowed.has(normalized)"));
+});
+
+test("admin data routes fail closed until action-specific APIs are migrated", () => {
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/admin/access"'));
+  assert.ok(workerSource.includes('url.pathname.startsWith("/api/bank/admin/")'));
+  assert.ok(workerSource.includes('return json({ error: "ADMIN_ACCESS_DENIED" }, 403)'));
+  assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
+});
+
+test("saved payment method list is owner-filtered and never selects encrypted account data", () => {
+  const start = workerSource.indexOf('if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "GET")');
+  const end = workerSource.indexOf("const savedPaymentMethodDeleteMatch", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("WHERE user_id = $1 AND deleted_at IS NULL"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("last_four"));
+  assert.ok(!route.includes("account_number_encrypted"));
+});
+
+test("saved payment method deletion is owner-filtered and soft-deletes only", () => {
+  const start = workerSource.indexOf("const savedPaymentMethodDeleteMatch");
+  const end = workerSource.indexOf('if (url.pathname === "/api/bank/wallets"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL"));
+  assert.ok(route.includes("SET deleted_at = now()"));
+  assert.ok(!route.includes("DELETE FROM public.bank_saved_payment_methods"));
+});
