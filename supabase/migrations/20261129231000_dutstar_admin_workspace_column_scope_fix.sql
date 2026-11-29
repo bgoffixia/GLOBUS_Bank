@@ -1,5 +1,6 @@
 -- Correct the workspace reader to select only the columns explicitly granted to dutstar_admin_fn.
 GRANT dutstar_admin_fn TO postgres;
+GRANT USAGE, CREATE ON SCHEMA private TO dutstar_admin_fn;
 SET LOCAL ROLE dutstar_admin_fn;
 CREATE OR REPLACE FUNCTION private.dutstar_admin_workspace_read_v1(
   p_kind text,
@@ -146,4 +147,5 @@ BEGIN
 END;
 $function$;
 RESET ROLE;
+REVOKE CREATE ON SCHEMA private FROM dutstar_admin_fn;
 REVOKE dutstar_admin_fn FROM postgres;
