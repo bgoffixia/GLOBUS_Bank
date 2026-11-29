@@ -405,3 +405,22 @@ test("customer notification preferences do not require Vault access and security
   assert.ok(route.includes("securityAlertsEnabled: true"));
   assert.ok(!route.includes('"securityAlertsEnabled"'));
 });
+
+
+test("receipt preferences require an active Vault session and current Vault entitlement", () => {
+  const start = workerSource.indexOf('if ((url.pathname === "/api/bank/receipt-preferences")');
+  const end = workerSource.indexOf("// Exchange-rate table is customer-readable", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("VAULT_SESSION_REQUIRED"));
+  assert.ok(route.includes("vaultSessionTokenHash(token)"));
+  assert.ok(route.includes("bank_vault_sessions"));
+  assert.ok(route.includes("vault_subscription_status = 'active'"));
+  assert.ok(route.includes("vault_subscription_expires_at > now()"));
+  assert.ok(route.includes("bank_vault_admin_entitlements"));
+  assert.ok(route.includes("VAULT_SESSION_INVALID_OR_EXPIRED"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("WHERE id = $1 RETURNING preferred_receipt_template"));
+});
