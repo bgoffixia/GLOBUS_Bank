@@ -1212,6 +1212,33 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /bank/wallet-controls:
+    get:
+      operationId: getBankWalletControls
+      tags: [bank]
+      summary: Read the authenticated customer's wallet status and restrictions
+      responses:
+        "200":
+          description: Wallet restriction gates for the current customer
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    walletId: { type: string, format: uuid }
+                    currency: { type: string }
+                    status: { type: string }
+                    transfersEnabled: { type: boolean }
+                    depositsEnabled: { type: boolean }
+                    withdrawalsEnabled: { type: boolean }
+                    restrictionReason: { type: [string, "null"] }
+                    restrictedAt: { type: [string, "null"], format: date-time }
+                    updatedAt: { type: string, format: date-time }
+                  required: [walletId, currency, status, transfersEnabled, depositsEnabled, withdrawalsEnabled, restrictionReason, restrictedAt, updatedAt]
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
   /bank/wallets:
     get:
       operationId: listBankWallets

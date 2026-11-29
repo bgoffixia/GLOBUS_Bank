@@ -1883,6 +1883,36 @@ export default {
       }
     }
 
+    // Read-only customer wallet controls: expose server-enforced restrictions,
+    // never allow customers to modify their own transfer/deposit/withdrawal gates.
+    if (url.pathname === "/api/bank/wallet-controls" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          `SELECT id, currency, status, transfers_enabled, deposits_enabled,
+                  withdrawals_enabled, restriction_reason, restricted_at, updated_at
+             FROM public.bank_wallets
+            WHERE user_id = $1
+            ORDER BY currency ASC`,
+          [claims.sub],
+        ));
+        return json(result.rows.map((row) => ({
+          walletId: row.id,
+          currency: row.currency,
+          status: row.status,
+          transfersEnabled: row.transfers_enabled === true,
+          depositsEnabled: row.deposits_enabled === true,
+          withdrawalsEnabled: row.withdrawals_enabled === true,
+          restrictionReason: row.restriction_reason ?? null,
+          restrictedAt: row.restricted_at ?? null,
+          updatedAt: row.updated_at,
+        })));
+      } catch {
+        return json({ error: "WALLET_CONTROLS_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/wallets" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
