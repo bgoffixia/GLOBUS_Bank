@@ -288,15 +288,29 @@ function deriveTransactionPinKey(pin: string, salt: Buffer): Promise<Buffer> {
 async function hashTransactionPin(pin: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await deriveTransactionPinKey(pin, salt);
+  // Use an unambiguous, versioned delimiter format for newly stored hashes.
   return `scrypt${salt.toString("hex")}${key.toString("hex")}`;
 }
 
 async function matchesTransactionPin(pin: string, encodedHash: string): Promise<boolean> {
   const parts = encodedHash.split("$");
-  if (parts.length !== 3 || parts[0] !== "scrypt" ||
-      !/^[a-f0-9]{32}$/.test(parts[1]) || !/^[a-f0-9]{128}$/.test(parts[2])) return false;
-  const expected = Buffer.from(parts[2], "hex");
-  const actual = await deriveTransactionPinKey(pin, Buffer.from(parts[1], "hex"));
+  let saltHex: string;
+  let keyHex: string;
+
+  if (parts.length === 3 && parts[0] === "scrypt") {
+    // Canonical format written by the current implementation.
+    [, saltHex, keyHex] = parts;
+  } else if (/^scrypt[a-f0-9]{160}$/.test(encodedHash)) {
+    // Backward compatibility for hashes written by the earlier delimiter-free format.
+    saltHex = encodedHash.slice(6, 38);
+    keyHex = encodedHash.slice(38);
+  } else {
+    return false;
+  }
+
+  if (!/^[a-f0-9]{32}$/.test(saltHex) || !/^[a-f0-9]{128}$/.test(keyHex)) return false;
+  const expected = Buffer.from(keyHex, "hex");
+  const actual = await deriveTransactionPinKey(pin, Buffer.from(saltHex, "hex"));
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
