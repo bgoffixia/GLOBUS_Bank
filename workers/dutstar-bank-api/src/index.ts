@@ -963,7 +963,7 @@ export default {
       catch { return json({ error: "INVALID_JSON" }, 400); }
       const passcode = typeof body.newPasscode === "string" ? body.newPasscode : body.passcode;
       if (
-        typeof passcode !== "string" || !/^\d{6,12}$/.test(passcode) ||
+        typeof passcode !== "string" || !/^\d{4}$/.test(passcode) ||
         (body.customerId !== undefined &&
           (typeof body.customerId !== "string" || !/^[A-Za-z0-9]{7}$/.test(body.customerId)))
       ) return json({ error: "INVALID_RECOVERY_INPUT" }, 400);
@@ -1002,6 +1002,75 @@ export default {
         return json({ passcodeReset: true, sessionsRevoked: true, recoveryProvider: "clerk" });
       } catch {
         return json({ error: "VAULT_PASSCODE_RESET_FAILED" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/vault/status" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (!env.SESSION_SECRET) return json({ error: "VAULT_SECURITY_NOT_CONFIGURED" }, 503);
+      let body: { passcode?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (typeof body.passcode !== "string" || !/^\d{4}$/.test(body.passcode)) {
+        return json({ error: "INVALID_VAULT_PASSCODE" }, 400);
+      }
+      try {
+        const salt = randomBytes(16);
+        const derived = await new Promise<Buffer>((resolve, reject) => {
+          scryptCallback(`${body.passcode as string}:${env.SESSION_SECRET}`, salt, 64,
+            (error, key) => error ? reject(error) : resolve(key as Buffer));
+        });
+        const encoded = "scrypt$" + salt.toString("hex") + "$" + derived.toString("hex");
+        const initialized = await withCustomerWrite(env, claims.sub, async (client) => {
+          const selected = await client.query(
+            "SELECT vault_passcode_hash FROM public.bank_users WHERE id = $1 FOR UPDATE",
+            [claims.sub],
+          );
+          if (!selected.rows[0]) return "missing" as const;
+          if (selected.rows[0].vault_passcode_hash) return "already_configured" as const;
+          await client.query(
+            `UPDATE public.bank_users
+                SET vault_passcode_hash = $2,
+                    vault_passcode_failed_attempts = 0,
+                    vault_passcode_locked_until = NULL,
+                    updated_at = now()
+              WHERE id = $1`,
+            [claims.sub, encoded],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs (actor_user_id, target_user_id, action, reason)
+             VALUES ($1, $1, 'initialize_private_vault',
+                     'Member initialized their separate four-digit private vault passcode.')`,
+            [claims.sub],
+          );
+          return "initialized" as const;
+        });
+        if (initialized === "missing") return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        if (initialized === "already_configured") {
+          return json({ error: "VAULT_ALREADY_CONFIGURED", message: "Unlock your Vault to change its passcode." }, 409);
+        }
+        return json({
+          configured: true,
+          subscriptionStatus: "inactive",
+          subscriptionActive: false,
+          adminGrantActive: false,
+          accessActive: false,
+          accessSource: "none",
+          requestedAt: null,
+          expiresAt: null,
+          planCode: null,
+          amountMinor: null,
+          paymentStatus: "none",
+          paymentReference: null,
+          autoRenew: false,
+          renewalManagementReady: false,
+        });
+      } catch (error) {
+        console.error("DUTSTAR_VAULT_INITIALIZATION_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "VAULT_INITIALIZATION_UNAVAILABLE" }, 503);
       }
     }
 
@@ -1088,7 +1157,7 @@ export default {
       let body: { passcode?: unknown; rememberDevice?: unknown };
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "INVALID_JSON" }, 400); }
-      if (typeof body.passcode !== "string" || !/^\d{6,12}$/.test(body.passcode) ||
+      if (typeof body.passcode !== "string" || !/^\d{4}$/.test(body.passcode) ||
           (body.rememberDevice !== undefined && typeof body.rememberDevice !== "boolean")) {
         return json({ error: "INVALID_VAULT_PASSCODE" }, 400);
       }
