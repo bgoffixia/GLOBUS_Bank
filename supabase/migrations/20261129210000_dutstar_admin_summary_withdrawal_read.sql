@@ -12,7 +12,7 @@ BEGIN
 END
 $$;
 
-DO $
+DO $$
 DECLARE
   fn_role pg_catalog.pg_roles%ROWTYPE;
   read_role pg_catalog.pg_roles%ROWTYPE;
@@ -26,7 +26,7 @@ BEGIN
     RAISE EXCEPTION 'dutstar_admin_read must remain NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT';
   END IF;
 END
-$;
+$$;
 
 -- The connection role may assume the EXECUTE-only role after Worker allowlisting.
 GRANT dutstar_admin_read TO postgres;
