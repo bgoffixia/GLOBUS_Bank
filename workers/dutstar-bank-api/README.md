@@ -68,3 +68,14 @@ The preview workflow must not deploy without the required database and assets bi
 - Keep transfers simulation-only. Do not enable deposits, withdrawals, custody, or external settlement based on subscription checkout or a simulation ledger.
 - Preserve existing customer records, Clerk identities, encryption keys, balances and the stable production dashboard.
 - Run CI, Worker/static-asset verification, browser tests, cross-customer isolation tests, and post-deploy smoke tests before any controlled cutover.
+
+
+## Cloudflare Build trigger
+
+Cloudflare Builds invokes the Worker configuration from the repository root. The build trigger's preview deploy command must therefore include the checked-in configuration path:
+
+```sh
+npx wrangler preview --config workers/dutstar-bank-api/wrangler.jsonc
+```
+
+Do not run `wrangler preview` from the repository root without `--config`; that does not select the DUTSTAR Worker configuration. A successful preview build is not a production deployment. Preview environments must have their own safe bindings and secrets; missing production-only bindings are expected to be unavailable in previews.
