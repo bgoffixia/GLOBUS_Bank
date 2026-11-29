@@ -451,3 +451,17 @@ test("admin restriction register is read-only, permission-gated, and uses the de
   assert.ok(workerSource.includes('security_administrator: ["admin:restrictions:read"]'));
   assert.ok(workerSource.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
 });
+
+
+test("admin restrictions SQL capability is stable, bounded, and execute-only for the admin read role", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261129234000_dutstar_admin_restrictions_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /LANGUAGE plpgsql[\\s\\S]*?STABLE[\\s\\S]*?SECURITY DEFINER/i);
+  assert.match(migration, /SET search_path = ''/);
+  assert.match(migration, /LIMIT v_size OFFSET \(v_page-1\)\*v_size/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION[\\s\\S]*?TO dutstar_admin_read/i);
+  assert.match(migration, /REVOKE ALL ON FUNCTION[\\s\\S]*?FROM PUBLIC,anon,authenticated/i);
+  assert.doesNotMatch(migration, /\\b(?:INSERT INTO|UPDATE public\\.|DELETE FROM|TRUNCATE)\\b/i);
+});
