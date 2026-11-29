@@ -33,7 +33,8 @@ GRANT dutstar_admin_read TO postgres;
 -- Temporarily permit ownership transfer inside this migration transaction only.
 GRANT dutstar_admin_fn TO postgres;
 GRANT USAGE ON SCHEMA private TO dutstar_admin_read;
-GRANT USAGE ON SCHEMA public TO dutstar_admin_fn;\nGRANT USAGE, CREATE ON SCHEMA private TO dutstar_admin_fn;
+GRANT USAGE ON SCHEMA public TO dutstar_admin_fn;
+GRANT USAGE, CREATE ON SCHEMA private TO dutstar_admin_fn;
 
 -- Function-owner column privileges: no credential, payment-token, or raw audit data.
 GRANT SELECT (id, first_name, last_name, email, account_status)
@@ -203,7 +204,8 @@ AS $function$
   CROSS JOIN withdrawal_queue wq;
 $function$;
 
-ALTER FUNCTION private.dutstar_admin_overview_v1(text) OWNER TO dutstar_admin_fn;\nREVOKE CREATE ON SCHEMA private FROM dutstar_admin_fn;
+ALTER FUNCTION private.dutstar_admin_overview_v1(text) OWNER TO dutstar_admin_fn;
+REVOKE CREATE ON SCHEMA private FROM dutstar_admin_fn;
 -- Remove the temporary membership: the connection role must never assume the
 -- function-owner role or query customer tables directly.
 REVOKE dutstar_admin_fn FROM postgres;
