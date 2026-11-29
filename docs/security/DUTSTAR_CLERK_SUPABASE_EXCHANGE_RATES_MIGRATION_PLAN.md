@@ -74,8 +74,15 @@ Read-only checks against the connected production services found:
 - Production Clerk session configuration was updated and read back successfully: it retains `claims.reverification_id` and now also declares `role: "authenticated"`. This satisfies the Clerk token-claim prerequisite, but does not register Supabase Third-Party Auth or prove that Supabase trusts the production Clerk issuer/JWKS.
 - Therefore the Worker Data API feature flag MUST remain unset/false. If enabled now, the adapter intentionally returns `503 SUPABASE_AUTH_CLAIM_NOT_CONFIGURED`.
 - Supabase project `DUTSTAR` is `ACTIVE_HEALTHY`. This project-health check does not establish that Clerk Third-Party Auth is registered or that the required production RLS policy is present.
-- The next configuration gate is to add the `role: "authenticated"` custom session claim in the production Clerk instance, confirm Supabase Third-Party Auth trusts the exact production Clerk issuer/JWKS, and verify the SELECT policy and PostgREST exposure. These are live authentication/security settings and require explicit production-change approval before editing.
+- The `role: "authenticated"` custom session claim is already configured and verified in the production Clerk instance. The remaining configuration gate is to register the exact production Clerk issuer with Supabase Third-Party Auth, then verify the issuer/JWKS, SELECT policy, and PostgREST exposure.
 - The production Clerk session claim was updated and verified. No Supabase third-party auth integration, database policy, Cloudflare variable, or production Worker was changed during this check.
+
+## Hosted Supabase provider-registration route
+- Supabase's current Custom OIDC guide documents a hosted Management API alternative to the Dashboard: create a Personal Access Token, then call `POST /v1/projects/{ref}/config/auth/third-party-auth` with the Clerk issuer in `oidc_issuer_url`. The provider can later be listed or deleted with the corresponding Management API endpoints.
+- This is a hosted-project route; the Supabase CLI/config.toml route is not a substitute for custom OIDC on hosted projects.
+- The connected Supabase MCP actions available in this workspace do not expose the Management API endpoint and do not expose a retrievable Personal Access Token. Do not attempt to extract connector credentials or store a PAT in frontend code, Git, or an ordinary Worker variable.
+- The Clerk production domain currently reports complete DNS and SSL for `www.bank.dutstar.online`, with frontend API host `clerk.www.bank.dutstar.online`. The OIDC discovery document at `https://clerk.www.bank.dutstar.online/.well-known/openid-configuration` could not be retrieved through the available verification channel, so its exact issuer and JWKS URI remain unverified. Do not substitute a guessed issuer.
+- Once an authorized server-side Management API credential is available through a secure secret mechanism, register the verified issuer, read back the provider list, and validate the issuer/JWKS and a freshly minted production Clerk session JWT before applying the exchange-rate SELECT-only policy or enabling the Worker flag.
 
 ## Rollback
 
