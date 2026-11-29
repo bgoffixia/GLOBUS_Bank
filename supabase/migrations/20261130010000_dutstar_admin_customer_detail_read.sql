@@ -101,7 +101,87 @@ BEGIN
     'id',a.id,'actorName',coalesce(nullif(trim(concat_ws(' ',actor.first_name,actor.last_name)),''),'DUTSTAR administrator'),
     'actorEmail',coalesce(actor.email,''),'targetName',coalesce(nullif(trim(concat_ws(' ',v_user.first_name,v_user.last_name)),''),'DUTSTAR member'),
     'targetEmail',v_user.email,'action',a.action,'reason',coalesce(a.reason,''),'createdAt',a.created_at
-  ) ORDER BY a.created_at DESC) FILTER (WHERE actor.email ~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,},'[]'::jsonb) INTO v_audit
+  ) ORDER BY a.created_at DESC) FILTER (WHERE actor.email ~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,} INTO v_audit
+  FROM (SELECT * FROM public.bank_audit_logs WHERE target_user_id=p_user_id ORDER BY created_at DESC LIMIT 50) a
+  LEFT JOIN public.bank_users actor ON actor.id=a.actor_user_id;
+
+  RETURN jsonb_build_object(
+    'user',jsonb_build_object(
+      'id',v_user.id,'email',v_user.email,'accountTierName',
+      CASE coalesce(v_user.admin_account_tier,v_user.account_tier_id,'standard')
+        WHEN 'gold' THEN 'Gold' WHEN 'silver' THEN 'Silver' WHEN 'bronze' THEN 'Bronze' ELSE 'Standard' END,
+      'accountTierSource',CASE WHEN v_user.admin_account_tier IS NOT NULL THEN 'admin_assignment' ELSE 'default' END,
+      'adminAccountTier',CASE WHEN v_user.admin_account_tier IN ('standard','silver','gold','bronze') THEN v_user.admin_account_tier ELSE NULL END,'customerId',v_user.customer_id,
+      'firstName',v_user.first_name,'lastName',v_user.last_name,'address',v_user.address,'country',v_user.country,
+      'accountStatus',v_user.effective_status,'accountRestrictionReason',v_user.account_restriction_reason,
+      'accountRestrictionNotes',v_user.account_restriction_notes,'accountRestrictedAt',v_user.account_restricted_at,
+      'profileSetupCompletedAt',v_user.profile_setup_completed_at,'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
+      'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
+      'vaultSubscriptionStatus',CASE WHEN v_user.vault_subscription_status IN ('inactive','pending','active','rejected','expired') THEN v_user.vault_subscription_status ELSE 'inactive' END,'vaultSubscriptionExpiresAt',v_user.vault_subscription_expires_at,
+      'vaultSubscriptionRequestedAt',v_user.vault_subscription_requested_at,'vaultSubscriptionReason',v_user.vault_subscription_reason,
+      'vaultSubscriptionPlan',CASE WHEN v_user.vault_subscription_plan IN ('1m','3m','1y') THEN v_user.vault_subscription_plan ELSE NULL END,'vaultSubscriptionAmountMinor',nullif(v_user.vault_subscription_amount_minor,''),
+      'vaultSubscriptionAutoRenew',coalesce(v_user.vault_subscription_auto_renew,false),
+      'walletCount',jsonb_array_length(v_wallets),'createdAt',v_user.created_at
+    ),
+    'address',v_user.address,'phone',v_user.phone,'dateOfBirth',v_user.date_of_birth,
+    'cityOfOrigin',v_user.city_of_origin,'occupation',v_user.occupation,
+    'profileSetupCompletedAt',v_user.profile_setup_completed_at,
+    'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
+    'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
+    'supportAccessGranted',coalesce(v_user.support_access_granted,false),
+    'transactionPinConfigured',(v_user.transaction_pin_hash IS NOT NULL),
+    'transactionCount',v_count,'wallets',v_wallets,'transactions',v_transactions,
+    'administrativeHistory',v_audit
+  );
+END;
+$function$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA private FROM dutstar_admin_fn;
+ALTER FUNCTION private.dutstar_admin_customer_detail_v1(text) OWNER TO dutstar_admin_fn;
+REVOKE ALL ON FUNCTION private.dutstar_admin_customer_detail_v1(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_detail_v1(text) TO dutstar_admin_read;
+REVOKE dutstar_admin_fn FROM postgres;
+),'[]'::jsonb) INTO v_audit
+  FROM (SELECT * FROM public.bank_audit_logs WHERE target_user_id=p_user_id ORDER BY created_at DESC LIMIT 50) a
+  LEFT JOIN public.bank_users actor ON actor.id=a.actor_user_id;
+
+  RETURN jsonb_build_object(
+    'user',jsonb_build_object(
+      'id',v_user.id,'email',v_user.email,'accountTierName',
+      CASE coalesce(v_user.admin_account_tier,v_user.account_tier_id,'standard')
+        WHEN 'gold' THEN 'Gold' WHEN 'silver' THEN 'Silver' WHEN 'bronze' THEN 'Bronze' ELSE 'Standard' END,
+      'accountTierSource',CASE WHEN v_user.admin_account_tier IS NOT NULL THEN 'admin_assignment' ELSE 'default' END,
+      'adminAccountTier',v_user.admin_account_tier,'customerId',v_user.customer_id,
+      'firstName',v_user.first_name,'lastName',v_user.last_name,'address',v_user.address,'country',v_user.country,
+      'accountStatus',v_user.effective_status,'accountRestrictionReason',v_user.account_restriction_reason,
+      'accountRestrictionNotes',v_user.account_restriction_notes,'accountRestrictedAt',v_user.account_restricted_at,
+      'profileSetupCompletedAt',v_user.profile_setup_completed_at,'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
+      'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
+      'vaultSubscriptionStatus',coalesce(v_user.vault_subscription_status,'inactive'),'vaultSubscriptionExpiresAt',v_user.vault_subscription_expires_at,
+      'vaultSubscriptionRequestedAt',v_user.vault_subscription_requested_at,'vaultSubscriptionReason',v_user.vault_subscription_reason,
+      'vaultSubscriptionPlan',v_user.vault_subscription_plan,'vaultSubscriptionAmountMinor',v_user.vault_subscription_amount_minor,
+      'vaultSubscriptionAutoRenew',coalesce(v_user.vault_subscription_auto_renew,false),
+      'walletCount',jsonb_array_length(v_wallets),'createdAt',v_user.created_at
+    ),
+    'address',v_user.address,'phone',v_user.phone,'dateOfBirth',v_user.date_of_birth,
+    'cityOfOrigin',v_user.city_of_origin,'occupation',v_user.occupation,
+    'profileSetupCompletedAt',v_user.profile_setup_completed_at,
+    'testingModeDisabled',coalesce(v_user.testing_mode_disabled,false),
+    'transferAccessGranted',coalesce(v_user.transfer_access_granted,false),
+    'supportAccessGranted',coalesce(v_user.support_access_granted,false),
+    'transactionPinConfigured',(v_user.transaction_pin_hash IS NOT NULL),
+    'transactionCount',v_count,'wallets',v_wallets,'transactions',v_transactions,
+    'administrativeHistory',v_audit
+  );
+END;
+$function$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA private FROM dutstar_admin_fn;
+ALTER FUNCTION private.dutstar_admin_customer_detail_v1(text) OWNER TO dutstar_admin_fn;
+REVOKE ALL ON FUNCTION private.dutstar_admin_customer_detail_v1(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_detail_v1(text) TO dutstar_admin_read;
+REVOKE dutstar_admin_fn FROM postgres;
+),'[]'::jsonb) INTO v_audit
   FROM (SELECT * FROM public.bank_audit_logs WHERE target_user_id=p_user_id ORDER BY created_at DESC LIMIT 50) a
   LEFT JOIN public.bank_users actor ON actor.id=a.actor_user_id;
 
