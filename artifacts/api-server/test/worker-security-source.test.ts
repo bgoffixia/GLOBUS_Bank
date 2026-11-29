@@ -102,3 +102,18 @@ test("exchange-rate Data API adapter never uses a service-role credential", () =
   assert.ok(!adapter.includes("service_role"));
   assert.ok(adapter.includes("source_currency,destination_currency,rate,updated_at"));
 });
+
+test("private Vault initialization is authenticated, four-digit, salted, and customer-scoped", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/status" && request.method === "POST"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/vault/status" && request.method === "GET"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("!/^\\\\d{4}$/.test(body.passcode)"));
+  assert.ok(route.includes("randomBytes(16)"));
+  assert.ok(route.includes("scryptCallback"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("WHERE id = $1 FOR UPDATE"));
+  assert.ok(route.includes("VAULT_ALREADY_CONFIGURED"));
+  assert.ok(route.includes("initialize_private_vault"));
+});
