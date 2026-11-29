@@ -107,3 +107,13 @@ This proposal does not migrate profile, wallet, transaction, ledger, admin, Pays
 - The user confirms that Clerk is already connected in the DUTSTAR Supabase Authentication provider settings. Treat provider registration as completed; do not request a Supabase Management API token or attempt to register a duplicate provider.
 - The remaining integration checks are runtime alignment: compare the exact Clerk issuer in production session JWTs with the registered Supabase provider issuer, then verify the narrowly scoped exchange-rates API path. Do not infer successful JWT trust solely from the provider appearing in the dashboard.
 - A fresh read-only Cloudflare Worker settings check still shows `APP_ORIGIN`, `CLERK_ISSUER`, and `CLERK_JWKS_URL`, but no `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, or `SUPABASE_EXCHANGE_RATES_ENABLED`. No Worker variables, secrets, database grants, policies, or deployment were changed in this check.
+
+
+## Production Clerk and Supabase validation checkpoint (2026-11-29)
+- Clerk production application metadata confirms the production instance publishable-key environment and custom Frontend API host `https://clerk.www.bank.dutstar.online`; the configured custom domain's DNS and SSL status are complete.
+- Production Clerk session configuration read-back confirms `claims.role = "authenticated"` and retains the reverification claim.
+- The user confirms Clerk is already connected in Supabase Authentication > Third-Party Auth. No duplicate provider registration is needed.
+- Worker source validates the JWT `iss` against `CLERK_ISSUER`, checks `azp`, signature, expiry and role before using the exchange-rates Supabase path. Actual live session-token issuer comparison is still pending because no production session JWT is available to inspect; do not ask the user to paste a token into chat.
+- The Supabase security advisor currently reports 10 RLS-enabled tables with no policies. This is fail-closed for roles without matching policies, but each table remains a separate review item. Do not add broad policies. Existing exchange-rate RLS/grants remain unchanged.
+- Current PR #37 remains open and draft. The latest head's frontend typecheck/production build passed; Cloudflare Worker build and a separate CI build were still running at the time of this checkpoint. Production deployment was skipped.
+- Production Worker does not yet have `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, or `SUPABASE_EXCHANGE_RATES_ENABLED`. No Worker settings, secrets, database grants, policies, customer data, or balances were changed during this checkpoint.
