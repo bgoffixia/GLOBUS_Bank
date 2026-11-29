@@ -442,3 +442,36 @@ test("receipt preferences require an active Vault session and current Vault enti
   assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
   assert.ok(route.includes("WHERE id = $1 RETURNING preferred_receipt_template"));
 });
+
+
+test("admin customer detail is permission-gated, bounded, read-only, and excludes credential hashes", () => {
+  const start = workerSource.indexOf("async function withAdminCustomerDetailRead");
+  const end = workerSource.indexOf("async function withCustomerRead", start);
+  assert.ok(start >= 0 && end > start);
+  const helper = workerSource.slice(start, end);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("dutstar_admin_customer_detail_v1"));
+  assert.ok(!helper.includes("UPDATE public."));
+  const routeStart = workerSource.indexOf("const adminUserDetailPrefix");
+  const routeEnd = workerSource.indexOf("// Read-only admin workspace lists", routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('"admin:customers:read"'));
+  assert.ok(route.includes("decodeURIComponent"));
+  assert.ok(route.includes("CUSTOMER_NOT_FOUND"));
+  assert.ok(!route.includes("request.json"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130010000_dutstar_admin_customer_detail_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("dutstar_admin_customer_detail_v1"));
+  assert.ok(migration.includes("LIMIT 20"));
+  assert.ok(migration.includes("LIMIT 50"));
+  assert.ok(migration.includes("transaction_pin_hash IS NOT NULL"));
+  assert.ok(!migration.includes("'transaction_pin_hash',"));
+  assert.ok(!migration.includes("'vault_passcode_hash',"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_detail_v1(text) TO dutstar_admin_read"));
+});
