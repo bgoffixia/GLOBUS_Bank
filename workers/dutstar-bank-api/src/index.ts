@@ -963,7 +963,7 @@ export default {
       catch { return json({ error: "INVALID_JSON" }, 400); }
       const passcode = typeof body.newPasscode === "string" ? body.newPasscode : body.passcode;
       if (
-        typeof passcode !== "string" || !/^\d{6,12}$/.test(passcode) ||
+        typeof passcode !== "string" || !/^\d{4}$/.test(passcode) ||
         (body.customerId !== undefined &&
           (typeof body.customerId !== "string" || !/^[A-Za-z0-9]{7}$/.test(body.customerId)))
       ) return json({ error: "INVALID_RECOVERY_INPUT" }, 400);
@@ -1157,7 +1157,7 @@ export default {
       let body: { passcode?: unknown; rememberDevice?: unknown };
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "INVALID_JSON" }, 400); }
-      if (typeof body.passcode !== "string" || !/^\d{6,12}$/.test(body.passcode) ||
+      if (typeof body.passcode !== "string" || !/^\d{4}$/.test(body.passcode) ||
           (body.rememberDevice !== undefined && typeof body.rememberDevice !== "boolean")) {
         return json({ error: "INVALID_VAULT_PASSCODE" }, 400);
       }
