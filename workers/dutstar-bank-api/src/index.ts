@@ -1855,7 +1855,7 @@ export default {
     // Private Vault wallet controls are customer-scoped and require both an active
     // Vault session and a current paid/admin entitlement. RLS prevents changes to
     // wallets carrying an administrative restriction.
-    const vaultWalletControlMatch = url.pathname.match(/^\\/api\\/bank\\/vault\\/wallet-controls(?:\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))?$/i);
+    const vaultWalletControlMatch = url.pathname.match(/^\/api\/bank\/vault\/wallet-controls(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))?$/i);
     if (vaultWalletControlMatch &&
         ((request.method === "GET" && !vaultWalletControlMatch[1]) ||
          (request.method === "PATCH" && !!vaultWalletControlMatch[1]))) {
