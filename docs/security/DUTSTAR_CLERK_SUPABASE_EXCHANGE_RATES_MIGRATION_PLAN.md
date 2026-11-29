@@ -65,6 +65,16 @@ The existing `dutstar_api` policy and grants remain unchanged during the initial
 - Existing `dutstar_api` endpoint remains functional during the compatibility window.
 - No customer identifiers, secrets, or bearer tokens appear in logs.
 
+## Production readiness check — 2026-11-29
+
+Read-only checks against the connected production services found:
+- Clerk application `DUTSTAR BANK` has both development and production instances; production domain `www.bank.dutstar.online` reports DNS, SSL, and mail status complete.
+- Production Clerk session configuration currently has `claims.reverification_id` only. It does not currently declare `role: "authenticated"`.
+- Therefore the Worker Data API feature flag MUST remain unset/false. If enabled now, the adapter intentionally returns `503 SUPABASE_AUTH_CLAIM_NOT_CONFIGURED`.
+- Supabase project `DUTSTAR` is `ACTIVE_HEALTHY`. This project-health check does not establish that Clerk Third-Party Auth is registered or that the required production RLS policy is present.
+- The next configuration gate is to add the `role: "authenticated"` custom session claim in the production Clerk instance, confirm Supabase Third-Party Auth trusts the exact production Clerk issuer/JWKS, and verify the SELECT policy and PostgREST exposure. These are live authentication/security settings and require explicit production-change approval before editing.
+- No Clerk configuration, Supabase auth integration, database policy, Cloudflare variable, or production Worker was changed during this check.
+
 ## Rollback
 
 If the Data API path fails validation, restore the Worker endpoint to its existing Hyperdrive/pg implementation. Do not remove the legacy policy or revoke `dutstar_api` grants as part of this first slice. Revert the new authenticated policy and grants only after confirming the Data API path is no longer used.
