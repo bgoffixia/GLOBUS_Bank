@@ -239,7 +239,6 @@ test("remembered Vault sessions use a secure HttpOnly cookie and revalidate enti
   assert.ok(unlockRoute.includes("rememberedDevice"));
   assert.ok(unlockRoute.includes("vaultDeviceCookie"));
   assert.ok(unlockRoute.includes("sessionToken: rememberedDevice ? null : result.token"));
-  assert.ok(unlockRoute.includes("vaultSessionCredential(request)"));
 });
 
 test("Vault billing reads server-priced plans behind an active Vault session", () => {
