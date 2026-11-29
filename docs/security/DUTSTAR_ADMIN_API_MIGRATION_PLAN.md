@@ -92,3 +92,36 @@ The customer identity token must never be accepted as an admin token. Before wri
 ### Important connection-role caveat
 
 The current Hyperdrive connection uses a role with broad database capabilities, while application queries are constrained by `SET LOCAL ROLE dutstar_api`. A future admin helper must explicitly set the separate restricted role inside a read-only transaction before any query. Never run admin SQL as the connection role. Do not grant membership or alter role attributes until a migration review proves the exact effective privileges, ownership and RLS behavior in a non-production environment.
+
+
+## Admin UI-to-API migration map
+
+The production-facing admin workspace in `artifacts/globus-bank/src/pages/admin-workspace.tsx` exposes these navigation areas:
+
+| UI area | Data/API client operations identified | Migration priority |
+|---|---|---|
+| Overview | `useGetAdminSummary` | First read-only slice, only after separate admin DB role is proven |
+| Members + member detail | `useListAdminUsers`, `useGetAdminUserDetail` | Read-only, paginated, minimized PII |
+| Vault access | `AdminVaultAccessPage` and admin Vault access hooks | Read first; grant/revoke are entitlement mutations and stay disabled |
+| Support inbox/config | `AdminSupportInbox`, support configuration hooks | Separate support permission; no implicit super-admin access |
+| Accounts + wallet controls | `useListAdminAccounts`, wallet status and currency migration hooks | Read first; status and conversion writes disabled |
+| Transactions | `useListAdminTransactions`, `useGetAdminTransactionDetail`, `useListAdminTransactionStatusHistory` | Read-only, strict filters/paging; date/status/correction/process writes disabled |
+| Funding | `useCreateAdminFunding`, `useReviewAdminFunding` | Disabled; financial mutation |
+| Restrictions | `useListAdminRestrictions`, create/remove hooks | Read first; create/remove require step-up, reason, expiry and audit |
+| Audit trail | `useListAdminAuditLogs` | Read-only with append-only source and access audit |
+| Settings | `useGetAdminSettings`, `useUpdateAdminSettings` | Read first; updates require schema allowlist, step-up and audit |
+
+The UI also references the explicit test-email action and user-scoped routes for password reset, PIN reset, profile, status, access controls, account tier and Vault subscription. These remain fail-closed until each operation has its own security design.
+
+### API-client parity requirements
+
+- Treat the generated API client/OpenAPI contract as the source of request and response schemas; do not handcraft permissive payloads in the Worker.
+- Build a route-by-route parity checklist from the generated client operations, including HTTP method, path parameters, query parameters, body schema, response schema, authorization scope, audit event and feature-flag state.
+- Ensure every admin UI query is disabled or displays a clear unavailable state while its backend route returns `503 ADMIN_API_NOT_MIGRATED`. Do not fabricate empty successful datasets to make the UI appear functional.
+- Avoid fetching admin data until `/api/bank/admin/access` returns `allowed: true`; clear cached admin query data immediately when access is denied, errors, or the session changes.
+- Split read-only endpoints from mutations in the client and server. The first rollout should enable only the summary read route; other panels remain visibly unavailable until their routes are implemented and tested.
+- Add contract tests that compare each implemented Worker route to the generated OpenAPI operation and verify that every unimplemented admin route remains fail-closed.
+
+### First read-only summary: field minimization
+
+The legacy summary implementation reads global counts, pending operation counts, ledger totals by currency and the eight most recent audit actions, then joins actor/target customer records to return names and email addresses. Do not port this response wholesale. The first Worker summary should omit actor/target emails and unnecessary names, return only bounded aggregate counts and minimal audit metadata, and avoid raw ledger amounts unless an explicit operational need and separate permission are approved. Its query plan must use a dedicated read-only admin role and bounded indexes/aggregates, not the customer role or the Hyperdrive connection role.
