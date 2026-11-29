@@ -181,3 +181,40 @@ test("Private Vault unlock route matches the published API contract", () => {
   assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
   assert.ok(route.includes("VAULT_PASSCODE_INCORRECT"));
 });
+
+
+test("admin workspace list routes are allowlisted, bounded and read-only", () => {
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/users"');
+  const routeEnd = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(route.includes("getAllowlistedAdminEmail(claims.sub, env)"));
+  assert.ok(route.includes("withAdminWorkspaceRead"));
+  assert.ok(route.includes("Math.min(parsed,max)"));
+  assert.ok(route.includes('return json({ error: "INVALID_ADMIN_CURRENCY" },400)'));
+  assert.ok(!route.includes("withCustomerWrite("));
+  assert.ok(!route.includes("UPDATE public.bank_"));
+  assert.ok(!route.includes("INSERT INTO public.bank_"));
+  const helperStart = workerSource.indexOf("async function withAdminWorkspaceRead");
+  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_workspace_read_v1"));
+});
+
+test("admin workspace migration exposes only bounded read-only list function", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261129230000_dutstar_admin_workspace_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("private.dutstar_admin_workspace_read_v1"));
+  assert.ok(migration.includes("LIMIT v_size OFFSET"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_workspace_read_v1"));
+  assert.ok(!migration.includes("GRANT INSERT"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
+  assert.ok(!migration.includes("GRANT DELETE"));
+});
