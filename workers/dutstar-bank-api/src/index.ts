@@ -414,6 +414,40 @@ async function withAdminWorkspaceRead<T>(
   }
 }
 
+async function withAdminRestrictionsRead<T>(
+  env: Env,
+  args: { search: string | null; type: string | null; status: string | null; page: number; pageSize: number },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_restrictions_read_v1($1,$2,$3,$4,$5) AS payload",
+      [args.search,args.type,args.status,args.page,args.pageSize],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin restrictions payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -780,7 +814,7 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
     "admin:transactions:read",
   ],
   customer_support_administrator: [],
-  security_administrator: [],
+  security_administrator: ["admin:restrictions:read"],
   vault_administrator: [],
 };
 
@@ -924,6 +958,47 @@ export default {
           errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_OVERVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/admin/restrictions" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:restrictions:read")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      const search = url.searchParams.get("search")?.trim() ?? "";
+      const type = url.searchParams.get("type")?.trim() ?? "";
+      const status = url.searchParams.get("status")?.trim() ?? "";
+      const allowedTypes = ["suspend_user","restrict_outgoing_transfers","restrict_withdrawals","restrict_deposits","freeze_wallet","under_review","read_only"];
+      const allowedStatuses = ["active","scheduled","expired","removed"];
+      if (search.length > 100 || (type && !allowedTypes.includes(type)) ||
+          (status && !allowedStatuses.includes(status))) {
+        return json({ error: "INVALID_ADMIN_RESTRICTION_FILTER" }, 400);
+      }
+      const pageRaw = url.searchParams.get("page");
+      const pageSizeRaw = url.searchParams.get("pageSize");
+      const page = pageRaw === null || pageRaw === "" ? 1 : Number(pageRaw);
+      const pageSize = pageSizeRaw === null || pageSizeRaw === "" ? 25 : Number(pageSizeRaw);
+      if (!Number.isInteger(page) || page < 1 || page > 1_000_000 ||
+          !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+        return json({ error: "INVALID_ADMIN_PAGE" }, 400);
+      }
+      try {
+        const payload = await withAdminRestrictionsRead<Record<string,unknown>>(env,{
+          search: search || null, type: type || null, status: status || null, page, pageSize,
+        });
+        return json(payload);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_RESTRICTIONS_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_RESTRICTIONS_UNAVAILABLE" }, 503);
       }
     }
 
