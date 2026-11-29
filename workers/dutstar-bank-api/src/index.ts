@@ -1851,6 +1851,111 @@ export default {
       }
     }
 
+
+    // Private Vault wallet controls are customer-scoped and require both an active
+    // Vault session and a current paid/admin entitlement. RLS prevents changes to
+    // wallets carrying an administrative restriction.
+    const vaultWalletControlMatch = url.pathname.match(/^\\/api\\/bank\\/vault\\/wallet-controls(?:\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))?$/i);
+    if (vaultWalletControlMatch &&
+        ((request.method === "GET" && !vaultWalletControlMatch[1]) ||
+         (request.method === "PATCH" && !!vaultWalletControlMatch[1]))) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+
+      let body: Record<string, unknown> = {};
+      if (request.method === "PATCH") {
+        try { body = await request.json() as Record<string, unknown>; }
+        catch { return json({ error: "INVALID_JSON" }, 400); }
+        const allowedKeys = ["transfersEnabled", "depositsEnabled", "withdrawalsEnabled", "futureTransferMode"];
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            Object.keys(body).length === 0 ||
+            Object.keys(body).some((key) => !allowedKeys.includes(key)) ||
+            ["transfersEnabled", "depositsEnabled", "withdrawalsEnabled"].some((key) =>
+              Object.prototype.hasOwnProperty.call(body, key) && typeof body[key] !== "boolean") ||
+            (Object.prototype.hasOwnProperty.call(body, "futureTransferMode") &&
+              !["successful", "pending", "failed"].includes(String(body.futureTransferMode)))) {
+          return json({ error: "INVALID_WALLET_CONTROL_INPUT" }, 400);
+        }
+      }
+
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const sessionValid = await withCustomerRead(env, claims.sub, async (client) => {
+          const result = await client.query(
+            `SELECT 1
+               FROM public.bank_vault_sessions s
+               JOIN public.bank_users u ON u.id = s.user_id
+              WHERE s.user_id = $1 AND s.token_hash = $2 AND s.expires_at > now()
+                AND ((u.vault_subscription_status = 'active' AND u.vault_subscription_expires_at > now())
+                  OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                              WHERE e.user_id = $1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+              LIMIT 1`,
+            [claims.sub, tokenHash],
+          );
+          return result.rowCount === 1;
+        });
+        if (!sessionValid) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+
+        const walletId = vaultWalletControlMatch[1];
+        if (request.method === "GET") {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            `SELECT id, currency, transfers_enabled, deposits_enabled, withdrawals_enabled, future_transfer_mode
+               FROM public.bank_wallets WHERE user_id = $1 ORDER BY currency ASC`,
+            [claims.sub],
+          ));
+          return json(result.rows.map((row) => ({
+            walletId: row.id,
+            currency: row.currency,
+            transfersEnabled: row.transfers_enabled === true,
+            depositsEnabled: row.deposits_enabled === true,
+            withdrawalsEnabled: row.withdrawals_enabled === true,
+            futureTransferMode: ["successful", "pending", "failed"].includes(String(row.future_transfer_mode))
+              ? String(row.future_transfer_mode) : "successful",
+          })));
+        }
+
+        const updated = await withCustomerWrite(env, claims.sub, async (client) => {
+          const result = await client.query(
+            `UPDATE public.bank_wallets
+                SET transfers_enabled = COALESCE($3, transfers_enabled),
+                    deposits_enabled = COALESCE($4, deposits_enabled),
+                    withdrawals_enabled = COALESCE($5, withdrawals_enabled),
+                    future_transfer_mode = COALESCE($6, future_transfer_mode),
+                    updated_at = now()
+              WHERE id = $1 AND user_id = $2 AND status = 'active'
+                AND restriction_reason IS NULL AND restricted_at IS NULL
+                AND restricted_by_user_id IS NULL
+              RETURNING id, currency, transfers_enabled, deposits_enabled, withdrawals_enabled, future_transfer_mode`,
+            [walletId, claims.sub, body.transfersEnabled ?? null, body.depositsEnabled ?? null,
+              body.withdrawalsEnabled ?? null, body.futureTransferMode ?? null],
+          );
+          if (result.rows[0]) return { kind: "updated" as const, row: result.rows[0] };
+          const existing = await client.query(
+            `SELECT status, restriction_reason, restricted_at, restricted_by_user_id
+               FROM public.bank_wallets WHERE id = $1 AND user_id = $2 LIMIT 1`,
+            [walletId, claims.sub],
+          );
+          return existing.rows[0] ? { kind: "restricted" as const } : { kind: "not_found" as const };
+        });
+        if (updated.kind === "not_found") return json({ error: "WALLET_NOT_FOUND" }, 404);
+        if (updated.kind === "restricted") return json({ error: "WALLET_RESTRICTED" }, 403);
+        const row = updated.row;
+        return json({
+          walletId: row.id,
+          currency: row.currency,
+          transfersEnabled: row.transfers_enabled === true,
+          depositsEnabled: row.deposits_enabled === true,
+          withdrawalsEnabled: row.withdrawals_enabled === true,
+          futureTransferMode: ["successful", "pending", "failed"].includes(String(row.future_transfer_mode))
+            ? String(row.future_transfer_mode) : "successful",
+        });
+      } catch {
+        return json({ error: request.method === "GET" ? "VAULT_WALLET_CONTROLS_UNAVAILABLE" : "VAULT_WALLET_CONTROL_UPDATE_FAILED" }, 503);
+      }
+    }
+
     // Exchange-rate table is customer-readable; rates are informational only.
     // No conversion or balance mutation is performed by this endpoint.
     if (url.pathname === "/api/bank/exchange-rates" && request.method === "GET") {
