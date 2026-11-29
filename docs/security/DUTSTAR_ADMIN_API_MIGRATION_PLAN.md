@@ -125,3 +125,23 @@ The UI also references the explicit test-email action and user-scoped routes for
 ### First read-only summary: field minimization
 
 The legacy summary implementation reads global counts, pending operation counts, ledger totals by currency and the eight most recent audit actions, then joins actor/target customer records to return names and email addresses. Do not port this response wholesale. The first Worker summary should omit actor/target emails and unnecessary names, return only bounded aggregate counts and minimal audit metadata, and avoid raw ledger amounts unless an explicit operational need and separate permission are approved. Its query plan must use a dedicated read-only admin role and bounded indexes/aggregates, not the customer role or the Hyperdrive connection role.
+
+## Signed-token verifier implementation review (read-only, 2026-11-29)
+
+A source review of the existing customer signer and SQL verifier found constraints that must be addressed before introducing the separate admin token:
+
+- The customer token currently contains only `sub`, `iat`, and `exp`. It is a customer-scoped envelope and must not be reused or treated as an admin credential.
+- The current SQL verifier compares HMAC byte strings with the SQL `<>` operator. The implementation does not establish a constant-time comparison guarantee. Do not copy this comparison into the admin verifier or describe it as constant-time.
+- The current customer payload has no explicit token version, audience/scope, or request identifier. The admin verifier must require a distinct versioned payload with exactly the documented fields, a fixed admin-read scope, short expiry, bounded clock skew, and a unique request ID.
+- The Worker currently exposes `DB_IDENTITY_HMAC_SECRET` only. No admin signing binding is present in the Worker Env interface, and no admin Vault secret was provisioned or verified during this review.
+- The customer database helper opens a read-only or write transaction and switches to `dutstar_api`; it must not be adapted for admin reads by changing a role string or adding a caller-controlled role parameter.
+
+### Required next implementation gates
+
+1. Decide and document a supported constant-time MAC verification strategy for PostgreSQL in this environment, then test it. If that cannot be demonstrated, use a narrowly scoped trusted verification boundary rather than claiming timing safety.
+2. Add a distinct Worker binding and Vault secret only through the approved secret-provisioning process; never include secret values in migrations, source, logs, or CI output.
+3. Build an admin signer that emits only the fixed versioned read scope after the existing verified Clerk primary-email allowlist gate succeeds.
+4. Create the restricted role with no table privileges first. Validate its effective attributes and role memberships in an isolated database before granting any read access.
+5. Add one minimal summary query only after the verifier, role, RLS policy, exact column/table grants, read-only transaction helper, and negative isolation tests are reviewed together.
+
+No code, secrets, database objects, or production configuration were changed by this source review.
