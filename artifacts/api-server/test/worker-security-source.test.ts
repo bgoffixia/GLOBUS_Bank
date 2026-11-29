@@ -332,3 +332,42 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   assert.ok(!access.includes("request.json"));
   assert.ok(!access.includes("request.headers.get"));
 });
+
+
+test("Private Vault transaction notes require an active Vault session and use authenticated encryption", () => {
+  assert.ok(workerSource.includes("async function vaultNoteKey(secret: string)"));
+  assert.ok(workerSource.includes('name: "AES-GCM"'));
+  assert.ok(workerSource.includes("async function encryptVaultNote("));
+  assert.ok(workerSource.includes("async function decryptVaultNote("));
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/vault/transaction-notes"');
+  const routeEnd = workerSource.indexOf("// Customer receipt preferences", routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("VAULT_SESSION_REQUIRED"));
+  assert.ok(route.includes("bank_vault_sessions"));
+  assert.ok(route.includes("bank_vault_admin_entitlements"));
+  assert.ok(route.includes("vault_subscription_expires_at"));
+  assert.ok(route.includes("encryptVaultNote(body.note"));
+  assert.ok(route.includes("decryptVaultNote(String(result.rows[0].note)"));
+  assert.ok(route.includes("from_user_id = $2 OR to_user_id = $2 OR initiated_by_user_id = $2"));
+  assert.ok(route.includes("body.note.length > 5000"));
+  assert.ok(route.includes("ON CONFLICT (user_id, transaction_id)"));
+  assert.ok(!route.includes("SELECT *"));
+});
+
+test("Vault note migration grants only customer-scoped CRUD under RLS", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261129235500_dutstar_vault_encrypted_transaction_notes.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("CREATE UNIQUE INDEX"));
+  assert.ok(migration.includes("FOR SELECT TO dutstar_api"));
+  assert.ok(migration.includes("FOR INSERT TO dutstar_api"));
+  assert.ok(migration.includes("FOR UPDATE TO dutstar_api"));
+  assert.ok(migration.includes("FOR DELETE TO dutstar_api"));
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("GRANT SELECT, INSERT, UPDATE, DELETE"));
+  assert.ok(migration.includes("REVOKE TRUNCATE, REFERENCES, TRIGGER"));
+});
