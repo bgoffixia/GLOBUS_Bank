@@ -45,7 +45,6 @@ test("saved payment method deletion is owner-filtered and soft-deletes only", ()
   assert.ok(!route.includes("DELETE FROM public.bank_saved_payment_methods"));
 });
 
-
 test("admin routes cannot fall back to the customer database identity", () => {
   const adminBlockStart = workerSource.indexOf(
     'if (url.pathname.startsWith("/api/bank/admin/"))',
@@ -56,9 +55,6 @@ test("admin routes cannot fall back to the customer database identity", () => {
   );
   assert.ok(adminBlockStart >= 0 && adminBlockEnd > adminBlockStart);
   const adminBlock = workerSource.slice(adminBlockStart, adminBlockEnd);
-
-  // Until the independent admin verifier, role, and grants exist, every data
-  // route remains unavailable after server-side Clerk allowlist validation.
   assert.ok(adminBlock.includes("getAllowlistedAdminEmail(claims.sub, env)"));
   assert.ok(adminBlock.includes('return json({ error: "ADMIN_API_NOT_MIGRATED" }, 503)'));
   assert.ok(!adminBlock.includes("withCustomerRead("));
