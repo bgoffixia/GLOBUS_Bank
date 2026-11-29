@@ -845,7 +845,7 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
   const matchingRestrictions = (restrictions.data?.items || []).filter(record => !memberId || record.userId === memberId);
 
   return <div className="space-y-3">
-    {!compact && <Heading kicker="Access and controls" title="Restrictions and suspension" subtitle="Apply time-bound or ongoing controls to a customer or one wallet. Each decision is audited; removing one record leaves every other restriction in place." />}
+    {!compact && <Heading kicker="Access and controls" title="Restrictions and suspension" subtitle="Search and review account and wallet restrictions, including their effective dates, expiry, and retained decision history." />}
     {memberId && detail.data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(detail.data.user)} · {detail.data.user.customerId || detail.data.user.email}</span><StatusPill status={detail.data.user.accountStatus} /></div>}
     <Panel title="Restriction controls" eyebrow="Read-only rollout" note="Restriction records can be reviewed here. Creating or removing restrictions is temporarily unavailable while step-up authentication and immutable audit controls are being completed.">
       <div className="p-5 text-[11px] leading-5 text-[#61777c]">
