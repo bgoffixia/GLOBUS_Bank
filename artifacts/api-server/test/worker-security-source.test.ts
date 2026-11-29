@@ -77,3 +77,28 @@ test("customer identity signer remains a separate short-lived customer scope", (
   assert.ok(signer.includes("exp: now + 90"));
   assert.ok(!signer.includes("admin"));
 });
+
+test("exchange-rate Data API migration is opt-in and fails closed without Clerk role", () => {
+  assert.ok(workerSource.includes('env.SUPABASE_EXCHANGE_RATES_ENABLED === "true"'));
+  assert.ok(workerSource.includes('claims.role !== "authenticated"'));
+  assert.ok(workerSource.includes('SUPABASE_AUTH_CLAIM_NOT_CONFIGURED'));
+  assert.ok(workerSource.includes("fetchExchangeRatesFromSupabase"));
+  const start = workerSource.indexOf('if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true")');
+  const end = workerSource.indexOf("// Existing Hyperdrive implementation remains the default rollback path", start);
+  assert.ok(start >= 0 && end > start);
+  const enabledPath = workerSource.slice(start, end);
+  assert.ok(enabledPath.includes('return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503)'));
+  assert.ok(!enabledPath.includes("withCustomerRead("));
+});
+
+test("exchange-rate Data API adapter never uses a service-role credential", () => {
+  const adapter = readFileSync(
+    new URL("../../../workers/dutstar-bank-api/src/exchange-rates-data-api.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(adapter.includes('method: "GET"'));
+  assert.ok(adapter.includes('apikey: publishableKey'));
+  assert.ok(adapter.includes('authorization: `Bearer ${clerkSessionToken}`'));
+  assert.ok(!adapter.includes("service_role"));
+  assert.ok(adapter.includes("source_currency,destination_currency,rate,updated_at"));
+});
