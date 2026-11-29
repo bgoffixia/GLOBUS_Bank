@@ -12,12 +12,26 @@ BEGIN
 END
 $$;
 
-ALTER ROLE dutstar_admin_fn NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
-ALTER ROLE dutstar_admin_read NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
+DO $
+DECLARE
+  fn_role pg_catalog.pg_roles%ROWTYPE;
+  read_role pg_catalog.pg_roles%ROWTYPE;
+BEGIN
+  SELECT * INTO fn_role FROM pg_catalog.pg_roles WHERE rolname = 'dutstar_admin_fn';
+  SELECT * INTO read_role FROM pg_catalog.pg_roles WHERE rolname = 'dutstar_admin_read';
+  IF fn_role.rolcanlogin OR fn_role.rolsuper OR fn_role.rolbypassrls OR fn_role.rolinherit THEN
+    RAISE EXCEPTION 'dutstar_admin_fn must remain NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT';
+  END IF;
+  IF read_role.rolcanlogin OR read_role.rolsuper OR read_role.rolbypassrls OR read_role.rolinherit THEN
+    RAISE EXCEPTION 'dutstar_admin_read must remain NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT';
+  END IF;
+END
+$;
 
--- The Hyperdrive connection role may assume only the restricted EXECUTE-only role
--- after the Worker has completed Clerk verification and email allowlist checks.
+-- The connection role may assume the EXECUTE-only role after Worker allowlisting.
 GRANT dutstar_admin_read TO postgres;
+-- Temporarily permit ownership transfer inside this migration transaction only.
+GRANT dutstar_admin_fn TO postgres;
 GRANT USAGE ON SCHEMA private TO dutstar_admin_read;
 GRANT USAGE ON SCHEMA public TO dutstar_admin_fn;
 
@@ -121,18 +135,20 @@ AS $function$
   ledger_totals AS (
     SELECT
       coalesce(jsonb_agg(jsonb_build_object(
-        'currency', x.currency,
-        'amount', to_char(x.total_minor / 100.0, 'FM999999999999990.00')
-      ) ORDER BY x.currency) FILTER (WHERE x.side = 'credit'), '[]'::jsonb) AS credits,
+        'currency', c.currency,
+        'amount', to_char(coalesce(x.total_minor, 0) / 100.0, 'FM999999999999990.00')
+      ) ORDER BY c.currency) FILTER (WHERE s.side = 'credit'), '[]'::jsonb) AS credits,
       coalesce(jsonb_agg(jsonb_build_object(
-        'currency', x.currency,
-        'amount', to_char(x.total_minor / 100.0, 'FM999999999999990.00')
-      ) ORDER BY x.currency) FILTER (WHERE x.side = 'debit'), '[]'::jsonb) AS debits
-    FROM (
+        'currency', c.currency,
+        'amount', to_char(coalesce(x.total_minor, 0) / 100.0, 'FM999999999999990.00')
+      ) ORDER BY c.currency) FILTER (WHERE s.side = 'debit'), '[]'::jsonb) AS debits
+    FROM (VALUES ('USD'), ('EUR'), ('GBP'), ('NGN'), ('CAD'), ('AUD')) c(currency)
+    CROSS JOIN (VALUES ('credit'), ('debit')) s(side)
+    LEFT JOIN (
       SELECT currency::text AS currency, side, sum(amount_minor)::numeric AS total_minor
         FROM public.bank_ledger_entries
        GROUP BY currency::text, side
-    ) x
+    ) x ON x.currency = c.currency AND x.side = s.side
   ),
   withdrawal_queue AS (
     SELECT coalesce(jsonb_agg(
@@ -147,7 +163,7 @@ AS $function$
         'currency', s.currency::text,
         'amount', to_char(s.amount_minor / 100.0, 'FM999999999999990.00'),
         'description', coalesce(t.description, ''),
-        'paymentMethod', s.payment_method,
+        'paymentMethod', CASE WHEN s.payment_method IN ('bank_card', 'bank_transfer') THEN s.payment_method ELSE NULL END,
         'paymentMethodSummary', s.payment_method_summary,
         'status', CASE WHEN s.status = 'pending_provider_setup' THEN 'pending_review' ELSE s.status END,
         'createdAt', s.created_at
@@ -188,6 +204,9 @@ AS $function$
 $function$;
 
 ALTER FUNCTION private.dutstar_admin_overview_v1(text) OWNER TO dutstar_admin_fn;
+-- Remove the temporary membership: the connection role must never assume the
+-- function-owner role or query customer tables directly.
+REVOKE dutstar_admin_fn FROM postgres;
 REVOKE ALL ON FUNCTION private.dutstar_admin_overview_v1(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.dutstar_admin_overview_v1(text) TO dutstar_admin_read;
 
