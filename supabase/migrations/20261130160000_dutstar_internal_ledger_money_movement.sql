@@ -32,6 +32,7 @@ DECLARE
   v_transaction_id uuid;
   v_batch_id uuid;
   v_balance bigint;
+  v_reserved bigint;
   v_existing record;
 BEGIN
   IF p_actor_user_id IS NULL OR p_actor_user_id <> private.dutstar_current_clerk_user_id()
@@ -53,6 +54,8 @@ BEGIN
     IF v_existing.type <> 'transfer'::public.bank_transaction_type
        OR v_existing.from_wallet_id <> p_source_wallet_id
        OR v_existing.amount_minor <> p_amount_minor
+       OR NOT EXISTS (SELECT 1 FROM public.bank_users u WHERE u.id=v_existing.to_user_id
+          AND (lower(u.email)=lower(btrim(p_recipient)) OR lower(u.customer_id)=lower(btrim(p_recipient))))
     THEN
       RAISE EXCEPTION 'Idempotency key already used for a different transaction' USING ERRCODE='23505';
     END IF;
@@ -110,7 +113,15 @@ BEGIN
 
   SELECT coalesce(sum(CASE WHEN le.side='credit' THEN le.amount_minor ELSE -le.amount_minor END),0)::bigint
     INTO v_balance FROM public.bank_ledger_entries le WHERE le.wallet_id=p_source_wallet_id;
-  IF v_balance < p_amount_minor THEN RAISE EXCEPTION 'Insufficient available balance' USING ERRCODE='22003'; END IF;
+  SELECT coalesce(sum(q.amount_minor),0)::bigint INTO v_reserved
+    FROM public.bank_sandbox_requests q
+    JOIN public.bank_transactions t ON t.id=q.transaction_id
+   WHERE q.user_id=p_actor_user_id AND q.type='withdrawal'
+     AND t.from_wallet_id=p_source_wallet_id
+     AND q.status IN ('pending_review','pending_provider_setup');
+  IF v_balance - v_reserved < p_amount_minor THEN
+    RAISE EXCEPTION 'Insufficient available balance' USING ERRCODE='22003';
+  END IF;
 
   v_transaction_id := gen_random_uuid();
   v_reference := 'DUT-TRF-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,16));
@@ -129,7 +140,7 @@ BEGIN
     transaction_id,idempotency_key,posting_type,status,actor_user_id,actor_email,
     actor_role,target_user_id,reason,metadata,posted_at
   ) VALUES (
-    v_transaction_id,p_idempotency_key,'transfer','draft',p_actor_user_id,
+    v_transaction_id,p_idempotency_key,'internal_transfer','draft',p_actor_user_id,
     lower(coalesce(v_actor_email,'')),'customer',v_target_user_id,
     'Internal member-to-member wallet transfer',
     jsonb_build_object('currency',v_source_currency,'amountMinor',p_amount_minor::text),NULL
