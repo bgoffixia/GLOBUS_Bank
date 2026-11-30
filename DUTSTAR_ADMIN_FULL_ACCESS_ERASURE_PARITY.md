@@ -88,11 +88,12 @@ Implemented on this branch:
 - GET /api/bank/admin/erasure-requests lists the most recent 100 requests for authorized erasure administrators.
 - POST /api/bank/admin/erasure-requests/:id/approve requires database-enforced independent approval.
 - POST /api/bank/admin/erasure-requests/:id/legal-hold applies or releases a reasoned legal hold for security administrators.
-- A pending Supabase migration defines the private workflow table, audit entries, RLS policy and narrowly scoped function privileges.
+- A pending Supabase migration defines the private workflow table, audit entries, RLS policies (including a column-limited customer identifier lookup) and narrowly scoped function privileges.
+- Added an admin-workspace Data Erasure page with request submission, queue review, independent approval, and reasoned legal-hold controls.
 
 Important limits:
 - The migration is committed but not applied to production. The new endpoints remain unavailable until the migration is reviewed, applied and tested.
 - Approval records authorization only; it does not scrub data, revoke Clerk sessions, delete a Clerk identity or mark a request completed.
 - Production data, balances, Clerk identities, Cloudflare configuration and deployments have not been changed by this branch.
 - Restriction create/remove, customer access-control mutations, remaining legacy admin APIs, full frontend role-aware controls, and the actual retryable erasure execution pipeline remain outstanding.
-- CI status checks have not yet reported results for the latest branch commit. Do not merge or deploy as complete feature parity until the route, migration, role-matrix, legal-hold, cleanup-retry and frontend tests pass.
+- CI and DUTSTAR production-build verification are running for the latest UI and migration-policy updates. Do not merge or deploy as complete feature parity until the route, migration, role-matrix, legal-hold, cleanup-retry and frontend tests pass.
