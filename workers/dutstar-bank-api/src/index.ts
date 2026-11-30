@@ -444,6 +444,51 @@ async function withAdminCustomerDetailRead<T>(env: Env, userId: string): Promise
   }
 }
 
+async function withAdminCreditIssue<T>(
+  env: Env,
+  args: {
+    actorUserId: string;
+    actorEmail: string;
+    actorRole: DutstarAdminRole;
+    targetUserId: string;
+    walletId: string;
+    amountMinor: string;
+    currency: string;
+    reason: string;
+    idempotencyKey: string;
+  },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 12_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_issue_admin_credit_v1($1,$2,$3,$4,$5::uuid,$6::bigint,$7::public.bank_currency_code,$8,$9) AS payload",
+      [args.actorUserId,args.actorEmail,args.actorRole,args.targetUserId,args.walletId,
+       args.amountMinor,args.currency,args.reason,args.idempotencyKey],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin credit posting result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -799,6 +844,7 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
     "admin:customers:read",
     "admin:accounts:read",
     "admin:transactions:read",
+    "admin:credits:issue",
   ],
   operations_administrator: [
     "admin:overview:read",
@@ -808,6 +854,7 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
     "admin:overview:read",
     "admin:accounts:read",
     "admin:transactions:read",
+    "admin:credits:issue",
   ],
   customer_support_administrator: [],
   security_administrator: [],
@@ -1065,6 +1112,73 @@ export default {
           kind, errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_WORKSPACE_READ_UNAVAILABLE" },503);
+      }
+    }
+
+    // Admin-issued credits use a dedicated, non-login database capability.
+    // Clerk identity and the verified allowlist role are resolved server-side.
+    if (url.pathname === "/api/bank/admin/funding" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try {
+        authorization = await getAdminAuthorization(claims.sub, env);
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      if (!authorization) return json({ error: "ADMIN_ACCESS_DENIED" }, 403);
+      if (!adminHasPermission(authorization, "admin:credits:issue")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return json({ error: "INVALID_ADMIN_FUNDING_REQUEST" }, 400);
+        }
+        body = parsed as Record<string, unknown>;
+      } catch {
+        return json({ error: "INVALID_ADMIN_FUNDING_REQUEST" }, 400);
+      }
+      const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+      const walletId = typeof body.walletId === "string" ? body.walletId.trim() : "";
+      const amountMinor = typeof body.amountMinor === "string" ? body.amountMinor : "";
+      const currency = typeof body.currency === "string" ? body.currency : "";
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+      if (!targetUserId || targetUserId.length > 128 ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(walletId) ||
+          !/^\\d{1,19}$/.test(amountMinor) || BigInt(amountMinor) <= 0n ||
+          !["USD","EUR","GBP","NGN","CAD","AUD"].includes(currency) ||
+          reason.length < 8 || reason.length > 1000 ||
+          idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+        return json({ error: "INVALID_ADMIN_FUNDING_REQUEST" }, 400);
+      }
+      try {
+        const result = await withAdminCreditIssue<Record<string, unknown>>(env, {
+          actorUserId: claims.sub,
+          actorEmail: authorization.email,
+          actorRole: authorization.role,
+          targetUserId,
+          walletId,
+          amountMinor,
+          currency,
+          reason,
+          idempotencyKey,
+        });
+        return json(result, 201);
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "23505") return json({ error: "IDEMPOTENCY_CONFLICT" }, 409);
+        if (code === "P0002") return json({ error: "ADMIN_FUNDING_TARGET_NOT_FOUND" }, 404);
+        if (code === "22023") return json({ error: "INVALID_ADMIN_FUNDING_REQUEST" }, 400);
+        if (code === "22003") return json({ error: "ADMIN_FUNDING_LIMIT_EXCEEDED" }, 422);
+        if (code === "55000") return json({ error: "ADMIN_FUNDING_NOT_PERMITTED" }, 409);
+        console.error("DUTSTAR_ADMIN_FUNDING_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_FUNDING_UNAVAILABLE" }, 503);
       }
     }
 
