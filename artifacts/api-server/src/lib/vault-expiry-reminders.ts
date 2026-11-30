@@ -102,7 +102,7 @@ export function buildVaultExpiryReminderEmail(
 export async function sendVaultExpiryReminderEmail(
   input: ReminderEmailInput,
 ): Promise<boolean> {
-  const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim() || process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim();
+  const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim() || process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim();
   const origin = getAppOrigin();
   if (
     !senderAddress ||

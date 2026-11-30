@@ -63,7 +63,9 @@
     "DATABASE_PROVIDER": "supabase-postgres",
     "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsud3d3LmJhbmsuZHV0c3Rhci5vbmxpbmUk",
     "DUTSTAR_APP_ORIGIN": "https://www.bank.dutstar.online",
-    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com"
+    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com",
+    "DUTSTAR_SECURITY_EMAIL_FROM": "no-reply@globus.website",
+    "DUTSTAR_CUSTOMER_EMAIL_SENDER_DOMAIN": "globus.website"
   },
   "observability": {
     "enabled": true

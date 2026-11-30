@@ -8,6 +8,14 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   API_CONTAINER: DurableObjectNamespace;
   SUPABASE_DATABASE_URL?: string;
+  DATABASE_URL?: string;
+  SESSION_SECRET?: string;
+  PAYSTACK_WEBHOOK_SECRET?: string;
+  GREY_API_SECRET_KEY?: string;
+  WEBPUSHR_SITE_KEY?: string;
+  WEBPUSHR_REST_API_KEY?: string;
+  WEBPUSHR_AUTH_TOKEN?: string;
+  LOG_LEVEL?: string;
   CLERK_SECRET_KEY?: string;
   CLERK_PUBLISHABLE_KEY?: string;
   DUTSTAR_ADMIN_EMAILS?: string;
@@ -37,7 +45,7 @@ export class DutstarApiContainer extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const databaseUrl = this.env.SUPABASE_DATABASE_URL?.trim();
+    const databaseUrl = this.env.SUPABASE_DATABASE_URL?.trim() || this.env.DATABASE_URL?.trim();
 
     if (!databaseUrl || !this.env.CLERK_SECRET_KEY || !this.env.CLERK_PUBLISHABLE_KEY) {
       return Response.json(
@@ -88,6 +96,13 @@ export class DutstarApiContainer extends DurableObject<Env> {
           DUTSTAR_MANAGED_SCHEDULING: "true",
           DUTSTAR_SKIP_STARTUP_BACKFILL: "true",
           SUPABASE_DATABASE_URL: databaseUrl,
+          SESSION_SECRET: this.env.SESSION_SECRET ?? "",
+          PAYSTACK_WEBHOOK_SECRET: this.env.PAYSTACK_WEBHOOK_SECRET ?? "",
+          GREY_API_SECRET_KEY: this.env.GREY_API_SECRET_KEY ?? "",
+          WEBPUSHR_SITE_KEY: this.env.WEBPUSHR_SITE_KEY ?? "",
+          WEBPUSHR_REST_API_KEY: this.env.WEBPUSHR_REST_API_KEY ?? "",
+          WEBPUSHR_AUTH_TOKEN: this.env.WEBPUSHR_AUTH_TOKEN ?? "",
+          LOG_LEVEL: this.env.LOG_LEVEL ?? "info",
           CLERK_SECRET_KEY: this.env.CLERK_SECRET_KEY!,
           CLERK_PUBLISHABLE_KEY: this.env.CLERK_PUBLISHABLE_KEY!,
           DUTSTAR_ADMIN_EMAILS: adminEmails,

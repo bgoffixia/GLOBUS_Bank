@@ -16,7 +16,7 @@ No Railway or Vercel deployment is used.
 1. Vite builds the React application into `artifacts/globus-bank/dist/public`.
 2. Cloudflare Workers Static Assets serves the frontend and SPA routes.
 3. The `dutstar-bank-api` Worker forwards `/api/*` to a single Cloudflare Container running the copied Express API on port 8080.
-4. The Worker requires the server-side secret `SUPABASE_DATABASE_URL` and passes it into the API container. Use the Supabase direct or session-pooler connection string with SSL required. Hyperdrive bindings are Worker-only and are not assumed to be available inside the container.
+4. The Worker requires a server-side Supabase PostgreSQL connection string and passes it into the API container as `SUPABASE_DATABASE_URL`. It accepts the existing Cloudflare secret `DATABASE_URL` or the newer `SUPABASE_DATABASE_URL`; use a direct or session-pooler connection string with SSL required. Hyperdrive bindings are Worker-only and are not assumed to be available inside the container.
 5. The container receives secrets at runtime from Worker bindings. Secrets are not included in the frontend bundle or committed to Git.
 6. An hourly Cloudflare Cron Trigger calls the authenticated maintenance endpoint for Private Vault expiry and reminder processing. The production container skips startup customer-ID backfills and does not run process-local maintenance timers.
 
@@ -37,11 +37,11 @@ Cloudflare Containers require outbound Internet access for the existing Supabase
 ### Worker secrets
 
 - `CLERK_SECRET_KEY`: secret key for the existing production Clerk application.
-- `BANK_DETAILS_ENCRYPTION_KEY`: the existing encryption key. Do not rotate it as part of this rebrand; existing encrypted records depend on it.
+- `BANK_DETAILS_ENCRYPTION_KEY`: required only for the saved-bank-account encryption module. It is not currently listed among the existing Worker secrets; do not invent or rotate a key if existing encrypted records may exist.
 - `DUTSTAR_MAINTENANCE_SECRET`: long random secret used only by the scheduled maintenance request.
-- `RESEND_API_KEY`: Resend API key.
+- `RESEND_API_KEY`: Resend API key. It is not currently listed among the existing Worker secrets and must be configured before Resend email delivery can work.
 - `PAYSTACK_SECRET_KEY`: Paystack secret key.
-- `SUPABASE_DATABASE_URL`: required direct Supabase PostgreSQL or session-pooler URL, with SSL required. This value is never exposed to the browser.
+- `DATABASE_URL` or `SUPABASE_DATABASE_URL`: existing `DATABASE_URL` is already configured on the current Worker; the new code supports it as a fallback. Use a direct Supabase PostgreSQL or session-pooler URL with SSL required. The value is never exposed to the browser.
 
 The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository variable. `VITE_CLERK_PROXY_URL` is set to `https://www.bank.dutstar.online/api/__clerk`. Never put Clerk secret, database, encryption, Resend or Paystack secrets in a `VITE_*` variable.
 
@@ -56,7 +56,7 @@ The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository vari
 
 ## Before production cutover
 
-1. Confirm the `SUPABASE_DATABASE_URL` secret points to the intended Supabase project and that the container can establish a TLS-protected database connection.
+1. Confirm the existing `DATABASE_URL` secret (or a new `SUPABASE_DATABASE_URL` secret) points to the intended Supabase project and that the container can establish a TLS-protected database connection.
 2. Confirm all required Worker secrets are present without exposing their values.
 3. Confirm the Clerk production publishable/secret keys, custom domain, email verification and redirect URLs.
 4. Confirm the Resend sender address and customer sender domain are verified.
@@ -64,7 +64,7 @@ The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository vari
 6. Run CI, browser sign-in/sign-up tests, admin allowlist tests, dashboard/profile tests, ledger invariants and cross-customer isolation tests.
 7. Run a read-only production schema compatibility check before applying any reviewed migration.
 8. Deploy to an isolated preview with a non-production database first; verify cold starts, API routing, authentication, dashboard, support, vault and scheduled maintenance.
-9. Validate DNS, route attachment and TLS for `www.bank.dutstar.online`. Do not route `bank.dutstar.online` unless explicitly requested.
+9. During cutover, remove the existing more-specific `www.bank.dutstar.online/api/*` route to the old Worker, then attach `www.bank.dutstar.online/*` to this Worker so its API proxy and static assets both receive traffic. Validate DNS, route attachment and TLS for `www.bank.dutstar.online`. Do not route `bank.dutstar.online` unless explicitly requested.
 
 ## Financial product scope
 

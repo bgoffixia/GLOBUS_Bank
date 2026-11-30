@@ -69,8 +69,11 @@ jobs:
           if (config.assets?.binding !== 'ASSETS' || config.assets?.directory !== '../../artifacts/globus-bank/dist/public') {
             throw new Error('Static asset binding does not match the frontend build');
           }
-          if (!config.containers?.some((container) => container.name === 'dutstar-api' && container.scheduling_policy === 'durable_object')) {
-            throw new Error('DUTSTAR API Container is not configured');
+          if (!config.containers?.some((container) => container.name === 'dutstar-api' && container.scheduling_policy === 'durable_object' && !('max_instances' in container))) {
+            throw new Error('DUTSTAR API Container is not configured for Durable Object scheduling');
+          }
+          if (!config.r2_buckets?.some((bucket) => bucket.binding === 'PRIVATE_FILES' && bucket.bucket_name === 'dutstar-bank-private')) {
+            throw new Error('DUTSTAR private R2 bucket binding is missing');
           }
           if (!config.triggers?.crons?.includes('0 * * * *')) throw new Error('Scheduled maintenance trigger is missing');
           if (!fs.existsSync('artifacts/globus-bank/dist/public/index.html')) throw new Error('Frontend output is missing');
