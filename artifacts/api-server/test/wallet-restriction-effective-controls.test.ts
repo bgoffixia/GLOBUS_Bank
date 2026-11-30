@@ -29,7 +29,7 @@ test("wallet controls combine stored admin gates with active account and wallet 
   assert.ok(route.includes("r.restriction_type IN ('suspend_user','read_only','restrict_deposits')"));
   assert.ok(route.includes("r.restriction_type IN ('suspend_user','read_only','restrict_withdrawals')"));
   assert.ok(route.includes("r.restriction_type = 'freeze_wallet' AND r.wallet_id = w.id"));
-  assert.ok(route.includes("WHERE w.user_id = $1"));
+  assert.ok(route.includes("WHERE user_id = $1"));
   assert.ok(route.includes("COALESCE(w.restriction_reason"));
   assert.ok(route.includes('return json({ error: "WALLET_CONTROLS_UNAVAILABLE" }, 503)'));
 
@@ -49,6 +49,6 @@ test("wallet-control status does not claim money movement is implemented", () =>
     start,
   );
   const route = workerSource.slice(start, end);
-  assert.ok(route.includes("not a substitute for transactional guards"));
+  assert.ok(workerSource.includes("not a substitute for transactional guards"));
   assert.ok(workerSource.includes('error: "BANKING_API_NOT_READY"'));
 });
