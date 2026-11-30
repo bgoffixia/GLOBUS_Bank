@@ -701,7 +701,7 @@ test("staged customer erasure requires independent approval and supports legal h
 
 
 test("customer access-control mutations require customer-write permission and a verified admin PIN", () => {
-  const routeStart = workerSource.indexOf('url.pathname.startsWith("/api/bank/admin/customers/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH"');
+  const routeStart = workerSource.indexOf('url.pathname.startsWith("/api/bank/admin/users/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH"');
   const routeEnd = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "GET"', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = workerSource.slice(routeStart, routeEnd);
