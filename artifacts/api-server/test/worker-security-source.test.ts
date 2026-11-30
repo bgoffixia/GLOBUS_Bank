@@ -720,3 +720,18 @@ test("customer access-control mutations require customer-write permission and a 
   assert.ok(migration.includes("update_customer_access_controls"));
   assert.ok(!migration.includes("GRANT UPDATE ON public.bank_users"));
 });
+
+
+test("admin UI routes destructive erasure through staged review and keeps access controls PIN-confirmed", () => {
+  const adminUi = readFileSync(
+    new URL("../../../artifacts/globus-bank/src/pages/admin-workspace.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(adminUi.includes("Open staged erasure review"));
+  assert.ok(adminUi.includes("Customer data erasure"));
+  assert.ok(!adminUi.includes("eraseCustomerData"));
+  assert.ok(!adminUi.includes("/api/bank/admin/users/${encodeURIComponent(userId)}/delete"));
+  assert.ok(adminUi.includes("accessControlsPin.length !== 6"));
+  assert.ok(adminUi.includes("confirmed: true"));
+  assert.ok(adminUi.includes("/admin/erasure?userId="));
+});
