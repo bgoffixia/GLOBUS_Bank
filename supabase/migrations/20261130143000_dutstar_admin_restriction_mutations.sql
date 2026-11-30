@@ -110,6 +110,19 @@ BEGIN
       RAISE EXCEPTION 'restriction id is required' USING ERRCODE = '22023';
     END IF;
 
+    -- Read the target id first, then lock customer before restriction to
+    -- preserve the legacy transaction lock order and reduce deadlock risk.
+    SELECT id, user_id INTO v_restriction
+      FROM public.bank_restrictions
+     WHERE id = p_restriction_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'restriction not found' USING ERRCODE = 'P0002'; END IF;
+
+    SELECT id, customer_id, first_name, last_name, email INTO v_customer
+      FROM public.bank_users
+     WHERE id = v_restriction.user_id
+     FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'customer not found' USING ERRCODE = 'P0002'; END IF;
+
     SELECT id, user_id, wallet_id, restriction_type, status, reason, effective_at,
            expires_at, internal_notes, created_by_user_id, removed_by_user_id,
            removed_at, removal_reason, created_at INTO v_restriction
@@ -120,12 +133,6 @@ BEGIN
     IF v_restriction.status = 'removed' THEN
       RAISE EXCEPTION 'restriction has already been removed' USING ERRCODE = '23505';
     END IF;
-
-    SELECT id, customer_id, first_name, last_name, email INTO v_customer
-      FROM public.bank_users
-     WHERE id = v_restriction.user_id
-     FOR UPDATE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'customer not found' USING ERRCODE = 'P0002'; END IF;
 
     UPDATE public.bank_restrictions
        SET status = 'removed',
