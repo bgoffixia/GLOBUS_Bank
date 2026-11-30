@@ -1862,7 +1862,7 @@ export default {
       }
     }
 
-    const depositReviewMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/deposit-requests\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/review$/i);
+    const depositReviewMatch = url.pathname.match(/^\/api\/bank\/admin\/deposit-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/review$/i);
     if (depositReviewMatch && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
