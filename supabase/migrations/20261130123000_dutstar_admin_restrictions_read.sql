@@ -13,33 +13,8 @@ BEGIN
 END
 $$;
 
-GRANT SELECT (
-  id, user_id, wallet_id, restriction_type, status, reason, effective_at,
-  expires_at, internal_notes, created_by_user_id, removed_by_user_id,
-  removed_at, removal_reason, created_at
-) ON public.bank_restrictions TO dutstar_admin_fn;
-
-GRANT SELECT (id, email, customer_id, first_name, last_name)
-  ON public.bank_users TO dutstar_admin_fn;
-
-GRANT SELECT (id, currency)
-  ON public.bank_wallets TO dutstar_admin_fn;
-
-ALTER TABLE public.bank_restrictions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.bank_users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.bank_wallets ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS dutstar_admin_fn_restrictions_read ON public.bank_restrictions;
-CREATE POLICY dutstar_admin_fn_restrictions_read ON public.bank_restrictions
-  FOR SELECT TO dutstar_admin_fn USING (true);
-
-DROP POLICY IF EXISTS dutstar_admin_fn_restriction_users_read ON public.bank_users;
-CREATE POLICY dutstar_admin_fn_restriction_users_read ON public.bank_users
-  FOR SELECT TO dutstar_admin_fn USING (true);
-
-DROP POLICY IF EXISTS dutstar_admin_fn_restriction_wallets_read ON public.bank_wallets;
-CREATE POLICY dutstar_admin_fn_restriction_wallets_read ON public.bank_wallets
-  FOR SELECT TO dutstar_admin_fn USING (true);
+-- Existing restricted dutstar_admin_fn grants and SELECT policies cover the
+-- source columns. Do not widen table grants or add redundant RLS policies.
 
 CREATE OR REPLACE FUNCTION private.dutstar_admin_restrictions_read_v1(
   p_page integer DEFAULT 1,
