@@ -515,3 +515,46 @@ test("Private Vault wallet controls require an active entitled Vault session and
   assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
   assert.ok(migration.includes("restricted_by_user_id IS NULL"));
 });
+
+
+test("admin audit log endpoint is Clerk-allowlisted, permission-gated and read-only", () => {
+  const helperStart = workerSource.indexOf("async function withAdminAuditLogsRead");
+  const helperEnd = workerSource.indexOf("async function withAdminCustomerDetailRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_audit_logs_v1($1,$2,$3,$4)"));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const routeStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/audit-logs"');
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(routeStart >= 0 && catchAll > routeStart);
+  const route = workerSource.slice(routeStart, catchAll);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(route.includes("INVALID_AUDIT_LOG_FILTER"));
+  assert.ok(route.includes("withAdminAuditLogsRead"));
+  assert.ok(route.includes("ADMIN_AUDIT_LOGS_UNAVAILABLE"));
+  assert.ok(!route.includes("withCustomerRead("));
+  assert.ok(!route.includes("withCustomerWrite("));
+});
+
+test("admin audit log SQL exposes a bounded fixed-purpose read capability only", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130120000_dutstar_admin_audit_logs_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("private.dutstar_admin_audit_logs_v1"));
+  assert.ok(migration.includes("LIMIT v_size OFFSET"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_audit_logs_v1"));
+  assert.ok(migration.includes("FROM PUBLIC, anon, authenticated, dutstar_api"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
+  assert.ok(!migration.includes("GRANT INSERT"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
+  assert.ok(!migration.includes("GRANT DELETE"));
+});
