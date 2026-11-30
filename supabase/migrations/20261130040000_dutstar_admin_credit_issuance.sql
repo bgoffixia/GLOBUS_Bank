@@ -52,14 +52,15 @@ DECLARE
   v_balance_before bigint;
   v_balance_after bigint;
 BEGIN
-  IF p_actor_user_id IS NULL OR length(p_actor_user_id) NOT BETWEEN 1 AND 128
-     OR p_target_user_id IS NULL OR length(p_target_user_id) NOT BETWEEN 1 AND 128
-     OR p_actor_email IS NULL OR length(p_actor_email) NOT BETWEEN 3 AND 254
-     OR p_actor_role NOT IN ('super_administrator','finance_administrator')
+  IF p_actor_user_id IS NULL OR length(btrim(p_actor_user_id)) NOT BETWEEN 1 AND 128
+     OR p_target_user_id IS NULL OR length(btrim(p_target_user_id)) NOT BETWEEN 1 AND 128
+     OR p_actor_email IS NULL OR length(btrim(p_actor_email)) NOT BETWEEN 3 AND 254
+     OR p_actor_role IS NULL OR p_actor_role NOT IN ('super_administrator','finance_administrator')
+     OR p_currency IS NULL
      OR p_target_wallet_id IS NULL
      OR p_amount_minor IS NULL OR p_amount_minor <= 0
      OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 8 AND 1000
-     OR p_idempotency_key IS NULL OR length(p_idempotency_key) NOT BETWEEN 8 AND 128
+     OR p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) NOT BETWEEN 8 AND 128
   THEN
     RAISE EXCEPTION 'Invalid admin credit request' USING ERRCODE = '22023';
   END IF;
@@ -112,6 +113,18 @@ BEGIN
   END IF;
   IF v_wallet_status <> 'active' OR v_wallet_currency <> p_currency THEN
     RAISE EXCEPTION 'Target wallet is not active or currency does not match' USING ERRCODE = '55000';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r
+     WHERE r.user_id = p_target_user_id
+       AND (r.wallet_id = p_target_wallet_id OR r.wallet_id IS NULL)
+       AND r.restriction_type = 'freeze_wallet'
+       AND r.status = 'active'
+       AND r.effective_at <= now()
+       AND (r.expires_at IS NULL OR r.expires_at > now())
+  ) THEN
+    RAISE EXCEPTION 'Target wallet is frozen by an active restriction' USING ERRCODE = '55000';
   END IF;
 
   SELECT s.funding_limit INTO v_limit_text
