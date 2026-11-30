@@ -54,7 +54,7 @@ DECLARE
   v_now timestamptz := now();
   v_result jsonb;
 BEGIN
-  IF p_action NOT IN ('create','remove')
+  IF p_action IS NULL OR p_action NOT IN ('create','remove')
      OR p_actor_user_id IS NULL OR length(p_actor_user_id) NOT BETWEEN 1 AND 128
      OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 10 AND 500 THEN
     RAISE EXCEPTION 'invalid restriction mutation request' USING ERRCODE = '22023';
@@ -153,29 +153,31 @@ BEGIN
 
       -- Only reverse the wallet freeze that this exact restriction created.
       -- Never clear a different administrator's or independent wallet hold.
-      IF FOUND AND v_wallet.status = 'restricted'
-         AND v_wallet.restriction_reason = v_restriction.reason
-         AND v_wallet.restricted_by_user_id = v_restriction.created_by_user_id THEN
-        PERFORM 1
-          FROM public.bank_restrictions remaining
-         WHERE remaining.user_id = v_restriction.user_id
-           AND remaining.wallet_id = v_restriction.wallet_id
-           AND remaining.restriction_type = 'freeze_wallet'
-           AND remaining.status = 'active'
-           AND remaining.effective_at <= v_now
-           AND (remaining.expires_at IS NULL OR remaining.expires_at > v_now)
-         LIMIT 1;
-        IF NOT FOUND THEN
-          UPDATE public.bank_wallets
-             SET status = 'active',
-                 restriction_reason = NULL,
-                 restriction_notes = NULL,
-                 restricted_by_user_id = NULL,
-                 restricted_at = NULL,
-                 updated_at = v_now
-           WHERE id = v_wallet.id
-           RETURNING id, user_id, currency, status, restriction_reason, restriction_notes,
-                     restricted_by_user_id, restricted_at INTO v_wallet;
+      IF FOUND THEN
+        IF v_wallet.status = 'restricted'
+           AND v_wallet.restriction_reason = v_restriction.reason
+           AND v_wallet.restricted_by_user_id = v_restriction.created_by_user_id THEN
+          PERFORM 1
+            FROM public.bank_restrictions remaining
+           WHERE remaining.user_id = v_restriction.user_id
+             AND remaining.wallet_id = v_restriction.wallet_id
+             AND remaining.restriction_type = 'freeze_wallet'
+             AND remaining.status = 'active'
+             AND remaining.effective_at <= v_now
+             AND (remaining.expires_at IS NULL OR remaining.expires_at > v_now)
+           LIMIT 1;
+          IF NOT FOUND THEN
+            UPDATE public.bank_wallets
+               SET status = 'active',
+                   restriction_reason = NULL,
+                   restriction_notes = NULL,
+                   restricted_by_user_id = NULL,
+                   restricted_at = NULL,
+                   updated_at = v_now
+             WHERE id = v_wallet.id
+             RETURNING id, user_id, currency, status, restriction_reason, restriction_notes,
+                       restricted_by_user_id, restricted_at INTO v_wallet;
+          END IF;
         END IF;
       END IF;
     END IF;
