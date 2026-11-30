@@ -328,6 +328,7 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   assert.ok(workerSource.includes("JSON.parse(env.DUTSTAR_ADMIN_ROLE_MAP)"));
   assert.ok(workerSource.includes('assigned ?? "super_administrator"'));
   assert.ok(workerSource.includes("admin:overview:read"));
+  assert.ok(workerSource.includes("admin:audit:read"));
   assert.ok(workerSource.includes("admin:customers:read"));
   assert.ok(workerSource.includes("admin:accounts:read"));
   assert.ok(workerSource.includes("admin:transactions:read"));
@@ -341,7 +342,8 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   assert.ok(matrix.includes("operations_administrator"));
   assert.ok(matrix.includes("finance_administrator"));
   assert.ok(matrix.includes("customer_support_administrator: []"));
-  assert.ok(matrix.includes("security_administrator: []"));
+  assert.ok(matrix.includes("security_administrator: ["));
+  assert.ok(matrix.includes('"admin:audit:read"'));
   assert.ok(matrix.includes("vault_administrator: []"));
   const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
   const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
