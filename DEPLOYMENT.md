@@ -68,7 +68,7 @@ The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository vari
 3. Confirm the Clerk production publishable/secret keys, custom domain, email verification and redirect URLs.
 4. Confirm the Resend sender address and customer sender domain are verified.
 5. Confirm Paystack webhook signature verification and the recurring feature flag state.
-6. Run CI, browser sign-in/sign-up tests, admin allowlist tests, dashboard/profile tests, ledger invariants and cross-customer isolation tests.
+6. Run CI and browser sign-in/sign-up tests. Database integration suites (identity resolution, financial-access and ledger invariants) require a disposable PostgreSQL test database with the matching migrations and are not run against production.
 7. Run a read-only production schema compatibility check before applying any reviewed migration.
 8. Deploy to an isolated preview with a non-production database first; verify cold starts, API routing, authentication, dashboard, support, vault and scheduled maintenance.
 9. During cutover, remove the existing more-specific `www.bank.dutstar.online/api/*` route to the old Worker, then attach `www.bank.dutstar.online/*` to this Worker so its API proxy and static assets both receive traffic. Validate DNS, route attachment and TLS for `www.bank.dutstar.online`. Do not route `bank.dutstar.online` unless explicitly requested.
