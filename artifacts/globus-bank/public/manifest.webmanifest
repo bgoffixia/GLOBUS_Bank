@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Globus Bank",
-  "short_name": "Globus",
-  "description": "Your world. Our priority.",
+  "name": "DUTSTAR Bank",
+  "short_name": "DUTSTAR",
+  "description": "Your account. Your world. DUTSTAR.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0e5369",
-  "theme_color": "#0e5369",
+  "background_color": "#34206f",
+  "theme_color": "#34206f",
   "icons": [
     {
       "src": "globus-pwa-icon.svg",
