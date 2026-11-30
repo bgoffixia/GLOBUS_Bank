@@ -27,7 +27,7 @@ test("internal transfer database function posts balanced double-entry ledger row
   const fn = migration.slice(start, end);
   assert.ok(fn.includes("SECURITY DEFINER"));
   assert.ok(fn.includes("SET search_path = ''"));
-  assert.ok(fn.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(fn.includes("p_actor_user_id IS DISTINCT FROM private.dutstar_current_clerk_user_id()"));
   assert.ok(fn.includes("pg_advisory_xact_lock"));
   assert.ok(fn.includes("transfer_access_granted"));
   assert.ok(fn.includes("transfers_enabled"));
