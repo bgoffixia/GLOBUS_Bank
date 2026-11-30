@@ -5,7 +5,7 @@ const EMAIL_FROM_ADDRESS_PATTERN = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
 
 function appOrigin(): string | null {
   const configuredHost =
-    process.env.GLOBUS_APP_ORIGIN?.trim() ||
+    process.env.DUTSTAR_APP_ORIGIN?.trim() ||
     process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
     process.env.REPLIT_DEV_DOMAIN?.trim();
   if (!configuredHost) return null;
@@ -27,7 +27,7 @@ export async function sendPasswordResetEmail(input: {
   recipient: string;
   ticket: string;
 }): Promise<boolean> {
-  const sender = process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim();
+  const sender = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim();
   const origin = appOrigin();
   if (!sender || !EMAIL_FROM_ADDRESS_PATTERN.test(sender) || !origin) {
     return false;
@@ -38,17 +38,17 @@ export async function sendPasswordResetEmail(input: {
   const link = recoveryUrl.toString();
   return sendResendEmail(
     {
-      from: `Globus Bank Security <${sender}>`,
+      from: `DUTSTAR Bank Security <${sender}>`,
       to: input.recipient,
-      subject: "Reset your Globus Bank password",
+      subject: "Reset your DUTSTAR Bank password",
       text: [
-        "An administrator required a password update for your Globus Bank account.",
+        "An administrator required a password update for your DUTSTAR Bank account.",
         "Use this secure link to sign in and choose a new password:",
         link,
         "This link expires in 15 minutes and can only be used once.",
-        "If you did not expect this message, contact Globus Bank support.",
+        "If you did not expect this message, contact DUTSTAR Bank support.",
       ].join("\n\n"),
-      html: `<p>An administrator required a password update for your Globus Bank account.</p><p><a href="${link}">Sign in and choose a new password</a></p><p>This secure link expires in 15 minutes and can only be used once.</p><p>If you did not expect this message, contact Globus Bank support.</p>`,
+      html: `<p>An administrator required a password update for your DUTSTAR Bank account.</p><p><a href="${link}">Sign in and choose a new password</a></p><p>This secure link expires in 15 minutes and can only be used once.</p><p>If you did not expect this message, contact DUTSTAR Bank support.</p>`,
     },
     `password-reset-${randomUUID()}`,
   );

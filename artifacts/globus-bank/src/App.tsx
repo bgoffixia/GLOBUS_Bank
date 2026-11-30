@@ -68,10 +68,10 @@ const clerkAppearance = {
   options: {
     logoPlacement: 'inside' as const,
     logoLinkUrl: basePath || '/',
-    logoImageUrl: `${window.location.origin}${basePath}/globus-wordmark-transparent.png`,
+    logoImageUrl: `${window.location.origin}${basePath}/dutstar-wordmark.svg`,
   },
   variables: {
-    colorPrimary: '#173b62',
+    colorPrimary: '#5b3ab2',
     colorForeground: '#203851',
     colorMutedForeground: '#728296',
     colorDanger: '#b64d45',
@@ -91,10 +91,10 @@ const clerkAppearance = {
     headerTitle: 'font-semibold tracking-tight text-[#18324f]',
     headerSubtitle: 'text-[#718196]',
     formFieldLabel: 'font-semibold text-[#435971]',
-    footerActionLink: 'font-semibold text-[#357b83]',
+    footerActionLink: 'font-semibold text-[#6d4ac0]',
     footerActionText: 'text-[#718196]',
     dividerText: 'text-[#8290a0]',
-    identityPreviewEditButton: 'text-[#357b83]',
+    identityPreviewEditButton: 'text-[#6d4ac0]',
     formFieldSuccessText: 'text-[#397a62]',
     alertText: 'text-[#a24940]',
     logoBox: 'mb-3',
@@ -102,7 +102,7 @@ const clerkAppearance = {
     socialButtonsBlock: 'hidden',
     dividerRow: 'hidden',
     socialButtonsBlockButton: 'hidden',
-    formButtonPrimary: 'bg-[#173b62] hover:bg-[#214c76] text-white',
+    formButtonPrimary: 'bg-[#5b3ab2] hover:bg-[#4c2e9b] text-white',
     formFieldInput: 'border-[#dfe6ec] bg-[#fbfcfd] text-[#30465f]',
     footerAction: 'text-[#718196]',
     dividerLine: 'bg-[#e4e9ed]',
@@ -234,13 +234,13 @@ function ClerkRoutes() {
         signIn: {
           start: {
             title: t('Welcome back'),
-            subtitle: t('Sign in to access your Globus workspace'),
+            subtitle: t('Sign in to access your DUTSTAR workspace'),
           },
         },
         signUp: {
           start: {
             title: t('Set up your account'),
-            subtitle: t('Create a secure account to explore Globus'),
+            subtitle: t('Create a secure account to explore DUTSTAR'),
           },
         },
       }}

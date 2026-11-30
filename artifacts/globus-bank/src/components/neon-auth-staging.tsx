@@ -81,7 +81,7 @@ export function NeonAuthStagingApp() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-900">
       <section className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-800">Globus · isolated staging</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-sky-800">DUTSTAR · isolated staging</p>
         <h1 className="mt-3 text-2xl font-semibold">Neon Auth evaluation</h1>
         <p className="mt-2 text-sm text-slate-600">This test environment is separate from production. Clerk remains the production identity provider. Do not use real banking or customer data here.</p>
         <div className="mt-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Email verification is required. This staging flow does not provide MFA and must not be used for production access.</div>

@@ -1,38 +1,75 @@
-# DUTSTAR Bank deployment status
+# DUTSTAR Bank — Cloudflare deployment
 
-## Intended production target
+## Target
 
-- Public application: `https://www.bank.dutstar.online`
-- Hosting platform: Cloudflare only
-- API path: same-origin `/api/*`
-- Database: existing DUTSTAR Supabase production project
-- Authentication: existing DUTSTAR production Clerk application
+- Customer site: `https://www.bank.dutstar.online`
+- Platform: Cloudflare Workers Static Assets + Cloudflare Containers
+- API: same-origin `/api/*`, forwarded by the Worker to a Node.js API container
+- Database: existing Supabase PostgreSQL through a server-side direct connection string
+- Authentication: existing production Clerk application; preserve all current Clerk users
+- Admin allowlist: `agbodave807@gmail.com`, `offixiatoolz@gmail.com`
 
-No Railway or Vercel deployment is part of the DUTSTAR target.
+No Railway or Vercel deployment is used.
 
-## Important: this source snapshot is not yet Cloudflare-ready
+## Architecture
 
-The copied source currently contains a Node.js Express API server, a Vite React frontend, and workspace tooling originally designed for a managed Node/Replit/Vercel environment. Cloudflare Workers do not run this Express server as a drop-in deployment. A Worker-compatible API entry point and asset-serving configuration must be implemented before publishing this code to Cloudflare.
+1. Vite builds the React application into `artifacts/globus-bank/dist/public`.
+2. Cloudflare Workers Static Assets serves the frontend and SPA routes.
+3. The `dutstar-bank-api` Worker forwards `/api/*` to a single Cloudflare Container running the copied Express API on port 8080.
+4. The Worker requires the server-side secret `SUPABASE_DATABASE_URL` and passes it into the API container. Use the Supabase direct or session-pooler connection string with SSL required. Hyperdrive bindings are Worker-only and are not assumed to be available inside the container.
+5. The container receives secrets at runtime from Worker bindings. Secrets are not included in the frontend bundle or committed to Git.
+6. An hourly Cloudflare Cron Trigger calls the authenticated maintenance endpoint for Private Vault expiry and reminder processing. The production container skips startup customer-ID backfills and does not run process-local maintenance timers.
 
-Do not connect this branch to the production custom domain or deploy it as a Worker until the adaptation and tests below are complete.
+Cloudflare Containers require outbound Internet access for the existing Supabase, Clerk, Resend and Paystack integrations. Container instances can stop and restart; all durable state remains in Supabase, never on container disk.
 
-## Required implementation work
+## Required Cloudflare configuration
 
-1. Build the Vite frontend as static assets and configure Cloudflare Workers Static Assets (or the selected Cloudflare Pages/Workers asset pattern) to serve it.
-2. Port or wrap the Express API routes and middleware for the Cloudflare Workers runtime. Check Node compatibility for every dependency; do not assume Express, filesystem access, timers, or Node server startup are supported unchanged.
-3. Move recurring vault expiry/reminder work out of in-process `setInterval` jobs and into authenticated Cloudflare Cron Triggers or another supported scheduled mechanism.
-4. Configure same-origin routing so `https://www.bank.dutstar.online/api/*` reaches the API Worker and all other paths serve the frontend with SPA fallback.
-5. Configure Cloudflare secrets/bindings for Supabase, Clerk, Resend, Paystack and encryption material. Keep private keys out of browser-exposed `VITE_*` variables.
-6. Preserve the existing production Clerk application and users. Validate production publishable/secret keys, allowed domains, sign-in/sign-up redirects, and session behavior.
-7. Validate the Supabase schema and migration history on a production-equivalent branch before any production migration. Do not run migrations automatically at Worker startup.
-8. Restore DUTSTAR-specific admin authorization using the approved allowlist and verify authorization server-side.
-9. Run workspace typechecks, unit tests, browser tests, security checks, and a preview smoke test before the production cutover.
-10. Validate Cloudflare DNS, custom hostname, and TLS/SSL for `www.bank.dutstar.online`. Do not route the bare `bank.dutstar.online` hostname unless explicitly requested.
+### Public variables
 
-## Financial safety boundary
+- `CLERK_PUBLISHABLE_KEY`: existing production Clerk publishable key.
+- `DUTSTAR_APP_ORIGIN=https://www.bank.dutstar.online`
+- `DUTSTAR_ADMIN_EMAILS=agbodave807@gmail.com,offixiatoolz@gmail.com`
+- `DUTSTAR_ADMIN_CLERK_IDS`: optional, verified Clerk user IDs if ID-based admin grants are used.
+- `DUTSTAR_SECURITY_EMAIL_FROM`: a verified Resend sender address.
+- `DUTSTAR_CUSTOMER_EMAIL_SENDER_DOMAIN`: set only after the domain is verified in Resend.
+- `PAYSTACK_VAULT_RECURRING_ENABLED`: leave false until Paystack recurring setup is verified end to end.
 
-The copied application's simulation and internal-ledger behavior must not be represented as external bank settlement or real-money transfer capability. Deposits, withdrawals, and external transfers must remain request/approval or simulated flows unless an authorized regulated partner, required licensing, KYC/AML controls, provider verification, reconciliation, and operational controls are implemented and reviewed.
+### Worker secrets
 
-## Current state
+- `CLERK_SECRET_KEY`: secret key for the existing production Clerk application.
+- `BANK_DETAILS_ENCRYPTION_KEY`: the existing encryption key. Do not rotate it as part of this rebrand; existing encrypted records depend on it.
+- `DUTSTAR_MAINTENANCE_SECRET`: long random secret used only by the scheduled maintenance request.
+- `RESEND_API_KEY`: Resend API key.
+- `PAYSTACK_SECRET_KEY`: Paystack secret key.
+- `SUPABASE_DATABASE_URL`: optional direct Supabase PostgreSQL URL; the configured Hyperdrive binding is preferred when available.
 
-This document records the required Cloudflare migration work. It does not assert that the Worker, domain, SSL, production database, or Clerk configuration has been validated by this copy operation.
+The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository variable. `VITE_CLERK_PROXY_URL` is set to `https://www.bank.dutstar.online/api/__clerk`. Never put Clerk secret, database, encryption, Resend or Paystack secrets in a `VITE_*` variable.
+
+## Database and identity safeguards
+
+- No production migration is run by Worker startup or this branch.
+- Startup customer-ID backfill is disabled for the Cloudflare container.
+- Existing Supabase data and Clerk users are not recreated or deleted.
+- Validate the copied Globus schema against the existing DUTSTAR production schema on a production-equivalent Supabase branch before any cutover.
+- Preserve the existing encryption key. Changing the key without a separately tested re-encryption plan can make previously encrypted customer details unreadable.
+- Validate the allowlist against verified primary Clerk email addresses and server-side authorization.
+
+## Before production cutover
+
+1. Confirm the `SUPABASE_DATABASE_URL` secret points to the intended Supabase project and that the container can establish a TLS-protected database connection.
+2. Confirm all required Worker secrets are present without exposing their values.
+3. Confirm the Clerk production publishable/secret keys, custom domain, email verification and redirect URLs.
+4. Confirm the Resend sender address and customer sender domain are verified.
+5. Confirm Paystack webhook signature verification and the recurring feature flag state.
+6. Run CI, browser sign-in/sign-up tests, admin allowlist tests, dashboard/profile tests, ledger invariants and cross-customer isolation tests.
+7. Run a read-only production schema compatibility check before applying any reviewed migration.
+8. Deploy to an isolated preview with a non-production database first; verify cold starts, API routing, authentication, dashboard, support, vault and scheduled maintenance.
+9. Validate DNS, route attachment and TLS for `www.bank.dutstar.online`. Do not route `bank.dutstar.online` unless explicitly requested.
+
+## Financial product scope
+
+The copied app's balances and member transfers are internal ledger records. They are not proof of external bank settlement, custody, deposit, payout or transfer. Do not enable real-money claims or external payment flows without an authorized regulated partner, applicable licensing, KYC/AML controls, provider verification, reconciliation and security review.
+
+## Current branch status
+
+This configuration and code are prepared on `dutstar/fresh-globus-copy` for review. The production Worker, DNS route, Supabase schema and Clerk account have not been changed by these commits. The Worker/Container image has not yet been deployed or smoke-tested against the production database.

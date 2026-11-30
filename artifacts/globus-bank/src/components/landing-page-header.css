@@ -1,8 +1,8 @@
 .globus-landing-header {
-  --landing-ink: #183452;
+  --landing-ink: #2c1c60;
   --landing-muted: #61768b;
-  --landing-teal: #397d82;
-  --landing-brass: #ad9158;
+  --landing-teal: #6d4ac0;
+  --landing-brass: #d0b15c;
   --landing-line: rgba(28, 57, 83, 0.12);
   position: fixed;
   inset: 0 0 auto;

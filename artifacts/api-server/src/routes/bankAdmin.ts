@@ -252,7 +252,7 @@ function generatedAdminAuditReason(req: Request): string {
 
 function configuredAdminIds(): Set<string> {
   return new Set(
-    (process.env.GLOBUS_ADMIN_CLERK_IDS ?? "")
+    (process.env.DUTSTAR_ADMIN_CLERK_IDS ?? process.env.GLOBUS_ADMIN_CLERK_IDS ?? "")
       .split(",")
       .map((userId) => userId.trim())
       .filter(Boolean),
@@ -261,7 +261,7 @@ function configuredAdminIds(): Set<string> {
 
 function configuredAdminEmails(): Set<string> {
   return new Set(
-    (process.env.GLOBUS_ADMIN_EMAILS ?? "")
+    (process.env.DUTSTAR_ADMIN_EMAILS ?? process.env.GLOBUS_ADMIN_EMAILS ?? "")
       .split(",")
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
@@ -431,7 +431,7 @@ function adminRestrictionResponse(input: {
     customerId: customer.customerId,
     userName:
       [customer.firstName, customer.lastName].filter(Boolean).join(" ") ||
-      "Globus member",
+      "DUTSTAR member",
     email: customer.email,
     walletId: restriction.walletId,
     walletCurrency: wallet?.currency ?? null,
@@ -486,7 +486,7 @@ function ledgerPostingsBalanced(
 
 const requireSignedIn: RequestHandler = (req, res, next) => {
   if (!getAuth(req).userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   next();
@@ -495,7 +495,7 @@ const requireSignedIn: RequestHandler = (req, res, next) => {
 const requireAdmin: RequestHandler = async (req, res, next) => {
   const userId = getAuth(req).userId;
   if (!userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   try {
@@ -619,7 +619,7 @@ router.put("/bank/admin/exchange-rates", requireAdmin, async (req, res): Promise
   }
   const clerkUserId = getAuth(req).userId;
   if (!clerkUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const actor = await ensureBankUser(clerkUserId);
@@ -938,7 +938,7 @@ router.get("/bank/admin/accounts", requireAdmin, async (req, res): Promise<void>
         customerId: row.customerId,
         memberName:
           [row.firstName, row.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         email: row.email,
         currency: row.currency,
         balance: formatMinorAmount(BigInt(row.balance)),
@@ -1123,7 +1123,7 @@ async function legacyWalletCurrencyMigrationPreview() {
       userId: row.userId,
       customerId: row.customerId,
       memberName:
-        [row.firstName, row.lastName].filter(Boolean).join(" ") || "Globus member",
+        [row.firstName, row.lastName].filter(Boolean).join(" ") || "DUTSTAR member",
       email: row.email,
       currency: row.currency,
       sourceAmount: formatMinorAmount(balance, row.currency),
@@ -1492,7 +1492,7 @@ router.patch(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -1627,7 +1627,7 @@ router.patch(
         customerId: result.user.customerId,
         memberName:
           [result.user.firstName, result.user.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         email: result.user.email,
         currency: result.wallet.currency,
         balance: formatMinorAmount(result.balance),
@@ -1746,7 +1746,7 @@ router.put("/bank/admin/settings", requireAdmin, async (req, res): Promise<void>
   }
   const clerkUserId = getAuth(req).userId;
   if (!clerkUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -2740,7 +2740,7 @@ router.post(
     }
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -2791,7 +2791,7 @@ router.post(
     }
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     if (authenticatedClerkId === params.data.userId) {
@@ -2944,7 +2944,7 @@ router.patch(
 
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -3063,7 +3063,7 @@ router.patch(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -3433,7 +3433,7 @@ router.post(
 
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -3641,7 +3641,7 @@ router.post(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -3820,7 +3820,7 @@ router.get(
           userId: user.id,
           memberName:
             [user.firstName, user.lastName].filter(Boolean).join(" ") ||
-            "Globus member",
+            "DUTSTAR member",
           email: user.email,
           type: request.type,
           currency: request.currency,
@@ -4027,7 +4027,7 @@ router.patch(
         userId: result.user.id,
         memberName:
           [result.user.firstName, result.user.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         email: result.user.email,
         type: result.request.type,
         currency: result.request.currency,
@@ -4250,7 +4250,7 @@ router.post(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -4806,7 +4806,7 @@ router.post(
         userId: request.userId,
         category: "transfer",
         title: "Transfer recorded",
-        body: `${formatMinorAmount(request.sourceAmountMinor, request.sourceCurrency)} ${request.sourceCurrency} was recorded in Globus after review.`,
+        body: `${formatMinorAmount(request.sourceAmountMinor, request.sourceCurrency)} ${request.sourceCurrency} was recorded in DUTSTAR after review.`,
         reference: transaction.reference,
       });
       return { transaction: updated, request, notification };
@@ -4870,7 +4870,7 @@ router.patch(
     }
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -4995,8 +4995,8 @@ router.patch(
             parsed.data.status === "pending"
               ? "The transfer was reopened for review. No wallet balance changed."
               : parsed.data.status === "failed" || parsed.data.status === "rejected"
-                ? "The transfer was not posted to the Globus wallet."
-                : "The transfer status was updated in Globus.";
+                ? "The transfer was not posted to the DUTSTAR wallet."
+                : "The transfer status was updated in DUTSTAR.";
           notification = await storeNotification(tx, {
             userId: transaction.fromUserId,
             category: "transfer",
@@ -5205,7 +5205,7 @@ router.get(
           userId: conversation.userId,
           customerName:
             [conversation.firstName, conversation.lastName].filter(Boolean).join(" ") ||
-            "Globus member",
+            "DUTSTAR member",
           customerEmail: conversation.customerEmail,
           subject: conversation.subject,
           status: conversation.status as "open" | "closed",

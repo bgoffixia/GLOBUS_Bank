@@ -390,7 +390,7 @@ async function getOrCreatePaystackVaultPlan(
   if (!plan) throw new Error("The recurring Vault plan is unavailable.");
   const providerPlan = await createPaystackVaultPlan({
     secretKey,
-    name: `Globus Private Vault ${plan.label}`,
+    name: `DUTSTAR Private Vault ${plan.label}`,
     amountMinor,
     interval: planCode === "1m" ? "monthly" : "annually",
   });
@@ -533,7 +533,7 @@ const requireSignedIn: RequestHandler = async (req, res, next) => {
   }
   const userId = getAuth(req).userId;
   if (!userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   if (req.originalUrl.split("?")[0] === "/bank/me/password-reset/complete") {
@@ -543,7 +543,7 @@ const requireSignedIn: RequestHandler = async (req, res, next) => {
   try {
     if (await isPasswordResetRequired(userId)) {
       res.status(423).json({
-        error: "Update your password before accessing your Globus account.",
+        error: "Update your password before accessing your DUTSTAR account.",
       });
       return;
     }
@@ -570,7 +570,7 @@ function bankSupportMessageResponse(
     senderRole: message.senderRole as "customer" | "admin",
     senderName: message.senderRole === viewerRole
       ? "You"
-      : message.senderRole === "admin" ? "Globus support" : "Customer",
+      : message.senderRole === "admin" ? "DUTSTAR support" : "Customer",
     body: message.body,
     createdAt: message.createdAt.toISOString(),
   };
@@ -661,7 +661,7 @@ router.use("/bank", (req, _res, next): void => {
 router.get("/bank/support/conversations", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to contact Globus support." });
+    res.status(401).json({ error: "Sign in to contact DUTSTAR support." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -706,7 +706,7 @@ router.post(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to contact Globus support." });
+      res.status(401).json({ error: "Sign in to contact DUTSTAR support." });
       return;
     }
     const parsed = CreateBankSupportConversationBody.safeParse({
@@ -905,7 +905,7 @@ router.get("/bank/vault/session", async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const token = getVaultDeviceCookieToken(req);
@@ -932,7 +932,7 @@ router.get("/bank/vault/session", async (req, res): Promise<void> => {
 router.post("/bank/vault/session/lock", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const token = req.get("X-Globus-Vault-Session") ?? "";
@@ -1096,7 +1096,7 @@ router.post(
       return "cleared" as const;
     });
     if (clearResult === "missing") {
-      res.status(404).json({ error: "The Globus account could not be found." });
+      res.status(404).json({ error: "The DUTSTAR account could not be found." });
       return;
     }
     if (clearResult === "changed") {
@@ -1117,7 +1117,7 @@ router.post(
 router.post("/bank/me/password-reset/complete", passwordResetLimiter, async (req, res): Promise<void> => {
   const userId = getAuth(req).userId;
   if (!userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const parsed = CompleteRequiredPasswordResetBody.safeParse(req.body);
@@ -1161,7 +1161,7 @@ router.post("/bank/me/password-reset/complete", passwordResetLimiter, async (req
 router.get("/bank/me", async (req, res): Promise<void> => {
   const userId = getAuth(req).userId;
   if (!userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -1204,7 +1204,7 @@ router.get("/bank/me", async (req, res): Promise<void> => {
 router.put("/bank/signup-profile", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -1292,7 +1292,7 @@ router.put("/bank/signup-profile", async (req, res): Promise<void> => {
 router.get("/bank/receipt-preferences", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -1306,7 +1306,7 @@ router.get("/bank/receipt-preferences", async (req, res): Promise<void> => {
 router.patch("/bank/receipt-preferences", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const parsed = UpdateBankReceiptPreferencesBody.safeParse(req.body);
@@ -1337,7 +1337,7 @@ router.patch("/bank/receipt-preferences", async (req, res): Promise<void> => {
 router.get("/bank/dashboard", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -1402,7 +1402,7 @@ router.get("/bank/dashboard", async (req, res): Promise<void> => {
 router.get("/bank/wallets", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -1413,7 +1413,7 @@ router.get("/bank/wallets", async (req, res): Promise<void> => {
 router.get("/bank/saved-payment-methods", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -1451,7 +1451,7 @@ router.post(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const parsed = CreateBankSavedPaymentMethodBody.safeParse(req.body);
@@ -1600,7 +1600,7 @@ router.delete(
     }
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const user = await getOrCreateBankUser(authUserId);
@@ -1639,7 +1639,7 @@ router.delete(
 router.get("/bank/transactions", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -1663,7 +1663,7 @@ router.get("/bank/transactions", async (req, res): Promise<void> => {
 router.put("/bank/profile", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -1749,7 +1749,7 @@ router.put("/bank/profile", async (req, res): Promise<void> => {
 router.put("/bank/transaction-pin", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const parsed = UpdateTransactionPinBody.safeParse(req.body);
@@ -1811,7 +1811,7 @@ router.get(
           sourceCurrency,
           destinationCurrency,
           rate: "1.0000000000",
-          provider: "Globus",
+          provider: "DUTSTAR",
           checkedAt: new Date().toISOString(),
         }),
       );
@@ -1843,7 +1843,7 @@ router.get(
 
 router.get("/bank/exchange-rates", async (req, res): Promise<void> => {
   if (!getAuth(req).userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const rates = await db
@@ -1868,7 +1868,7 @@ router.get("/bank/exchange-rates", async (req, res): Promise<void> => {
 router.get("/bank/international-transfer-requests", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -1903,7 +1903,7 @@ router.post(
   async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const parsed = CreateInternationalTransferRequestBody.safeParse(req.body);
@@ -2055,7 +2055,7 @@ router.post(
       .from(bankUsersTable)
       .where(eq(bankUsersTable.id, sender.id))
       .for("update");
-    if (!lockedSender) return { error: "The Globus account could not be found." };
+    if (!lockedSender) return { error: "The DUTSTAR account could not be found." };
     if (
       recipientEmailEncrypted &&
       !(await vaultTransferEmailAlertsEnabled(lockedSender, tx))
@@ -2176,7 +2176,7 @@ router.post(
         swiftBic,
         senderName:
           [lockedSender.firstName, lockedSender.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         recipientAccountName: parsed.data.recipientAccountName.trim(),
         recipientAccountLast4: accountNumber.slice(-4),
         recipientEmailEncrypted,
@@ -2210,7 +2210,7 @@ router.post(
           : "Transfer sent for review";
     const notificationBody =
       status === "completed"
-        ? `${formatMinorAmount(amountMinor, parsed.data.sourceCurrency)} ${parsed.data.sourceCurrency} was recorded in Globus.`
+        ? `${formatMinorAmount(amountMinor, parsed.data.sourceCurrency)} ${parsed.data.sourceCurrency} was recorded in DUTSTAR.`
         : status === "failed"
           ? "This wallet is configured to fail future transfers. No wallet balance changed."
           : "Your transfer is pending review. No wallet balance has changed.";
@@ -2235,7 +2235,7 @@ router.post(
           userId: recipientUsers[0].id,
           category: "transfer",
           title: "Transfer notice",
-          body: `${formatMinorAmount(destinationAmountMinor, parsed.data.destinationCurrency)} ${parsed.data.destinationCurrency} was referenced for you in a Globus transfer record. This is not confirmation of an outside bank payment.`,
+          body: `${formatMinorAmount(destinationAmountMinor, parsed.data.destinationCurrency)} ${parsed.data.destinationCurrency} was referenced for you in a DUTSTAR transfer record. This is not confirmation of an outside bank payment.`,
           reference,
         }),
       );
@@ -2285,7 +2285,7 @@ router.post("/bank/external-transfers", async (req, res): Promise<void> => {
   if (rejectExternalTransfer(res, "payout")) return;
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -2416,7 +2416,7 @@ router.post("/bank/incoming-external-transfers", async (req, res): Promise<void>
   if (rejectExternalTransfer(res, "deposit")) return;
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -2534,7 +2534,7 @@ router.post("/bank/incoming-external-transfers", async (req, res): Promise<void>
 router.post("/bank/ledger-requests", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
 
@@ -2632,7 +2632,7 @@ router.post("/bank/ledger-requests", async (req, res): Promise<void> => {
         status: existingStatus,
         message:
           existing[0].type === "deposit" && existingStatus === "approved"
-            ? "Your internal Globus ledger credit was posted."
+            ? "Your internal DUTSTAR ledger credit was posted."
             : existingStatus === "pending_review"
               ? "Your withdrawal request is waiting for an administrator to review it."
               : `Your request was ${existingStatus}.`,
@@ -2842,7 +2842,7 @@ router.post("/bank/ledger-requests", async (req, res): Promise<void> => {
       status: approved ? "approved" : "pending_review",
       message:
         approved
-          ? "Your internal Globus ledger credit was posted."
+          ? "Your internal DUTSTAR ledger credit was posted."
           : "Your available balance is reserved while an administrator reviews this withdrawal request.",
       createdAt: request.sandboxRequest.createdAt.toISOString(),
     }),
@@ -2853,7 +2853,7 @@ router.get("/bank/vault/status", async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -2910,7 +2910,7 @@ router.get("/bank/vault/billing", async (req, res): Promise<void> => {
 router.get("/bank/vault/transfer-email-alert", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -3084,7 +3084,7 @@ router.post(
       return { user: updated };
     });
     if ("missing" in prepared) {
-      res.status(404).json({ error: "The Globus account could not be found." });
+      res.status(404).json({ error: "The DUTSTAR account could not be found." });
       return;
     }
     if ("expired" in prepared) {
@@ -3314,7 +3314,7 @@ router.post(
       return { user: updated };
     });
     if ("missing" in result) {
-      res.status(404).json({ error: "The Globus account could not be found." });
+      res.status(404).json({ error: "The DUTSTAR account could not be found." });
       return;
     }
     if ("mismatch" in result || "changed" in result) {
@@ -3429,7 +3429,7 @@ router.post(
       if (!user || !providerPlanCode || user.vaultPaystackPlanCode !== providerPlanCode) {
         req.log.warn(
           { eventType, subscriptionCode },
-          "Paystack subscription event did not match a pending Globus renewal",
+          "Paystack subscription event did not match a pending DUTSTAR renewal",
         );
         res.json({ received: true });
         return;
@@ -3734,7 +3734,7 @@ router.post(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const parsed = InitializeBankVaultPasscodeBody.safeParse(req.body);
@@ -3772,7 +3772,7 @@ router.post(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const parsed = UnlockBankVaultBody.safeParse(req.body);
@@ -3794,7 +3794,7 @@ router.post(
       } else if (result.result === "invalid") {
         res.status(403).json({ error: "The private vault passcode is incorrect." });
       } else {
-        res.status(404).json({ error: "The Globus account could not be found." });
+        res.status(404).json({ error: "The DUTSTAR account could not be found." });
       }
       return;
     }
@@ -3827,7 +3827,7 @@ router.patch(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -3867,7 +3867,7 @@ router.get(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -3896,7 +3896,7 @@ router.patch(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -3936,7 +3936,7 @@ router.patch(
       if (!normalized.valid) {
         res.status(400).json({
           error:
-            "Use a unique sender prefix with letters, numbers, dots, underscores, or hyphens; reserved Globus addresses are unavailable.",
+            "Use a unique sender prefix with letters, numbers, dots, underscores, or hyphens; reserved DUTSTAR addresses are unavailable.",
         });
         return;
       }
@@ -4053,7 +4053,7 @@ router.patch(
       throw error;
     });
     if ("missing" in result) {
-      res.status(404).json({ error: "The Globus account could not be found." });
+      res.status(404).json({ error: "The DUTSTAR account could not be found." });
       return;
     }
     if ("expired" in result) {
@@ -4093,7 +4093,7 @@ router.get(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4122,7 +4122,7 @@ router.patch(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4175,7 +4175,7 @@ router.patch(
       return { preference: updated };
     });
     if ("missing" in result) {
-      res.status(404).json({ error: "The Globus account could not be found." });
+      res.status(404).json({ error: "The DUTSTAR account could not be found." });
       return;
     }
     if ("expired" in result) {
@@ -4195,7 +4195,7 @@ router.get(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4235,7 +4235,7 @@ router.put(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4322,7 +4322,7 @@ router.delete(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4370,7 +4370,7 @@ router.get(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4419,7 +4419,7 @@ router.patch(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4516,7 +4516,7 @@ router.patch(
 router.get("/bank/notifications", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -4536,7 +4536,7 @@ router.get("/bank/notifications", async (req, res): Promise<void> => {
 router.delete("/bank/notifications", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
@@ -4552,7 +4552,7 @@ router.patch(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const params = MarkBankNotificationReadParams.safeParse(req.params);
@@ -4586,7 +4586,7 @@ router.patch(
 router.get("/bank/push/config", async (req, res): Promise<void> => {
   const authUserId = getAuth(req).userId;
   if (!authUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   res.json(GetBankPushConfigResponse.parse(getPushConfig()));
@@ -4597,7 +4597,7 @@ router.get(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const user = await getOrCreateBankUser(authUserId);
@@ -4612,7 +4612,7 @@ router.patch(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const sessionToken = req.get("X-Globus-Vault-Session") ?? "";
@@ -4672,7 +4672,7 @@ router.patch(
       return { updated };
     });
     if (!result) {
-      res.status(404).json({ error: "The Globus account could not be found." });
+      res.status(404).json({ error: "The DUTSTAR account could not be found." });
       return;
     }
     if ("expired" in result) {
@@ -4693,7 +4693,7 @@ router.put(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const parsed = SaveBankPushSubscriptionBody.safeParse(req.body);
@@ -4731,7 +4731,7 @@ router.delete(
   async (req, res): Promise<void> => {
     const authUserId = getAuth(req).userId;
     if (!authUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const params = DeleteBankPushSubscriptionParams.safeParse(req.params);

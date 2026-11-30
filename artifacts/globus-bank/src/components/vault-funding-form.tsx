@@ -109,7 +109,7 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#55868b]">Wallet funding</p>
           <h3 className="mt-1 text-[13px] font-bold text-[#29425c]">Add funds to a wallet</h3>
-          <p className="mt-1 text-[10px] leading-4 text-[#718296]">A valid paid subscription or admin grant, eligible account and wallet, and your transaction PIN are required. This records a balanced Globus ledger entry; it does not move money from an external bank.</p>
+          <p className="mt-1 text-[10px] leading-4 text-[#718296]">A valid paid subscription or admin grant, eligible account and wallet, and your transaction PIN are required. This records a balanced DUTSTAR ledger entry; it does not move money from an external bank.</p>
         </div>
       </div>
       {wallets.isLoading ? <div className="mt-4 h-10 animate-pulse rounded-lg bg-[#e9f0f0]" /> :
@@ -133,7 +133,7 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
             {error && <p role="alert" className="rounded-lg bg-[#fff1ef] px-3 py-2 text-[10px] text-[#a24940] sm:col-span-2">{error}</p>}
             {message && <p role="status" className="rounded-lg bg-[#edf7f1] px-3 py-2 text-[10px] text-[#39745d] sm:col-span-2">{message}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
-              <p className="inline-flex items-center gap-1.5 text-[9px] text-[#758797]"><ShieldCheck size={13} /> Securely checked by Globus ledger</p>
+              <p className="inline-flex items-center gap-1.5 text-[9px] text-[#758797]"><ShieldCheck size={13} /> Securely checked by DUTSTAR ledger</p>
               <button type="submit" disabled={!vaultAccessActive || !fundableWallets.length || !fundableWallets.some(wallet => wallet.currency === currency) || createRequest.isPending} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#173858] px-4 text-[10px] font-bold text-white hover:bg-[#214b70] disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-submit-funding">
                 {createRequest.isPending ? 'Submitting…' : 'Add funds'}
               </button>

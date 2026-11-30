@@ -1,0 +1,71 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "dutstar-bank-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "www.bank.dutstar.online/*",
+      "zone_name": "dutstar.online"
+    }
+  ],
+  "assets": {
+    "directory": "../../artifacts/globus-bank/dist/public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api",
+      "/api/*"
+    ],
+    "not_found_handling": "single-page-application"
+  },
+  "containers": [
+    {
+      "name": "dutstar-api",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "../../Dockerfile",
+          "build_context": "../.."
+        }
+      },
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "API_CONTAINER",
+        "class_name": "DutstarApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "DutstarApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite",
+      "container": "dutstar-api"
+    }
+  },
+  "triggers": {
+    "crons": [
+      "0 * * * *"
+    ]
+  },
+  "vars": {
+    "APP_NAME": "DUTSTAR BANK",
+    "APP_ORIGIN": "https://www.bank.dutstar.online",
+    "APP_ENV": "production",
+    "AUTH_PROVIDER": "clerk",
+    "DATABASE_PROVIDER": "supabase-postgres",
+    "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsud3d3LmJhbmsuZHV0c3Rhci5vbmxpbmUk",
+    "DUTSTAR_APP_ORIGIN": "https://www.bank.dutstar.online",
+    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

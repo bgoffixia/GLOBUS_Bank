@@ -21,7 +21,7 @@ export type StoredNotification = typeof bankNotificationsTable.$inferSelect;
 
 export class WebpushrSubscriberAlreadyLinkedError extends Error {
   constructor() {
-    super("This Webpushr subscriber is already linked to another Globus account.");
+    super("This Webpushr subscriber is already linked to another DUTSTAR account.");
     this.name = "WebpushrSubscriberAlreadyLinkedError";
   }
 }
@@ -37,7 +37,7 @@ function webpushrCredentials() {
 
 function appOrigin(): string | null {
   const host =
-    process.env.GLOBUS_APP_ORIGIN?.trim() ||
+    process.env.DUTSTAR_APP_ORIGIN?.trim() ||
     process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
     process.env.REPLIT_DEV_DOMAIN?.trim();
   if (!host) return null;
@@ -181,7 +181,7 @@ export async function sendTransferAlertEmail(input: {
   status: string;
   createdAt: Date;
 }): Promise<boolean> {
-  const senderAddress = process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim();
+  const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim();
   const validFallbackAddress =
     senderAddress && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(senderAddress)
       ? senderAddress
@@ -264,7 +264,7 @@ export async function sendTransferAlertEmail(input: {
       0.0722 * backgroundRgb[2]) /
     255;
   const bannerTextColor = backgroundLuminance > 0.62 ? "#17314f" : "#ffffff";
-  const headline = senderPreferences?.headline?.trim() || "A Globus transfer notice";
+  const headline = senderPreferences?.headline?.trim() || "A DUTSTAR transfer notice";
   const supportUrl =
     senderPreferences?.includeSupportLink
       ? normalizeSupportUrl(senderPreferences.supportUrl)
@@ -275,12 +275,12 @@ export async function sendTransferAlertEmail(input: {
   );
   const statusText =
     input.status === "completed"
-      ? "The sender’s Globus account recorded this transfer."
+      ? "The sender’s DUTSTAR account recorded this transfer."
       : input.status === "pending"
-        ? "The transfer is pending review in Globus."
+        ? "The transfer is pending review in DUTSTAR."
         : input.status === "failed" || input.status === "rejected"
-          ? "The transfer was not posted to the sender’s Globus wallet."
-          : `The Globus record status is ${input.status}.`;
+          ? "The transfer was not posted to the sender’s DUTSTAR wallet."
+          : `The DUTSTAR record status is ${input.status}.`;
   const details = [
     `Recipient: ${input.recipientName}`,
     `Destination: ${input.bankName}, ${input.destinationCountry}`,
@@ -298,9 +298,9 @@ export async function sendTransferAlertEmail(input: {
       {
         from: senderHeader,
         to: input.recipientEmail,
-        subject: `Globus transfer update · ${input.reference}`,
+        subject: `DUTSTAR transfer update · ${input.reference}`,
         text: [
-          "Globus transfer update",
+          "DUTSTAR transfer update",
           "",
           statusText,
           "",
@@ -308,7 +308,7 @@ export async function sendTransferAlertEmail(input: {
           ...(supportText ? [supportText] : []),
           "If you do not recognize this message, you can ignore it. Do not reply with account credentials or verification codes.",
         ].join("\n"),
-        html: `<main style="margin:0;padding:32px 16px;background:#f1f6f7;font-family:Arial,sans-serif;color:#17314f"><section style="max-width:560px;margin:auto;background:#fff;border:1px solid #dce7ea;border-radius:18px;overflow:hidden"><header style="padding:22px 28px;background:${bannerBackgroundColor};color:${bannerTextColor}"><div style="font-size:19px;font-weight:700;letter-spacing:1px">GLOBUS <span style="color:${theme.accent}">BANK</span></div><div style="margin-top:8px;font-size:13px;font-weight:700;color:${bannerTextColor}">${htmlEscape(headline)}</div></header><div style="padding:26px 28px"><h1 style="margin:0 0 12px;font-size:21px">Transfer update</h1><p style="margin:0 0 20px;line-height:1.55;color:#536a7d">${htmlEscape(statusText)}</p><ul style="padding:0 0 0 18px;line-height:1.9;color:#334b62">${htmlDetails}</ul><p style="margin:20px 0 0;font-size:11px;color:#7a8b99">If you do not recognize this message, ignore it. Never reply with account credentials or verification codes.</p></div>${supportHtml}</section></main>`,
+        html: `<main style="margin:0;padding:32px 16px;background:#f1f6f7;font-family:Arial,sans-serif;color:#17314f"><section style="max-width:560px;margin:auto;background:#fff;border:1px solid #dce7ea;border-radius:18px;overflow:hidden"><header style="padding:22px 28px;background:${bannerBackgroundColor};color:${bannerTextColor}"><div style="font-size:19px;font-weight:700;letter-spacing:1px">DUTSTAR <span style="color:${theme.accent}">BANK</span></div><div style="margin-top:8px;font-size:13px;font-weight:700;color:${bannerTextColor}">${htmlEscape(headline)}</div></header><div style="padding:26px 28px"><h1 style="margin:0 0 12px;font-size:21px">Transfer update</h1><p style="margin:0 0 20px;line-height:1.55;color:#536a7d">${htmlEscape(statusText)}</p><ul style="padding:0 0 0 18px;line-height:1.9;color:#334b62">${htmlDetails}</ul><p style="margin:20px 0 0;font-size:11px;color:#7a8b99">If you do not recognize this message, ignore it. Never reply with account credentials or verification codes.</p></div>${supportHtml}</section></main>`,
       },
       idempotencyKey,
     );
@@ -387,10 +387,10 @@ export async function sendPushToUser(
           },
           body: JSON.stringify({
             title: notification.title.slice(0, 100),
-            message: "You have a new account activity update. Open Globus to review it.",
+            message: "You have a new account activity update. Open DUTSTAR to review it.",
             target_url: new URL("/notifications", origin).toString(),
             sid: subscriberId,
-            icon: new URL("/globus-mark-transparent.png", origin).toString(),
+            icon: new URL("/dutstar-mark.svg", origin).toString(),
             auto_hide: 1,
             expire_push: "1d",
           }),

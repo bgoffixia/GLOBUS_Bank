@@ -1,21 +1,80 @@
-name: CI
+name: DUTSTAR verification
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
+  push:
+    branches: [main, dutstar/fresh-globus-copy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dutstar-verification-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
         with:
-          version: 10
-      - uses: actions/setup-node@v4
+          version: 10.26.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: PORT=24083 BASE_PATH=/ NODE_ENV=production pnpm run build
+
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and build all workspaces
+        env:
+          PORT: "24083"
+          BASE_PATH: "/"
+          NODE_ENV: production
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY || 'pk_live_Y2xlcmsud3d3LmJhbmsuZHV0c3Rhci5vbmxpbmUk' }}
+          VITE_CLERK_PROXY_URL: https://www.bank.dutstar.online/api/__clerk
+          VITE_AUTH_PROVIDER: clerk
+        run: pnpm run build
+
+      - name: Run authentication, admin and Paystack regression tests
+        run: |
+          pnpm --filter @workspace/api-server test:bank-identity
+          pnpm --filter @workspace/api-server test:signup-profile
+          pnpm --filter @workspace/api-server test:admin-access-controls
+          pnpm --filter @workspace/api-server test:paystack-vault
+
+      - name: Validate Cloudflare Worker and container configuration
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path = 'workers/dutstar-bank-api/wrangler.jsonc';
+          const config = JSON.parse(fs.readFileSync(path, 'utf8'));
+          if (config.name !== 'dutstar-bank-api') throw new Error('Unexpected Worker name');
+          if (config.routes?.[0]?.pattern !== 'www.bank.dutstar.online/*') throw new Error('Production route is incorrect');
+          if (config.assets?.binding !== 'ASSETS' || config.assets?.directory !== '../../artifacts/globus-bank/dist/public') {
+            throw new Error('Static asset binding does not match the frontend build');
+          }
+          if (!config.containers?.some((container) => container.name === 'dutstar-api' && container.scheduling_policy === 'durable_object')) {
+            throw new Error('DUTSTAR API Container is not configured');
+          }
+          if (!config.triggers?.crons?.includes('0 * * * *')) throw new Error('Scheduled maintenance trigger is missing');
+          if (!fs.existsSync('artifacts/globus-bank/dist/public/index.html')) throw new Error('Frontend output is missing');
+          console.log('DUTSTAR Cloudflare configuration checks passed.');
+          NODE
+
+      - name: Upload frontend build for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: dutstar-frontend-preview
+          path: artifacts/globus-bank/dist/public/
+          if-no-files-found: error
+          retention-days: 7

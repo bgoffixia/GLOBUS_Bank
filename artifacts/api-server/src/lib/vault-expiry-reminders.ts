@@ -52,6 +52,7 @@ function escapeHtml(value: string): string {
 
 function getAppOrigin(): string | null {
   const host =
+    process.env.DUTSTAR_APP_ORIGIN?.trim() ||
     process.env.GLOBUS_APP_ORIGIN?.trim() ||
     process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
     process.env.REPLIT_DEV_DOMAIN?.trim();
@@ -79,15 +80,15 @@ export function buildVaultExpiryReminderEmail(
   const renewalDetails = input.autoRenew
     ? "Automatic renewal is enabled. Access will continue only after Paystack confirms the renewal payment."
     : "To keep using the Private Vault, choose a plan and renew before the expiry time.";
-  const from = `Globus Bank <${input.senderAddress}>`;
-  const subject = "Your Globus Private Vault access expires soon";
+  const from = `DUTSTAR Bank <${input.senderAddress}>`;
+  const subject = "Your DUTSTAR Private Vault access expires soon";
 
   return {
     from,
     to: input.recipient,
     subject,
     text: [
-      "Your Globus Private Vault access expires soon.",
+      "Your DUTSTAR Private Vault access expires soon.",
       `Current access is scheduled to end on ${expiryLabel} UTC.`,
       renewalDetails,
       "If you have already renewed, you can ignore this reminder.",
@@ -101,7 +102,7 @@ export function buildVaultExpiryReminderEmail(
 export async function sendVaultExpiryReminderEmail(
   input: ReminderEmailInput,
 ): Promise<boolean> {
-  const senderAddress = process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim();
+  const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim() || process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim();
   const origin = getAppOrigin();
   if (
     !senderAddress ||

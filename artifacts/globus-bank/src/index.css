@@ -40,20 +40,20 @@
   --foreground: 218 44% 17%;
   --border: 214 26% 88%;
   --input: 214 26% 88%;
-  --ring: 190 60% 41%;
+  --ring: 263 70% 54%;
   --card: 0 0% 100%;
   --card-foreground: 218 44% 17%;
-  --primary: 219 57% 20%;
+  --primary: 258 55% 36%;
   --primary-foreground: 210 40% 98%;
   --secondary: 205 33% 93%;
   --secondary-foreground: 218 44% 17%;
   --muted: 211 30% 94%;
   --muted-foreground: 215 17% 48%;
-  --accent: 190 60% 41%;
+  --accent: 270 55% 52%;
   --accent-foreground: 0 0% 100%;
   --destructive: 2 63% 53%;
   --destructive-foreground: 0 0% 100%;
-  --sidebar: 220 53% 16%;
+  --sidebar: 260 45% 16%;
   --sidebar-foreground: 212 24% 87%;
   --app-font-sans: 'DM Sans', sans-serif;
   --app-font-mono: 'DM Mono', monospace;
@@ -69,20 +69,20 @@
   --foreground: 210 30% 93%;
   --border: 218 27% 24%;
   --input: 218 27% 24%;
-  --ring: 190 60% 51%;
+  --ring: 270 65% 65%;
   --card: 220 38% 13%;
   --card-foreground: 210 30% 93%;
-  --primary: 190 60% 51%;
+  --primary: 270 60% 60%;
   --primary-foreground: 220 42% 10%;
   --secondary: 218 30% 19%;
   --secondary-foreground: 210 30% 93%;
   --muted: 218 30% 19%;
   --muted-foreground: 215 16% 67%;
-  --accent: 190 60% 51%;
+  --accent: 270 60% 60%;
   --accent-foreground: 220 42% 10%;
   --destructive: 2 61% 57%;
   --destructive-foreground: 0 0% 100%;
-  --sidebar: 220 48% 8%;
+  --sidebar: 260 48% 9%;
   --sidebar-foreground: 212 24% 87%;
 }
 
@@ -131,7 +131,7 @@
 }
 
 .bank-sidebar {
-  background: #102747;
+  background: #25184f;
   color: #dce6f1;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
