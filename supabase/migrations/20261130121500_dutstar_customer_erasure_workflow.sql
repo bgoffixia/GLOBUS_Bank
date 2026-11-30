@@ -24,6 +24,19 @@ ALTER TABLE private.dutstar_customer_erasure_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.dutstar_customer_erasure_requests FROM PUBLIC, anon, authenticated, dutstar_api, dutstar_admin_read, dutstar_admin_write;
 GRANT SELECT, INSERT, UPDATE ON private.dutstar_customer_erasure_requests TO dutstar_admin_fn;
 GRANT USAGE ON SCHEMA private TO dutstar_admin_fn;
+CREATE POLICY dutstar_admin_fn_erasure_workflow_access
+  ON private.dutstar_customer_erasure_requests
+  FOR ALL TO dutstar_admin_fn
+  USING (true) WITH CHECK (true);
+-- Grant only the customer identifier lookup and the audit columns this
+-- fixed-purpose SECURITY DEFINER function needs.
+GRANT SELECT (id) ON public.bank_users TO dutstar_admin_fn;
+GRANT INSERT (actor_user_id, target_user_id, action, reason)
+  ON public.bank_audit_logs TO dutstar_admin_fn;
+CREATE POLICY dutstar_admin_fn_erasure_audit_insert
+  ON public.bank_audit_logs
+  FOR INSERT TO dutstar_admin_fn
+  WITH CHECK (true);
 
 CREATE OR REPLACE FUNCTION private.dutstar_customer_erasure_action_v1(
   p_action text,
