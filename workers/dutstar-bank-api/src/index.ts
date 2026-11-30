@@ -1166,7 +1166,7 @@ export default {
           reason,
           idempotencyKey,
         });
-        return json(result, 201);
+        return json(result, result.duplicate === true ? 200 : 201);
       } catch (error) {
         const code = error && typeof error === "object" && "code" in error
           ? String((error as { code?: unknown }).code) : "";
