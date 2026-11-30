@@ -589,7 +589,7 @@ test("admin settings read exposes only the safe settings projection", () => {
   const route = workerSource.slice(routeStart, auditRoute);
   assert.ok(route.includes("verifyClerkSession(request, env)"));
   assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
-  assert.ok(route.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:settings:read")'));
   assert.ok(route.includes("withAdminSettingsRead"));
   assert.ok(route.includes("ADMIN_SETTINGS_UNAVAILABLE"));
   assert.ok(!route.includes("withCustomerRead("));
@@ -686,7 +686,7 @@ test("staged customer erasure requires independent approval and supports legal h
   assert.ok(workerSource.slice(approvalStart).includes('"admin:customers:erase:approve"'));
   assert.ok(workerSource.slice(approvalStart).includes('"admin:security:write"'));
   const migration = readFileSync(
-    new URL("../../../supabase/migrations/20261130121500_dutstar_customer_erasure_workflow.sql", import.meta.url),
+    new URL("../../../supabase/migrations/20261130133000_dutstar_customer_erasure_workflow.sql", import.meta.url),
     "utf8",
   );
   assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS private.dutstar_customer_erasure_requests"));
