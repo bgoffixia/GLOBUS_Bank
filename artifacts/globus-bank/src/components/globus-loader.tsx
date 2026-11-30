@@ -23,11 +23,12 @@ export function GlobusLoader({
         <span className="globus-loader__orbit globus-loader__orbit--blue">
           <i />
         </span>
-        <img
-          className="globus-loader__mark"
-          src={`${import.meta.env.BASE_URL}dutstar-mark.svg`}
-          alt=""
-        />
+        <span className="globus-loader__mark" role="img" aria-label="DUTSTAR BANK">🏦</span>
+      </div>
+      <div className="globus-loader__wordmark" aria-hidden="true">
+        <span className="globus-loader__wordmark-name">DUTSTAR</span>
+        <span className="globus-loader__wordmark-bank">BANK</span>
+        <span className="globus-loader__wordmark-tagline">BANKING MADE SMARTER</span>
       </div>
       <p className="globus-loader__label">{label}</p>
     </div>

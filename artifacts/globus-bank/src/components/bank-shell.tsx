@@ -85,7 +85,7 @@ export function BankShell({ children }: { children: ReactNode }) {
       <aside className={`bank-sidebar fixed inset-y-0 left-0 z-40 flex w-[min(252px,84vw)] flex-col transition-transform duration-200 lg:translate-x-0 ${mobileMenu ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex h-[82px] items-center justify-between gap-2 border-b border-white/10 px-4 sm:px-6">
           <Link href="/dashboard" aria-label="DUTSTAR BANK dashboard" className="bank-brand flex min-w-0 items-center gap-3 text-white">
-            <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="" className="h-11 w-11 shrink-0 object-contain" />
+            <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/15 bg-gradient-to-br from-[#174b88] to-[#071b3d] text-[29px] leading-none shadow-md">🏦</span>
             <span className="flex min-w-0 flex-col leading-none">
               <span className="text-[17px] font-extrabold tracking-[0.055em] text-white">DUTSTAR</span>
               <span className="mt-1.5 flex items-center gap-2 text-[9px] font-extrabold tracking-[0.32em] text-[#e8bd5a]">

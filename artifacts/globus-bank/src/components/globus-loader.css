@@ -78,10 +78,48 @@
 .globus-loader__mark {
   position: relative;
   z-index: 1;
-  width: 78px;
-  height: 68px;
-  object-fit: contain;
+  display: grid;
+  width: 82px;
+  height: 82px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 24%);
+  border-radius: 22px;
+  background: linear-gradient(145deg, #174b88, #071b3d);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 52px;
+  line-height: 1;
   filter: drop-shadow(0 0 13px rgb(236 255 252 / 35%));
+}
+
+.globus-loader__wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  line-height: 1;
+}
+
+.globus-loader__wordmark-name {
+  color: #fff;
+  font-size: 22px;
+  font-weight: 850;
+  letter-spacing: .13em;
+}
+
+.globus-loader__wordmark-bank {
+  color: #e8bd5a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .48em;
+  padding-left: .48em;
+}
+
+.globus-loader__wordmark-tagline {
+  margin-top: 5px;
+  color: rgb(230 247 247 / 78%);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: .18em;
 }
 
 .globus-loader__orbit {
