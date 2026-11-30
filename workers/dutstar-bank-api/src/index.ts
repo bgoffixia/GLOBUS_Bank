@@ -650,6 +650,50 @@ async function withAdminCustomerAccessUpdate<T>(
   } finally { try { await client.end(); } catch { /* best effort */ } }
 }
 
+async function withAdminDepositQueueRead<T>(env: Env): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 8_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>("SELECT private.dutstar_admin_deposit_queue_read_v1() AS payload");
+    await client.query("COMMIT"); inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Deposit queue is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
+async function withAdminDepositReview<T>(
+  env: Env,
+  args: { action: "approve" | "reject"; actorUserId: string; actorEmail: string; actorRole: string; requestId: string; reason: string },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 15_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_review_deposit_v1($1,$2,$3,$4,$5::uuid,$6) AS payload",
+      [args.action,args.actorUserId,args.actorEmail,args.actorRole,args.requestId,args.reason],
+    );
+    await client.query("COMMIT"); inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Deposit review result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
 async function verifyAdminActorTransactionPin(
   env: Env, actorUserId: string, pin: string,
 ): Promise<"valid" | "invalid" | "locked" | "not_configured" | "missing_user"> {
@@ -815,6 +859,8 @@ function transactionPayload(row: Record<string, unknown>, viewerId: string) {
   const type = rawType === "transfer"
     ? (row.to_user_id === viewerId ? "transfer_in" : "transfer_out")
     : rawType === "sandbox_credit" ? "simulation_credit"
+    : rawType === "deposit_request" ? "deposit"
+    : rawType === "withdrawal_request" ? "withdrawal"
     : rawType === "admin_funding" && row.from_user_id === viewerId ? "admin_debit"
     : rawType;
   const legacyExternal = rawType === "external_transfer" || rawType === "external_transfer_in";
@@ -1607,13 +1653,19 @@ export default {
       const currency = typeof body.currency === "string" ? body.currency : "";
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
       const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+      const transactionPin = typeof body.transactionPin === "string" ? body.transactionPin : "";
       if (!targetUserId || targetUserId.length > 128 ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(walletId) ||
           !/^\d{1,19}$/.test(amountMinor) || BigInt(amountMinor) <= 0n ||
           !["USD","EUR","GBP","NGN","CAD","AUD"].includes(currency) ||
           reason.length < 8 || reason.length > 1000 ||
-          idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+          idempotencyKey.length < 8 || idempotencyKey.length > 128 || !/^\d{6}$/.test(transactionPin)) {
         return json({ error: "INVALID_ADMIN_FUNDING_REQUEST" }, 400);
+      }
+      const pin = await verifyAdminActorTransactionPin(env, claims.sub, transactionPin);
+      if (pin !== "valid") {
+        const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+        return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
       }
       try {
         const result = await withAdminCreditIssue<Record<string, unknown>>(env, {
@@ -1799,6 +1851,71 @@ export default {
         if (code === "22023") return json({ error: "ERASURE_REQUEST_NOT_APPROVABLE" }, 409);
         console.error("DUTSTAR_ERASURE_APPROVAL_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
         return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/admin/deposit-requests" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      try { return json(await withAdminDepositQueueRead<Record<string, unknown>>(env)); }
+      catch {
+        console.error("DUTSTAR_ADMIN_DEPOSIT_QUEUE_FAILED");
+        return json({ error: "ADMIN_DEPOSIT_QUEUE_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const depositReviewMatch = url.pathname.match(/^\/api\/bank\/admin\/deposit-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/review$/i);
+    if (depositReviewMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400); }
+      if (Object.keys(body).some(key => !["decision","transactionPin","reason","confirmed"].includes(key)) ||
+          (body.decision !== "approve" && body.decision !== "reject") ||
+          typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) ||
+          typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.trim().length > 1000 ||
+          body.confirmed !== true) {
+        return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
+      }
+      const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+      if (pin !== "valid") {
+        const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+        return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
+      }
+      try {
+        const result = await withAdminDepositReview<Record<string, unknown>>(env, {
+          action: body.decision,
+          actorUserId: claims.sub,
+          actorEmail: authorization.email,
+          actorRole: authorization.role,
+          requestId: depositReviewMatch[1],
+          reason: body.reason.trim(),
+        });
+        return json(result);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "DEPOSIT_REQUEST_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "DEPOSIT_REQUEST_ALREADY_DECIDED" }, 409);
+        if (code === "22023") return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
+        if (code === "55000") return json({ error: "DEPOSIT_REVIEW_BLOCKED" }, 409);
+        console.error("DUTSTAR_ADMIN_DEPOSIT_REVIEW_FAILED", { code: code || "unknown" });
+        return json({ error: "DEPOSIT_REVIEW_UNAVAILABLE" }, 503);
       }
     }
 
@@ -2791,10 +2908,74 @@ export default {
       }
     }
 
+    if ((url.pathname === "/api/bank/internal-transfers" || url.pathname === "/api/bank/deposit-requests") && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try {
+        const parsed = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_JSON" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_JSON" }, 400); }
+
+      const pin = typeof body.transactionPin === "string" ? body.transactionPin : "";
+      if (!/^\d{6}$/.test(pin)) return json({ error: "TRANSACTION_PIN_REQUIRED" }, 400);
+      const walletId = typeof body.walletId === "string" ? body.walletId : "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(walletId)) {
+        return json({ error: "INVALID_WALLET" }, 400);
+      }
+      const amountText = typeof body.amount === "string" ? body.amount : String(body.amount ?? "");
+      if (!/^\d{1,14}(?:\\.\d{1,2})?$/.test(amountText) || !/[1-9]/.test(amountText)) {
+        return json({ error: "INVALID_AMOUNT" }, 400);
+      }
+      const [whole, fraction = ""] = amountText.split(".");
+      const amountMinor = (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"))).toString();
+      if (BigInt(amountMinor) <= 0n || BigInt(amountMinor) > 9223372036854775807n) {
+        return json({ error: "INVALID_AMOUNT" }, 400);
+      }
+      const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+      if (idempotencyKey.length < 8 || idempotencyKey.length > 128) return json({ error: "INVALID_IDEMPOTENCY_KEY" }, 400);
+      const description = typeof body.description === "string" ? body.description.trim().slice(0, 140) : "";
+      const isTransfer = url.pathname === "/api/bank/internal-transfers";
+      const recipient = typeof body.recipient === "string" ? body.recipient.trim() : "";
+      if (isTransfer && (recipient.length < 3 || recipient.length > 254)) return json({ error: "INVALID_RECIPIENT" }, 400);
+
+      const pinStatus = await verifyAdminActorTransactionPin(env, claims.sub, pin);
+      if (pinStatus === "locked") return json({ error: "TRANSACTION_PIN_LOCKED" }, 423);
+      if (pinStatus === "not_configured") return json({ error: "TRANSACTION_PIN_NOT_CONFIGURED" }, 409);
+      if (pinStatus !== "valid") return json({ error: "INVALID_TRANSACTION_PIN" }, 403);
+
+      try {
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          const query = isTransfer
+            ? "SELECT private.dutstar_customer_internal_transfer_v1($1,$2,$3,$4::bigint,$5,$6) AS payload"
+            : "SELECT private.dutstar_customer_deposit_request_v1($1,$2,$3::bigint,$4,$5) AS payload";
+          const values = isTransfer
+            ? [claims.sub, walletId, recipient, amountMinor, idempotencyKey, description]
+            : [claims.sub, walletId, amountMinor, idempotencyKey, description];
+          const response = await client.query<{ payload: Record<string, unknown> }>(query, values);
+          if (!response.rows[0]?.payload) throw new Error("LEDGER_OPERATION_EMPTY_RESULT");
+          return response.rows[0].payload;
+        });
+        return json(result, 201);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        const message = error instanceof Error ? error.message : "";
+        if (code === "23505") return json({ error: "IDEMPOTENCY_CONFLICT" }, 409);
+        if (code === "P0002") return json({ error: "RECIPIENT_OR_WALLET_NOT_FOUND" }, 404);
+        if (code === "22003") return json({ error: "INSUFFICIENT_FUNDS_OR_AMOUNT_LIMIT" }, 409);
+        if (code === "55000") return json({ error: "ACCOUNT_OR_WALLET_RESTRICTED", message }, 403);
+        if (code === "22023") return json({ error: "INVALID_LEDGER_REQUEST" }, 400);
+        console.error("DUTSTAR_LEDGER_OPERATION_FAILED", { operation: isTransfer ? "internal_transfer" : "deposit_request", code: code || "unknown" });
+        return json({ error: "LEDGER_OPERATION_UNAVAILABLE" }, 503);
+      }
+    }
+
     // Read-only customer wallet capabilities. Stored admin switches remain the
     // baseline; active account/wallet restrictions can only further disable them.
-    // This is a status/read API, not a substitute for transactional guards in
-    // future money-movement handlers (those routes currently fail closed).
+    // This is a status/read API; internal transfer and deposit writes enforce
+    // the same capabilities again inside fixed-purpose database transactions.
     if (url.pathname === "/api/bank/wallet-controls" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);

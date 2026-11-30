@@ -26,6 +26,7 @@ import {
   WalletDetailsPage,
 } from '@/pages/bank-pages';
 import { CurrencyCalculatorPage } from '@/pages/currency-calculator-page';
+import { InternalTransferPage } from '@/pages/internal-transfer-page';
 import { PersonalFinancePage } from '@/pages/personal-finance/personal-finance';
 import { useLanguage } from '@/lib/i18n';
 import { AdminWorkspace } from '@/pages/admin-workspace';
@@ -303,8 +304,8 @@ function ClerkRoutes() {
         <Route path="/transactions"><ProtectedPage><TransactionsPage /></ProtectedPage></Route>
         <Route path="/calculator"><ProtectedPage><CurrencyCalculatorPage /></ProtectedPage></Route>
         <Route path="/send"><Redirect to="/transfer" /></Route>
-        <Route path="/transfer"><ProtectedPage><InternationalTransferPage /></ProtectedPage></Route>
-        <Route path="/international-transfer"><ProtectedPage><InternationalTransferPage /></ProtectedPage></Route>
+        <Route path="/transfer"><ProtectedPage><InternalTransferPage /></ProtectedPage></Route>
+        <Route path="/international-transfer"><Redirect to="/transfer" /></Route>
         <Route path="/add-money"><Redirect to="/private-vault" /></Route>
         <Route path="/vault"><Redirect to="/private-vault" /></Route>
         <Route path="/withdraw"><ProtectedPage><ProviderRequestPage type="withdrawal" /></ProtectedPage></Route>

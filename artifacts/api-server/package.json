@@ -26,7 +26,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:vault-passcode-reset-email": "tsx --test test/vault-passcode-reset-email.test.ts",
     "test:transaction-pin": "tsx --test test/transaction-pin-source.test.ts",
-    "test:worker-security": "tsx --test test/worker-security-source.test.ts test/wallet-restriction-effective-controls.test.ts",
+    "test:worker-security": "tsx --test test/worker-security-source.test.ts test/wallet-restriction-effective-controls.test.ts test/internal-ledger-money-movement.test.ts",
     "test:exchange-rates-data-api": "tsx --test test/exchange-rates-data-api.test.ts"
   },
   "dependencies": {

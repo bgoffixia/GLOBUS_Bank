@@ -1,21 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
-import { useUser } from '@clerk/react';
+import { useAuth, useUser } from '@clerk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   getGetBankDashboardQueryKey,
   getListBankTransactionsQueryKey,
   getListBankWalletsQueryKey,
-  useCreateLedgerRequest,
   useListBankWallets,
 } from '@workspace/api-client-react';
 
 const field = 'h-10 w-full rounded-lg border border-[#dfe6eb] bg-white px-3 text-[12px] text-[#344b64] outline-none focus:border-[#77aeb0] focus:ring-2 focus:ring-[#77aeb0]/15';
 export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boolean }) {
   const { user } = useUser();
+  const { getToken } = useAuth();
   const client = useQueryClient();
   const wallets = useListBankWallets({ query: { queryKey: getListBankWalletsQueryKey() } });
-  const createRequest = useCreateLedgerRequest();
+  const [submitting, setSubmitting] = useState(false);
   const [currency, setCurrency] = useState('USD');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
@@ -73,33 +73,41 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
       return;
     }
     try {
-      const result = await createRequest.mutateAsync({
-        data: {
-          type: 'deposit',
-          currency: currency as 'USD' | 'EUR' | 'GBP' | 'CAD',
+      const token = await getToken();
+      if (!token) throw new Error('Your secure session could not be confirmed. Sign in again.');
+      const selectedWallet = fundableWallets.find(wallet => wallet.currency === currency);
+      if (!selectedWallet) throw new Error('Choose an active wallet before submitting.');
+      setSubmitting(true);
+      const response = await fetch('/api/bank/deposit-requests', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          walletId: selectedWallet.id,
           amount,
           description: description.trim() || undefined,
           idempotencyKey: idempotencyKey(),
           transactionPin: pin,
-        },
+        }),
       });
-      if (result.status === 'approved') {
-        clearIdempotencyKey();
-        setAmount('');
-        setDescription('');
-        setPin('');
-        await Promise.all([
-          client.invalidateQueries({ queryKey: getGetBankDashboardQueryKey() }),
-          client.invalidateQueries({ queryKey: getListBankWalletsQueryKey() }),
-          client.invalidateQueries({ queryKey: getListBankTransactionsQueryKey() }),
-        ]);
-        setMessage(`Internal ledger credit posted. Reference ${result.reference}. Your balances and activity are refreshed.`);
-      } else {
-        setMessage(`Request ${result.reference} is ${result.status.replaceAll('_', ' ')}. Your account will show updates when it is approved.`);
-      }
+      const result = await response.json() as { reference?: string; status?: 'pending_review' | 'approved' | 'rejected'; error?: string; message?: string };
+      if (!response.ok) throw new Error(result.message || result.error || 'The deposit request could not be submitted.');
+      clearIdempotencyKey();
+      setAmount('');
+      setDescription('');
+      setPin('');
+      await Promise.all([
+        client.invalidateQueries({ queryKey: getGetBankDashboardQueryKey() }),
+        client.invalidateQueries({ queryKey: getListBankWalletsQueryKey() }),
+        client.invalidateQueries({ queryKey: getListBankTransactionsQueryKey() }),
+      ]);
+      setMessage(result.status === 'approved'
+        ? `Deposit request ${result.reference ?? ''} has already been approved. Your wallet activity has been refreshed.`
+        : result.status === 'rejected'
+          ? `Deposit request ${result.reference ?? ''} was rejected. No wallet credit was posted.`
+          : `Deposit request ${result.reference ?? ''} is pending internal review. No wallet credit is posted until approved.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The funding request could not be submitted.');
-    }
+    } finally { setSubmitting(false); }
   };
 
   return (
@@ -109,7 +117,7 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#55868b]">Wallet funding</p>
           <h3 className="mt-1 text-[13px] font-bold text-[#29425c]">Add funds to a wallet</h3>
-          <p className="mt-1 text-[10px] leading-4 text-[#718296]">A valid paid subscription or admin grant, eligible account and wallet, and your transaction PIN are required. This records a balanced Globus ledger entry; it does not move money from an external bank.</p>
+          <p className="mt-1 text-[10px] leading-4 text-[#718296]">A valid paid subscription or admin grant, eligible account and wallet, and your transaction PIN are required. This submits an internal ledger deposit request for review. It does not move money from an external bank or credit your wallet before approval.</p>
         </div>
       </div>
       {wallets.isLoading ? <div className="mt-4 h-10 animate-pulse rounded-lg bg-[#e9f0f0]" /> :
@@ -134,8 +142,8 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
             {message && <p role="status" className="rounded-lg bg-[#edf7f1] px-3 py-2 text-[10px] text-[#39745d] sm:col-span-2">{message}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
               <p className="inline-flex items-center gap-1.5 text-[9px] text-[#758797]"><ShieldCheck size={13} /> Securely checked by Globus ledger</p>
-              <button type="submit" disabled={!vaultAccessActive || !fundableWallets.length || !fundableWallets.some(wallet => wallet.currency === currency) || createRequest.isPending} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#173858] px-4 text-[10px] font-bold text-white hover:bg-[#214b70] disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-submit-funding">
-                {createRequest.isPending ? 'Submitting…' : 'Add funds'}
+              <button type="submit" disabled={!vaultAccessActive || !fundableWallets.length || !fundableWallets.some(wallet => wallet.currency === currency) || submitting} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#173858] px-4 text-[10px] font-bold text-white hover:bg-[#214b70] disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-submit-funding">
+                {submitting ? 'Submitting…' : 'Request deposit'}
               </button>
             </div>
             {!vaultAccessActive && <p className="text-[9px] text-[#8a784c] sm:col-span-2">A valid Vault subscription or admin grant is required before wallet funding.</p>}
