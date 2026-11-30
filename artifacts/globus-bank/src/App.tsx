@@ -18,6 +18,7 @@ import {
   DisclosurePage,
   HomePage,
   InternationalTransferPage,
+  SendPage,
   ProviderRequestPage,
   ProfilePage,
   PrivateVaultPage,
@@ -302,7 +303,7 @@ function ClerkRoutes() {
         <Route path="/wallets/:walletId"><ProtectedPage><WalletDetailsPage /></ProtectedPage></Route>
         <Route path="/transactions"><ProtectedPage><TransactionsPage /></ProtectedPage></Route>
         <Route path="/calculator"><ProtectedPage><CurrencyCalculatorPage /></ProtectedPage></Route>
-        <Route path="/send"><Redirect to="/transfer" /></Route>
+        <Route path="/send"><ProtectedPage><SendPage /></ProtectedPage></Route>
         <Route path="/transfer"><ProtectedPage><InternationalTransferPage /></ProtectedPage></Route>
         <Route path="/international-transfer"><ProtectedPage><InternationalTransferPage /></ProtectedPage></Route>
         <Route path="/add-money"><Redirect to="/private-vault" /></Route>
