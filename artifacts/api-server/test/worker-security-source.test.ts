@@ -474,6 +474,12 @@ test("admin customer detail is permission-gated, bounded, read-only, and exclude
   assert.ok(!migration.includes("'transaction_pin_hash',"));
   assert.ok(!migration.includes("'vault_passcode_hash',"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_detail_v1(text) TO dutstar_admin_read"));
+  const columnScopeFix = readFileSync(
+    new URL("../../../supabase/migrations/20261130030000_dutstar_admin_customer_detail_column_scope.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(columnScopeFix.includes("t.id,t.reference,t.initiated_by_user_id"));
+  assert.ok(!columnScopeFix.includes("SELECT t.* FROM public.bank_transactions"));
 });
 
 
