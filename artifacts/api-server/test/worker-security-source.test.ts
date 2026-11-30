@@ -735,3 +735,35 @@ test("admin UI routes destructive erasure through staged review and keeps access
   assert.ok(adminUi.includes("confirmed: true"));
   assert.ok(adminUi.includes("/admin/erasure?userId="));
 });
+
+
+test("admin restriction create and remove routes require permission, confirmation and the administrator PIN", () => {
+  const createStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/restrictions" && request.method === "POST")');
+  const removeStart = workerSource.indexOf('const removeRestrictionMatch = url.pathname.match', createStart);
+  const readStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/restrictions" && request.method === "GET")', removeStart);
+  assert.ok(createStart >= 0 && removeStart > createStart && readStart > removeStart);
+  const createRoute = workerSource.slice(createStart, removeStart);
+  const removeRoute = workerSource.slice(removeStart, readStart);
+  for (const route of [createRoute, removeRoute]) {
+    assert.ok(route.includes('"admin:restrictions:write"'));
+    assert.ok(route.includes("verifyAdminActorTransactionPin"));
+    assert.ok(route.includes("body.confirmed !== true"));
+    assert.ok(route.includes("withAdminRestrictionMutation"));
+  }
+  assert.ok(createRoute.includes('body.type === "freeze_wallet"'));
+  assert.ok(createRoute.includes("WALLET_NOT_OWNED_BY_CUSTOMER"));
+  assert.ok(removeRoute.includes("RESTRICTION_ALREADY_REMOVED"));
+  assert.ok(workerSource.includes("private.dutstar_admin_restriction_mutation_v1"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130143000_dutstar_admin_restriction_mutations.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restriction_mutation_v1"));
+  assert.ok(migration.includes("GRANT UPDATE (status, removed_at, removed_by_user_id, removal_reason)"));
+  assert.ok(migration.includes("remaining.restriction_type = 'freeze_wallet'"));
+  assert.ok(migration.includes("v_wallet.restricted_by_user_id = v_restriction.created_by_user_id"));
+  assert.ok(migration.includes("create_account_restriction"));
+  assert.ok(migration.includes("remove_account_restriction"));
+  assert.ok(!/SELECT \*|RETURNING \*/i.test(migration));
+  assert.ok(!migration.includes("GRANT UPDATE ON public.bank_restrictions"));
+});
