@@ -655,9 +655,9 @@ test("admin restrictions SQL is bounded and grants only the fixed-purpose read f
   assert.ok(migration.includes("LIMIT v_size OFFSET"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restrictions_read_v1"));
   assert.ok(migration.includes("FROM PUBLIC, anon, authenticated, dutstar_api"));
-  assert.ok(migration.includes("CREATE POLICY dutstar_admin_fn_restrictions_read"));
-  assert.ok(migration.includes("CREATE POLICY dutstar_admin_fn_restriction_users_read"));
-  assert.ok(migration.includes("CREATE POLICY dutstar_admin_fn_restriction_wallets_read"));
+  assert.ok(migration.includes("Existing restricted dutstar_admin_fn grants and SELECT policies"));
+  assert.ok(!migration.includes("CREATE POLICY"));
+  assert.ok(!migration.includes("GRANT SELECT ("));
   assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
   assert.ok(!migration.includes("GRANT INSERT"));
   assert.ok(!migration.includes("GRANT UPDATE"));
