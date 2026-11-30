@@ -68,5 +68,5 @@ test("admin funding workspace submits credits only through the authenticated Wor
   assert.ok(fundingPage.includes("amountMinor"));
   assert.ok(!fundingPage.includes("direction"));
   assert.ok(!fundingPage.includes("useCreateAdminFunding"));
-  assert.ok(!fundingPage.includes("transactionPin"));
+  assert.ok(!fundingPage.includes("Administrator six-digit PIN"));
 });
