@@ -58,6 +58,7 @@ const nav = [
   { path: '/admin/funding', label: 'Funding', icon: Banknote },
   { path: '/admin/wallets', label: 'Wallet controls', icon: LockKeyhole },
   { path: '/admin/restrictions', label: 'Restrictions', icon: Shield },
+  { path: '/admin/erasure', label: 'Data erasure', icon: ShieldCheck },
   { path: '/admin/audit', label: 'Audit log', icon: FileClock },
   { path: '/admin/settings', label: 'Settings', icon: Settings2 },
   { path: '/admin/logout', label: 'Sign out', icon: LogOut },
@@ -114,6 +115,104 @@ function Pager({ page, pages, onChange }: { page: number; pages: number; onChang
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) { return <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-[#142a35]/55 p-3 backdrop-blur-[2px]" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><section role="dialog" aria-modal="true" className="my-auto max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-[20px] border border-[#dce5e5] bg-[#fffefa] shadow-2xl"><header className="flex items-center justify-between border-b border-[#e7eeeb] px-5 py-4"><h2 className="text-[15px] font-bold text-[#263f4b]">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-2 text-[#687d82] hover:bg-[#edf3ef]"><X size={16} /></button></header><div className="p-5">{children}</div></section></div>; }
 function StatusPill({ status }: { status: string }) { const tone = ['active', 'approved', 'completed'].includes(status) ? 'good' : ['suspended', 'restricted', 'rejected', 'failed', 'expired'].includes(status) ? 'bad' : ['pending', 'pending_review', 'additional_information_required'].includes(status) ? 'warn' : 'neutral'; return <Pill tone={tone}>{human(status)}</Pill>; }
 
+
+function CustomerErasurePage() {
+  const { getToken } = useAuth();
+  const [items, setItems] = useState<Array<{
+    requestId: string; targetUserId: string; reason: string; status: string;
+    legalHold: boolean; requestedByEmail: string; requestedAt: string;
+    approvedByEmail?: string | null; approvedAt?: string | null;
+  }>>([]);
+  const [targetUserId, setTargetUserId] = useState('');
+  const [reason, setReason] = useState('');
+  const [holdReason, setHoldReason] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function callApi(path: string, method = 'GET', body?: unknown) {
+    const token = await getToken();
+    if (!token) throw new Error('Your administrator session has expired. Sign in again.');
+    const response = await fetch(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.message || payload.error || `Request failed (${response.status})`);
+    return payload;
+  }
+  async function refresh() {
+    setBusy(true); setError('');
+    try {
+      const payload = await callApi('/api/bank/admin/erasure-requests');
+      setItems(Array.isArray(payload.requests) ? payload.requests : []);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load erasure requests.'); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+  async function submitRequest(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setNotice('');
+    try {
+      await callApi('/api/bank/admin/erasure-requests', 'POST', { targetUserId: targetUserId.trim(), reason: reason.trim() });
+      setTargetUserId(''); setReason(''); setNotice('Erasure request recorded for independent review. No customer data has been deleted.');
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not submit request.'); }
+    finally { setBusy(false); }
+  }
+  async function approve(id: string) {
+    if (!window.confirm('Record independent approval? This does not execute deletion.')) return;
+    setBusy(true); setError(''); setNotice('');
+    try { await callApi(`/api/bank/admin/erasure-requests/${id}/approve`, 'POST', {}); setNotice('Approval recorded. No data has been deleted.'); await refresh(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Approval failed.'); }
+    finally { setBusy(false); }
+  }
+  async function changeHold(id: string, action: 'hold' | 'release') {
+    if (holdReason.trim().length < 10) { setError('Enter a reason of at least 10 characters for the legal-hold action.'); return; }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await callApi(`/api/bank/admin/erasure-requests/${id}/legal-hold`, 'POST', { action, reason: holdReason.trim() });
+      setHoldReason(''); setNotice(action === 'hold' ? 'Legal hold applied.' : 'Legal hold released; request returned to pending review.'); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Legal-hold update failed.'); }
+    finally { setBusy(false); }
+  }
+  return <div className="space-y-5">
+    <Heading kicker="Privacy governance" title="Customer data erasure" subtitle="Controlled request, independent approval and legal-hold review. Approval does not itself delete customer data." action={<button className={quietButton} onClick={() => void refresh()} disabled={busy}>Refresh</button>} />
+    <Panel title="Submit an erasure request" note="Use the customer’s internal DUTSTAR user ID. A second authorized administrator must approve.">
+      <form onSubmit={submitRequest} className="grid gap-3 p-5 md:grid-cols-2">
+        <Field label="Customer user ID"><input className={input} value={targetUserId} onChange={e => setTargetUserId(e.target.value)} required maxLength={128} /></Field>
+        <Field label="Reason"><input className={input} value={reason} onChange={e => setReason(e.target.value)} required minLength={10} maxLength={500} /></Field>
+        <div className="md:col-span-2"><button className={button} disabled={busy || targetUserId.trim().length < 1 || reason.trim().length < 10}>Submit for independent review</button></div>
+      </form>
+    </Panel>
+    {error && <div role="alert" className="rounded-xl border border-[#e7c5bd] bg-[#fff4f1] p-3 text-[12px] text-[#8b4539]">{error}</div>}
+    {notice && <div role="status" className="rounded-xl border border-[#cfe0d6] bg-[#f1f8f3] p-3 text-[12px] text-[#315e49]">{notice}</div>}
+    <Panel title="Erasure review queue" note="The queue displays up to the latest 100 requests. Customer records and financial ledgers are not removed by these controls.">
+      <div className="divide-y divide-[#e8eeeb]">
+        {items.map(item => <article key={item.requestId} className="space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="text-[12px] font-bold text-[#263e4b]">{item.targetUserId}</p><p className="mt-1 text-[10px] text-[#788b91]">Requested by {item.requestedByEmail} · {dateTime(item.requestedAt)}</p></div>
+            <div className="flex items-center gap-2"><StatusPill status={item.status} />{item.legalHold && <Pill tone="bad">Legal hold</Pill>}</div>
+          </div>
+          <p className="text-[11px] leading-5 text-[#536b75]">{item.reason}</p>
+          {item.approvedByEmail && <p className="text-[10px] text-[#71848b]">Approved by {item.approvedByEmail} · {dateTime(item.approvedAt)}</p>}
+          <div className="flex flex-wrap gap-2">
+            {item.status === 'pending_approval' && <button className={quietButton} disabled={busy} onClick={() => void approve(item.requestId)}>Approve (independent)</button>}
+            {item.status !== 'completed' && item.status !== 'failed' && <button className={quietButton} disabled={busy} onClick={() => setSelectedId(selectedId === item.requestId ? '' : item.requestId)}>{item.legalHold ? 'Manage legal hold' : 'Apply legal hold'}</button>}
+          </div>
+          {selectedId === item.requestId && <div className="grid gap-2 rounded-lg bg-[#f4f7f5] p-3 sm:grid-cols-[1fr_auto_auto]">
+            <input className={input} placeholder="Reason (at least 10 characters)" value={holdReason} onChange={e => setHoldReason(e.target.value)} maxLength={500} />
+            {!item.legalHold && <button className={quietButton} disabled={busy} onClick={() => void changeHold(item.requestId, 'hold')}>Apply hold</button>}
+            {item.legalHold && <button className={quietButton} disabled={busy} onClick={() => void changeHold(item.requestId, 'release')}>Release hold</button>}
+          </div>}
+        </article>)}
+        {!items.length && <p className="p-6 text-center text-[11px] text-[#7c8e92]">{busy ? 'Loading requests…' : 'No erasure requests found, or your role cannot view this queue.'}</p>}
+      </div>
+    </Panel>
+  </div>;
+}
+
 export function AdminWorkspace() {
   const [path] = useLocation();
   const { t } = useLanguage();
@@ -141,7 +240,7 @@ export function AdminWorkspace() {
   }, [access.data?.allowed, access.isError, queryClient]);
   const isDetail = /^\/admin\/users\/[^/]+$/.test(path);
   const page = path === '/admin' ? 'overview' : isDetail ? 'member-detail' : path.split('/')[2] || 'overview';
-  const pageTitles: Record<string, string> = { overview: t('Operations overview'), users: t('Member directory'), 'vault-access': t('Private Vault access'), support: t('Support inbox'), 'support-settings': t('Support configuration'), accounts: t('Currency accounts'), transactions: t('Transaction activity'), funding: t('User funding'), wallets: t('Wallet controls'), restrictions: t('Restrictions'), audit: t('Audit trail'), settings: t('Operations settings'), 'member-detail': t('Member record') };
+  const pageTitles: Record<string, string> = { overview: t('Operations overview'), users: t('Member directory'), 'vault-access': t('Private Vault access'), support: t('Support inbox'), 'support-settings': t('Support configuration'), accounts: t('Currency accounts'), transactions: t('Transaction activity'), funding: t('User funding'), wallets: t('Wallet controls'), restrictions: t('Restrictions'), erasure: t('Customer data erasure'), audit: t('Audit trail'), settings: t('Operations settings'), 'member-detail': t('Member record') };
   if (path === '/admin/logout') return <WorkspaceFrame active="logout" title={t('Sign out')} authorized={access.data?.allowed === true}><LogoutPage /></WorkspaceFrame>;
   if (access.isLoading) return <WorkspaceFrame active={page} title={t('Operations workspace')} authorized={false}><div className="grid gap-4 md:grid-cols-3">{[0, 1, 2].map(x => <div key={x} className={`${box} h-36 animate-pulse bg-[#edf2ef]`} />)}</div></WorkspaceFrame>;
   if (access.isError || !access.data?.allowed) return <WorkspaceFrame active={page} title={t('Operations workspace')} authorized={false}><div className={`${box} mx-auto max-w-xl p-8 text-center`}><Shield size={28} className="mx-auto text-[#9b6157]" /><h1 className="mt-4 text-xl font-bold text-[#263e4b]">{t('Operations access restricted')}</h1><p className="mt-2 text-[12px] leading-5 text-[#7a8c91]">{t('This workspace is available to authorized DUTSTAR operations administrators.')}</p><button onClick={() => access.refetch()} className={`${button} mt-5`}>{t('Check access again')}</button></div></WorkspaceFrame>;
@@ -155,6 +254,7 @@ export function AdminWorkspace() {
     {page === 'accounts' && <AccountsPage />}
     {page === 'wallets' && <AccountsPage controlsOnly />}
     {page === 'restrictions' && <RestrictionsPage />}
+    {page === 'erasure' && <CustomerErasurePage />}
     {page === 'transactions' && <TransactionsPage />}
     {page === 'funding' && <FundingPage />}
     {page === 'audit' && <AuditPage />}
