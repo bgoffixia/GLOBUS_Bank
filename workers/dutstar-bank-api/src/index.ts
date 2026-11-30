@@ -1846,6 +1846,71 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/admin/deposit-requests" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      try { return json(await withAdminDepositQueueRead<Record<string, unknown>>(env)); }
+      catch {
+        console.error("DUTSTAR_ADMIN_DEPOSIT_QUEUE_FAILED");
+        return json({ error: "ADMIN_DEPOSIT_QUEUE_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const depositReviewMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/deposit-requests\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/review$/i);
+    if (depositReviewMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400); }
+      if (Object.keys(body).some(key => !["decision","transactionPin","reason","confirmed"].includes(key)) ||
+          (body.decision !== "approve" && body.decision !== "reject") ||
+          typeof body.transactionPin !== "string" || !/^\\d{6}$/.test(body.transactionPin) ||
+          typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.trim().length > 1000 ||
+          body.confirmed !== true) {
+        return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
+      }
+      const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+      if (pin !== "valid") {
+        const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+        return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
+      }
+      try {
+        const result = await withAdminDepositReview<Record<string, unknown>>(env, {
+          action: body.decision,
+          actorUserId: claims.sub,
+          actorEmail: authorization.email,
+          actorRole: authorization.role,
+          requestId: depositReviewMatch[1],
+          reason: body.reason.trim(),
+        });
+        return json(result);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "DEPOSIT_REQUEST_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "DEPOSIT_REQUEST_ALREADY_DECIDED" }, 409);
+        if (code === "22023") return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
+        if (code === "55000") return json({ error: "DEPOSIT_REVIEW_BLOCKED" }, 409);
+        console.error("DUTSTAR_ADMIN_DEPOSIT_REVIEW_FAILED", { code: code || "unknown" });
+        return json({ error: "DEPOSIT_REVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname.startsWith("/api/bank/admin/")) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -2896,71 +2961,6 @@ export default {
         if (code === "22023") return json({ error: "INVALID_LEDGER_REQUEST" }, 400);
         console.error("DUTSTAR_LEDGER_OPERATION_FAILED", { operation: isTransfer ? "internal_transfer" : "deposit_request", code: code || "unknown" });
         return json({ error: "LEDGER_OPERATION_UNAVAILABLE" }, 503);
-      }
-    }
-
-    if (url.pathname === "/api/bank/admin/deposit-requests" && request.method === "GET") {
-      const claims = await verifyClerkSession(request, env);
-      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
-      try { authorization = await getAdminAuthorization(claims.sub, env); }
-      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
-      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
-        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
-      }
-      try { return json(await withAdminDepositQueueRead<Record<string, unknown>>(env)); }
-      catch {
-        console.error("DUTSTAR_ADMIN_DEPOSIT_QUEUE_FAILED");
-        return json({ error: "ADMIN_DEPOSIT_QUEUE_UNAVAILABLE" }, 503);
-      }
-    }
-
-    const depositReviewMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/deposit-requests\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/review$/i);
-    if (depositReviewMatch && request.method === "POST") {
-      const claims = await verifyClerkSession(request, env);
-      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
-      try { authorization = await getAdminAuthorization(claims.sub, env); }
-      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
-      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
-        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
-      }
-      let body: Record<string, unknown>;
-      try {
-        const parsed: unknown = await request.json();
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
-        body = parsed as Record<string, unknown>;
-      } catch { return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400); }
-      if (Object.keys(body).some(key => !["decision","transactionPin","reason","confirmed"].includes(key)) ||
-          (body.decision !== "approve" && body.decision !== "reject") ||
-          typeof body.transactionPin !== "string" || !/^\\d{6}$/.test(body.transactionPin) ||
-          typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.trim().length > 1000 ||
-          body.confirmed !== true) {
-        return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
-      }
-      const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
-      if (pin !== "valid") {
-        const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
-        return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
-      }
-      try {
-        const result = await withAdminDepositReview<Record<string, unknown>>(env, {
-          action: body.decision,
-          actorUserId: claims.sub,
-          actorEmail: authorization.email,
-          actorRole: authorization.role,
-          requestId: depositReviewMatch[1],
-          reason: body.reason.trim(),
-        });
-        return json(result);
-      } catch (error) {
-        const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
-        if (code === "P0002") return json({ error: "DEPOSIT_REQUEST_NOT_FOUND" }, 404);
-        if (code === "23505") return json({ error: "DEPOSIT_REQUEST_ALREADY_DECIDED" }, 409);
-        if (code === "22023") return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
-        if (code === "55000") return json({ error: "DEPOSIT_REVIEW_BLOCKED" }, 409);
-        console.error("DUTSTAR_ADMIN_DEPOSIT_REVIEW_FAILED", { code: code || "unknown" });
-        return json({ error: "DEPOSIT_REVIEW_UNAVAILABLE" }, 503);
       }
     }
 
