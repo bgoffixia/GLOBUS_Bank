@@ -91,6 +91,8 @@ Implemented on this branch:
 - A pending Supabase migration defines the private workflow table, audit entries, RLS policies (including a column-limited customer identifier lookup) and narrowly scoped function privileges.
 - Added an admin-workspace Data Erasure page with request submission, queue review, independent approval, and reasoned legal-hold controls.
 - Added `PATCH /api/bank/admin/users/:userId/access-controls`, matching the existing admin client route. It requires the customer-write permission, the acting administrator's six-digit transaction PIN, explicit confirmation, and a non-self target; successful changes write an audit entry.
+- Added `POST /api/bank/admin/restrictions` and `POST /api/bank/admin/restrictions/:id/remove`. Both require `admin:restrictions:write`, an allowlisted Clerk administrator, a valid six-digit transaction PIN, and explicit confirmation. Create validates the customer, wallet ownership, restriction type and effective/expiry times; remove is idempotently rejected when already removed and only clears the exact wallet freeze it created when no other active freeze remains.
+- Added a fixed-purpose SECURITY DEFINER mutation function with column-level table grants and audit inserts; existing restrictions UI now targets the Cloudflare Worker endpoints.
 - Added a fixed-purpose Supabase function and narrow column-level grants for the three access flags. The existing one-step customer-delete UI action now routes to staged review instead.
 
 Important limits:
@@ -98,4 +100,4 @@ Important limits:
 - Approval records authorization only; it does not scrub data, revoke Clerk sessions, delete a Clerk identity or mark a request completed.
 - Production data, balances, Clerk identities, Cloudflare configuration and deployments have not been changed by this branch.
 - Restriction create/remove, customer access-control mutations, remaining legacy admin APIs, full frontend role-aware controls, and the actual retryable erasure execution pipeline remain outstanding.
-- CI and DUTSTAR production-build verification are running for the latest API, UI, test, and migration updates. Do not merge or deploy as complete feature parity until the route, migration, role-matrix, legal-hold, cleanup-retry and frontend tests pass.
+- CI and DUTSTAR production-build verification are running for the latest restriction mutation API, tests, and migration updates. Do not merge or deploy as complete feature parity until the route, migration, role-matrix, legal-hold, cleanup-retry and frontend tests pass.
