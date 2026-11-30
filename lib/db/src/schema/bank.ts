@@ -90,9 +90,6 @@ export const bankUsersTable = pgTable("bank_users", {
   transferAccessGranted: boolean("transfer_access_granted")
     .notNull()
     .default(false),
-  supportAccessGranted: boolean("support_access_granted")
-    .notNull()
-    .default(false),
   adminAccountTier: text("admin_account_tier"),
   transactionPinHash: text("transaction_pin_hash"),
   transactionPinFailedAttempts: integer("transaction_pin_failed_attempts")
@@ -448,8 +445,6 @@ export const bankSupportConversationsTable = pgTable(
       .notNull()
       .references(() => bankUsersTable.id, { onDelete: "cascade" }),
     subject: text("subject").notNull(),
-    category: text("category").notNull().default("general"),
-    transferReference: text("transfer_reference"),
     status: text("status").notNull().default("open"),
     customerUnread: boolean("customer_unread").notNull().default(false),
     adminUnread: boolean("admin_unread").notNull().default(false),
@@ -473,14 +468,6 @@ export const bankSupportConversationsTable = pgTable(
       table.lastMessageAt,
     ),
     check(
-      "bank_support_conversation_category_check",
-      sql`${table.category} in ('general', 'private_vault', 'transfer')`,
-    ),
-    check(
-      "bank_support_conversation_transfer_reference_check",
-      sql`${table.category} = 'transfer' or ${table.transferReference} is null`,
-    ),
-        check(
       "bank_support_conversation_status_check",
       sql`${table.status} in ('open', 'closed')`,
     ),
@@ -567,12 +554,7 @@ export const bankAdminSettingsTable = pgTable("bank_admin_settings", {
     .default("globus.website"),
   customerEmailSenderDisplayName: text("customer_email_sender_display_name")
     .notNull()
-    .default("Incoming Transfer"),
-  transferAlertEmailFrom: text("transfer_alert_email_from")
-    .notNull()
-    .default("transfer-comfirmation@globus.website"),
-  defaultSupportUrl: text("default_support_url"),
-  supportEmail: text("support_email"),
+    .default("GLOBUS BANK"),
   fundingLimit: text("funding_limit").notNull().default("100000000"),
   secondApprovalThreshold: text("second_approval_threshold")
     .notNull()
@@ -735,60 +717,4 @@ export const bankPushSubscriptionsTable = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [index("bank_push_subscription_user_idx").on(table.userId)],
-);
-
-
-/**
- * Short-lived, single-use tokens for administrator-initiated Private Vault
- * passcode recovery. Only token hashes are stored; this table has no access
- * entitlement fields and cannot change a customer's vault access status.
- */
-export const bankVaultPasscodeResetTokensTable = pgTable(
-  "bank_vault_passcode_reset_tokens",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => bankUsersTable.id, { onDelete: "cascade" }),
-    tokenHash: text("token_hash").notNull().unique(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    usedAt: timestamp("used_at", { withTimezone: true }),
-    requestedByUserId: text("requested_by_user_id")
-      .notNull()
-      .references(() => bankUsersTable.id),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    index("bank_vault_passcode_reset_user_created_idx").on(
-      table.userId,
-      table.createdAt,
-    ),
-    index("bank_vault_passcode_reset_expiry_idx").on(table.expiresAt),
-  ],
-);
-
-
-export const bankTransferInquiryLinksTable = pgTable(
-  "bank_transfer_inquiry_links",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    tokenHash: text("token_hash").notNull().unique(),
-    tokenEncrypted: text("token_encrypted").notNull(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => bankSupportConversationsTable.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => bankUsersTable.id, { onDelete: "cascade" }),
-    transferReference: text("transfer_reference").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("bank_transfer_inquiry_owner_transfer_unique").on(table.userId, table.transferReference),
-    index("bank_transfer_inquiry_expiry_idx").on(table.expiresAt),
-  ],
 );

@@ -1,20 +1,26 @@
 {
   "id": "./",
-  "name": "DUTSTAR BANK",
-  "short_name": "DUTSTAR",
-  "description": "Banking Made Smarter",
+  "name": "Globus Bank",
+  "short_name": "Globus",
+  "description": "Your world. Our priority.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#ffffff",
-  "theme_color": "#08245b",
+  "background_color": "#0e5369",
+  "theme_color": "#0e5369",
   "icons": [
     {
-      "src": "dutstar-mark.svg",
+      "src": "globus-pwa-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "favicon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

@@ -1,8 +1,8 @@
 import { Router, type IRouter, type Request, type RequestHandler, type Response } from "express";
 import { clerkClient, getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   DeleteBankVaultTransactionNoteHeader,
   DeleteBankVaultTransactionNoteParams,
@@ -113,7 +113,6 @@ import {
   bankNotificationsTable,
   bankPushSubscriptionsTable,
   bankVaultTransactionNotesTable,
-  bankVaultPasscodeResetTokensTable,
   bankExchangeRatesTable,
   bankInternationalTransferRequestsTable,
   bankLedgerEntriesTable,
@@ -123,7 +122,6 @@ import {
   bankSavedPaymentMethodsTable,
   bankSupportConversationsTable,
   bankSupportMessagesTable,
-  bankTransferInquiryLinksTable,
   bankVaultPaystackEventsTable,
   bankVaultPaystackPlansTable,
   bankWalletsTable,
@@ -196,8 +194,6 @@ import {
 import {
   classifyVaultPaystackChargeFailure,
   initializeVaultPasscode,
-  completeVaultPasscodeReset,
-  resetVaultPasscodeAfterClerkVerification,
   getEffectiveAccountTier,
   getVaultAccessSource,
   hasActiveVaultAccess,
@@ -221,8 +217,6 @@ import {
   VAULT_REMEMBERED_SESSION_DURATION_MS,
 } from "../lib/vault-session-policy";
 import { decryptPrivateData, encryptPrivateData } from "../lib/private-data";
-import { getVaultPasscodeResetSenderAddress } from "../lib/vault-passcode-reset-email";
-import { sendVaultPasscodeResetEmail } from "../lib/vault-passcode-reset-smtp";
 import {
   normalizeSupportLabel,
   normalizeSupportUrl,
@@ -236,18 +230,6 @@ import {
 } from "../lib/transfer-notifications";
 
 const router: IRouter = Router();
-
-async function canAccessSupportCategory(
-  user: typeof bankUsersTable.$inferSelect,
-  category: string,
-): Promise<boolean> {
-  if (category === "general") return true;
-  const activeVaultAccess = await hasActiveVaultAccess(user);
-  if (category === "transfer" || category === "private_vault") {
-    return activeVaultAccess;
-  }
-  return user.supportAccessGranted || activeVaultAccess;
-}
 const vaultDeviceCookieOptions = () => ({
   httpOnly: true,
   sameSite: "strict" as const,
@@ -665,553 +647,7 @@ router.post(
   },
 );
 
-router.use("/bank/vault/receipt-preference", (_req, res, next): void => {
-  res.setHeader("Cache-Control", "no-store");
-  next();
-});
-
-router.post(
-  "/bank/vault/passcode-reset/complete",
-  passwordResetLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
-    const newPasscode = typeof req.body?.newPasscode === "string" ? req.body.newPasscode : "";
-    if (!/^[A-Za-z0-9_-]{40,100}$/.test(token) || !/^\d{4}$/.test(newPasscode)) {
-      res.status(400).json({ error: "Enter a valid reset link and a four-digit passcode." });
-      return;
-    }
-
-    const tokenHash = createHash("sha256").update(token).digest("hex");
-    const [tokenRecord] = await db
-      .select({
-        userId: bankVaultPasscodeResetTokensTable.userId,
-        requestedByUserId: bankVaultPasscodeResetTokensTable.requestedByUserId,
-      })
-      .from(bankVaultPasscodeResetTokensTable)
-      .where(
-        and(
-          eq(bankVaultPasscodeResetTokensTable.tokenHash, tokenHash),
-          isNull(bankVaultPasscodeResetTokensTable.usedAt),
-          gt(bankVaultPasscodeResetTokensTable.expiresAt, new Date()),
-        ),
-      )
-      .limit(1);
-
-    if (!tokenRecord) {
-      res.status(400).json({ error: "This reset link is invalid, expired, or has already been used. Request a new link." });
-      return;
-    }
-
-    const completed = await completeVaultPasscodeReset(token, newPasscode);
-    if (!completed) {
-      res.status(400).json({ error: "This reset link is invalid, expired, or has already been used. Request a new link." });
-      return;
-    }
-
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ reset: true, message: "Your Private Vault passcode has been reset. Sign in and unlock your vault using the new passcode." });
-  },
-);
-
-
-const clerkOtpVaultPasscodeResetLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: { error: "Too many PIN reset attempts. Try again later." },
-});
-
-// Authenticated recovery uses Clerk session reverification. The signed session
-// token must contain a fresh fva claim and the configured reverification_id claim.
-router.post(
-  "/bank/vault/passcode-reset/complete-otp",
-  requireSignedIn,
-  clerkOtpVaultPasscodeResetLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const auth = getAuth(req);
-    const userId = auth.userId;
-    const claims = auth.sessionClaims as Record<string, unknown> | undefined;
-    const fva = claims?.fva;
-    const reverificationId = claims?.reverification_id;
-    const customerId = typeof req.body?.customerId === "string"
-      ? req.body.customerId.trim().toUpperCase()
-      : "";
-    const suppliedEmail = typeof req.body?.email === "string"
-      ? req.body.email.trim().toLowerCase()
-      : "";
-    const suppliedUsername = typeof req.body?.username === "string"
-      ? req.body.username.trim()
-      : "";
-    const newPasscode = typeof req.body?.newPasscode === "string"
-      ? req.body.newPasscode
-      : "";
-
-    if (
-      !userId ||
-      !auth.sessionId ||
-      !Array.isArray(fva) ||
-      typeof fva[0] !== "number" ||
-      fva[0] < 0 ||
-      fva[0] > 1 ||
-      typeof reverificationId !== "string" ||
-      !/^[A-Za-z0-9_-]{8,200}$/.test(reverificationId) ||
-      !/^[A-Z0-9]{7}$/.test(customerId) ||
-      !suppliedEmail ||
-      suppliedEmail.length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(suppliedEmail) ||
-      !suppliedUsername ||
-      suppliedUsername.length > 128 ||
-      !/^\d{4}$/.test(newPasscode)
-    ) {
-      res.status(403).json({ error: "Complete Clerk email verification and confirm your account details before resetting your Vault PIN." });
-      return;
-    }
-
-    try {
-      const [customer] = await db
-        .select({
-          id: bankUsersTable.id,
-          customerId: bankUsersTable.customerId,
-          email: bankUsersTable.email,
-        })
-        .from(bankUsersTable)
-        .where(eq(bankUsersTable.id, userId))
-        .limit(1);
-      if (!customer || customer.customerId?.toUpperCase() !== customerId ||
-          customer.email.trim().toLowerCase() !== suppliedEmail) {
-        res.status(403).json({ error: "The account details could not be verified." });
-        return;
-      }
-
-      const identity = await clerkClient.users.getUser(userId);
-      const primaryEmail = identity.emailAddresses.find(
-        (address) => address.id === identity.primaryEmailAddressId,
-      );
-      if (
-        identity.id !== userId ||
-        !identity.username ||
-        identity.username.toLowerCase() !== suppliedUsername.toLowerCase() ||
-        !primaryEmail ||
-        primaryEmail.verification?.status !== "verified" ||
-        primaryEmail.emailAddress.trim().toLowerCase() !== suppliedEmail
-      ) {
-        res.status(403).json({ error: "The account details could not be verified." });
-        return;
-      }
-
-      const reset = await resetVaultPasscodeAfterClerkVerification(
-        userId,
-        reverificationId,
-        newPasscode,
-      );
-      if (!reset) {
-        res.status(409).json({ error: "This verification has already been used. Request a new email code and try again." });
-        return;
-      }
-
-      res.json({
-        reset: true,
-        message: "Your Private Vault PIN has been updated. Unlock your Vault using the new PIN.",
-      });
-    } catch (error) {
-      req.log.error({ error, userId }, "Clerk-verified Private Vault PIN reset failed");
-      res.status(503).json({ error: "Your Vault PIN could not be updated right now. Please try again." });
-    }
-  },
-);
-
-const publicVaultPasscodeResetLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: { sent: true, message: "If the email matches a GLOBUS BANK account, a reset link will be sent." },
-});
-
-// This route deliberately sits before requireSignedIn so a customer who cannot
-// sign in can recover only their Vault PIN using their verified primary email.
-router.post(
-  "/bank/vault/passcode-reset/request-by-email",
-  publicVaultPasscodeResetLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const genericResponse = {
-      sent: true,
-      message: "If the email matches a GLOBUS BANK account, a reset link will be sent to its verified primary email.",
-    };
-    const suppliedEmail = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-    const email = suppliedEmail.toLowerCase();
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      res.json(genericResponse);
-      return;
-    }
-
-    try {
-      const [customer] = await db
-        .select()
-        .from(bankUsersTable)
-        .where(sql`lower(${bankUsersTable.email}) = ${email}`)
-        .limit(1);
-      if (!customer) {
-        res.json(genericResponse);
-        return;
-      }
-
-      const identities = await clerkClient.users.getUserList({ emailAddress: [email], limit: 10 });
-      const identity = identities.data.find((candidate) => {
-        const primary = candidate.emailAddresses.find(
-          (address) => address.id === candidate.primaryEmailAddressId,
-        );
-        return Boolean(
-          primary &&
-          primary.emailAddress.toLowerCase() === email &&
-          primary.verification?.status === "verified",
-        );
-      });
-      if (!identity || identity.id !== customer.id) {
-        res.json(genericResponse);
-        return;
-      }
-
-      const resendApiKey = process.env.RESEND_API_KEY?.trim();
-      let senderAddress: string;
-      try {
-        senderAddress = getVaultPasscodeResetSenderAddress();
-        if (!resendApiKey) throw new Error("RESEND_API_KEY is not configured.");
-      } catch (error) {
-        req.log.error({ error }, "Public Private Vault passcode reset email configuration is invalid");
-        res.json(genericResponse);
-        return;
-      }
-
-      const rawToken = randomBytes(32).toString("base64url");
-      const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
-      const configuredOrigin =
-        process.env.DUTSTAR_APP_ORIGIN?.trim() ||
-        process.env.GLOBUS_APP_ORIGIN?.trim() ||
-        process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
-        process.env.REPLIT_DEV_DOMAIN?.trim() ||
-        "www.global-internetbanking.globus.website";
-      const originUrl = new URL(
-        configuredOrigin.includes("://") ? configuredOrigin : `https://${configuredOrigin}`,
-      );
-      if (originUrl.protocol !== "https:") throw new Error("Secure reset application origin is unavailable.");
-      const resetUrl = new URL("/private-vault/reset-passcode", originUrl.origin);
-      resetUrl.searchParams.set("token", rawToken);
-
-      await db.transaction(async (tx) => {
-        await tx
-          .update(bankVaultPasscodeResetTokensTable)
-          .set({ usedAt: now })
-          .where(and(
-            eq(bankVaultPasscodeResetTokensTable.userId, customer.id),
-            isNull(bankVaultPasscodeResetTokensTable.usedAt),
-          ));
-        await tx.insert(bankVaultPasscodeResetTokensTable).values({
-          userId: customer.id,
-          tokenHash,
-          expiresAt,
-          requestedByUserId: customer.id,
-          createdAt: now,
-        });
-        await tx.insert(bankAuditLogsTable).values({
-          actorUserId: customer.id,
-          targetUserId: customer.id,
-          action: "request_private_vault_passcode_reset",
-          reason: "Customer requested a PIN reset without signing in; identity was verified against the account's verified primary email. Vault access status and entitlements were not modified.",
-        });
-      });
-
-      try {
-        await sendVaultPasscodeResetEmail({
-          apiKey: resendApiKey,
-          senderAddress,
-          recipientAddress: email,
-          subject: "Reset your GLOBUS BANK Private Vault passcode",
-          text: `A Private Vault passcode reset was requested for your account.\n\nUse this one-time link within 30 minutes:\n${resetUrl.toString()}\n\nIf you did not request this email, you can ignore it. Resetting your passcode does not change your Private Vault access status.`,
-        });
-        await db.insert(bankAuditLogsTable).values({
-          actorUserId: customer.id,
-          targetUserId: customer.id,
-          action: "private_vault_passcode_reset_email_sent",
-          reason: "Password-free customer PIN recovery link sent to the account's verified primary email; token expires in 30 minutes.",
-        });
-      } catch (error) {
-        req.log.error({ error }, "Public Private Vault passcode reset email delivery failed");
-        await db
-          .update(bankVaultPasscodeResetTokensTable)
-          .set({ usedAt: new Date() })
-          .where(eq(bankVaultPasscodeResetTokensTable.tokenHash, tokenHash));
-        await db.insert(bankAuditLogsTable).values({
-          actorUserId: customer.id,
-          targetUserId: customer.id,
-          action: "private_vault_passcode_reset_email_failed",
-          reason: "Password-free customer PIN recovery email delivery failed; the reset token was invalidated.",
-        });
-      }
-    } catch (error) {
-      req.log.error({ error }, "Public Private Vault passcode reset request failed");
-    }
-    res.json(genericResponse);
-  },
-);
-
-const publicTransferInquiryLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 12,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: { error: "Too many inquiry attempts. Try again later." },
-});
-
-// Recipient inquiry links are bearer links with 256-bit entropy. Only the SHA-256
-// token hash is stored; the recipient never receives access to the sender's account.
-router.get(
-  "/bank/transfer-inquiries/:token",
-  publicTransferInquiryLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const token = typeof req.params.token === "string" ? req.params.token : "";
-    if (!/^[A-Za-z0-9_-]{40,100}$/.test(token)) {
-      res.status(404).json({ error: "This inquiry link is invalid or expired." });
-      return;
-    }
-    const tokenHash = createHash("sha256").update(token).digest("hex");
-    const [link] = await db
-      .select({
-        reference: bankTransferInquiryLinksTable.transferReference,
-        expiresAt: bankTransferInquiryLinksTable.expiresAt,
-      })
-      .from(bankTransferInquiryLinksTable)
-      .where(and(
-        eq(bankTransferInquiryLinksTable.tokenHash, tokenHash),
-        isNull(bankTransferInquiryLinksTable.revokedAt),
-        gt(bankTransferInquiryLinksTable.expiresAt, new Date()),
-      ))
-      .limit(1);
-    if (!link) {
-      res.status(404).json({ error: "This inquiry link is invalid or expired." });
-      return;
-    }
-    res.json({ valid: true, transferReference: link.reference });
-  },
-);
-
-router.post(
-  "/bank/transfer-inquiries/:token/messages",
-  publicTransferInquiryLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const token = typeof req.params.token === "string" ? req.params.token : "";
-    const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
-    if (!/^[A-Za-z0-9_-]{40,100}$/.test(token) || body.length < 1 || body.length > 4000) {
-      res.status(400).json({ error: "Enter an inquiry message of 1 to 4,000 characters." });
-      return;
-    }
-    const tokenHash = createHash("sha256").update(token).digest("hex");
-    const now = new Date();
-    const result = await db.transaction(async (tx) => {
-      const [link] = await tx
-        .select({
-          conversationId: bankTransferInquiryLinksTable.conversationId,
-          userId: bankTransferInquiryLinksTable.userId,
-          transferReference: bankTransferInquiryLinksTable.transferReference,
-        })
-        .from(bankTransferInquiryLinksTable)
-        .where(and(
-          eq(bankTransferInquiryLinksTable.tokenHash, tokenHash),
-          isNull(bankTransferInquiryLinksTable.revokedAt),
-          gt(bankTransferInquiryLinksTable.expiresAt, now),
-        ))
-        .limit(1)
-        .for("update");
-      if (!link) return null;
-      const [conversation] = await tx
-        .select({ id: bankSupportConversationsTable.id })
-        .from(bankSupportConversationsTable)
-        .where(and(
-          eq(bankSupportConversationsTable.id, link.conversationId),
-          eq(bankSupportConversationsTable.userId, link.userId),
-          eq(bankSupportConversationsTable.category, "transfer"),
-          eq(bankSupportConversationsTable.transferReference, link.transferReference),
-        ))
-        .limit(1);
-      if (!conversation) return null;
-      const [message] = await tx
-        .insert(bankSupportMessagesTable)
-        .values({
-          conversationId: conversation.id,
-          senderUserId: "external-recipient",
-          senderRole: "customer",
-          body,
-          createdAt: now,
-        })
-        .returning({ id: bankSupportMessagesTable.id });
-      await tx
-        .update(bankSupportConversationsTable)
-        .set({
-          status: "open",
-          customerUnread: true,
-          adminUnread: true,
-          lastMessageAt: now,
-          updatedAt: now,
-        })
-        .where(and(
-          eq(bankSupportConversationsTable.id, conversation.id),
-          eq(bankSupportConversationsTable.userId, link.userId),
-        ));
-      return { messageId: message.id, transferReference: link.transferReference };
-    });
-    if (!result) {
-      res.status(404).json({ error: "This inquiry link is invalid or expired." });
-      return;
-    }
-    res.status(201).json({ sent: true, message: "Your inquiry was delivered to the sender's dedicated support inbox." });
-  },
-);
-
 router.use("/bank", requireSignedIn);
-
-router.post(
-  "/bank/vault/passcode-reset/request",
-  passwordResetLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const clerkUserId = getAuth(req).userId;
-    if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to request a Private Vault passcode reset." });
-      return;
-    }
-
-    let recipientEmail: string | undefined;
-    try {
-      const identity = await clerkClient.users.getUser(clerkUserId);
-      const primary = identity.emailAddresses.find(
-        (email) => email.id === identity.primaryEmailAddressId,
-      );
-      if (primary?.verification?.status === "verified") {
-        recipientEmail = primary.emailAddress;
-      }
-    } catch (error) {
-      req.log.error({ error }, "Could not retrieve the signed-in customer's verified email");
-    }
-    if (!recipientEmail) {
-      res.status(409).json({ error: "Add and verify a primary email address to receive a Private Vault reset link." });
-      return;
-    }
-
-    // Validate all delivery configuration before creating or storing a reset token.
-    const resendApiKey = process.env.RESEND_API_KEY?.trim();
-    let senderAddress: string;
-    try {
-      senderAddress = getVaultPasscodeResetSenderAddress();
-      if (!resendApiKey) throw new Error("RESEND_API_KEY is not configured.");
-    } catch (error) {
-      req.log.error({ error }, "Private Vault passcode reset email configuration is invalid");
-      res.status(503).json({ error: "Secure reset email delivery is not configured correctly. No reset link was created or sent." });
-      return;
-    }
-
-    const customer = await ensureBankUser(clerkUserId);
-    const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
-    const configuredOrigin =
-      process.env.DUTSTAR_APP_ORIGIN?.trim() ||
-        process.env.GLOBUS_APP_ORIGIN?.trim() ||
-      process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
-      process.env.REPLIT_DEV_DOMAIN?.trim() ||
-      "www.global-internetbanking.globus.website";
-
-    let resetUrl: URL;
-    try {
-      const originUrl = new URL(
-        configuredOrigin.includes("://") ? configuredOrigin : `https://${configuredOrigin}`,
-      );
-      if (originUrl.protocol !== "https:") throw new Error("Secure reset application origin is unavailable.");
-      resetUrl = new URL("/private-vault/reset-passcode", originUrl.origin);
-      resetUrl.searchParams.set("token", rawToken);
-    } catch (error) {
-      req.log.error({ error }, "Private Vault reset application origin is invalid");
-      res.status(503).json({ error: "Secure reset email configuration is unavailable. No reset link was sent." });
-      return;
-    }
-
-    try {
-      await db.transaction(async (tx) => {
-        await tx
-          .update(bankVaultPasscodeResetTokensTable)
-          .set({ usedAt: now })
-          .where(
-            and(
-              eq(bankVaultPasscodeResetTokensTable.userId, customer.id),
-              isNull(bankVaultPasscodeResetTokensTable.usedAt),
-            ),
-          );
-        await tx.insert(bankVaultPasscodeResetTokensTable).values({
-          userId: customer.id,
-          tokenHash,
-          expiresAt,
-          requestedByUserId: customer.id,
-          createdAt: now,
-        });
-        await tx.insert(bankAuditLogsTable).values({
-          actorUserId: customer.id,
-          targetUserId: customer.id,
-          action: "request_private_vault_passcode_reset",
-          reason: "Customer requested a single-use Private Vault passcode reset link for their verified primary email. Vault access status and entitlements were not modified.",
-        });
-      });
-    } catch (error) {
-      req.log.error({ error }, "Could not record the customer's Private Vault passcode reset request");
-      res.status(503).json({ error: "Your reset request could not be recorded. Please try again." });
-      return;
-    }
-
-    let emailSent = false;
-    try {
-      await sendVaultPasscodeResetEmail({
-        apiKey: resendApiKey,
-        senderAddress,
-        recipientAddress: recipientEmail,
-        subject: "Reset your GLOBUS BANK Private Vault passcode",
-        text: `A Private Vault passcode reset was requested for your account.\n\nUse this one-time link within 30 minutes:\n${resetUrl.toString()}\n\nIf you did not request this email, you can ignore it. Resetting your passcode does not change your Private Vault access status.`,
-      });
-      emailSent = true;
-    } catch (error) {
-      req.log.error({ error }, "Resend could not deliver the customer's Private Vault passcode reset email");
-    }
-
-    if (!emailSent) {
-      await db
-        .update(bankVaultPasscodeResetTokensTable)
-        .set({ usedAt: new Date() })
-        .where(eq(bankVaultPasscodeResetTokensTable.tokenHash, tokenHash));
-      await db.insert(bankAuditLogsTable).values({
-        actorUserId: customer.id,
-        targetUserId: customer.id,
-        action: "private_vault_passcode_reset_email_failed",
-        reason: "Customer-requested reset-link email delivery failed; the token was invalidated.",
-      });
-      res.status(503).json({ error: "The reset link could not be delivered. Please try again later." });
-      return;
-    }
-
-    await db.insert(bankAuditLogsTable).values({
-      actorUserId: customer.id,
-      targetUserId: customer.id,
-      action: "private_vault_passcode_reset_email_sent",
-      reason: "Customer's reset link was sent to their verified primary email address; token expires in 30 minutes.",
-    });
-    res.json({ sent: true, expiresAt: expiresAt.toISOString() });
-  },
-);
 router.use("/bank", (req, _res, next): void => {
   if (req.get("X-Globus-Vault-Session")) {
     next();
@@ -1229,13 +665,10 @@ router.get("/bank/support/conversations", async (req, res): Promise<void> => {
     return;
   }
   const user = await getOrCreateBankUser(authUserId);
-  const canAccessRestrictedSupport = await canAccessSupportCategory(user, "private_vault");
   const conversations = await db
     .select({
       id: bankSupportConversationsTable.id,
       subject: bankSupportConversationsTable.subject,
-      category: bankSupportConversationsTable.category,
-      transferReference: bankSupportConversationsTable.transferReference,
       status: bankSupportConversationsTable.status,
       customerUnread: bankSupportConversationsTable.customerUnread,
       lastMessagePreview: sql<string | null>`(
@@ -1250,12 +683,7 @@ router.get("/bank/support/conversations", async (req, res): Promise<void> => {
       updatedAt: bankSupportConversationsTable.updatedAt,
     })
     .from(bankSupportConversationsTable)
-    .where(canAccessRestrictedSupport
-      ? eq(bankSupportConversationsTable.userId, user.id)
-      : and(
-          eq(bankSupportConversationsTable.userId, user.id),
-          eq(bankSupportConversationsTable.category, "general"),
-        ))
+    .where(eq(bankSupportConversationsTable.userId, user.id))
     .orderBy(desc(bankSupportConversationsTable.lastMessageAt))
     .limit(100);
   res.setHeader("Cache-Control", "no-store");
@@ -1263,8 +691,6 @@ router.get("/bank/support/conversations", async (req, res): Promise<void> => {
     ListBankSupportConversationsResponse.parse({
       conversations: conversations.map((conversation) => ({
         ...conversation,
-        category: conversation.category as "general" | "private_vault" | "transfer",
-        transferReference: conversation.transferReference,
         status: conversation.status as "open" | "closed",
         lastMessageAt: conversation.lastMessageAt.toISOString(),
         createdAt: conversation.createdAt.toISOString(),
@@ -1286,41 +712,12 @@ router.post(
     const parsed = CreateBankSupportConversationBody.safeParse({
       subject: typeof req.body?.subject === "string" ? req.body.subject.trim() : req.body?.subject,
       message: typeof req.body?.message === "string" ? req.body.message.trim() : req.body?.message,
-      category: req.body?.category,
-      transferReference: typeof req.body?.transferReference === "string" ? req.body.transferReference.trim() : req.body?.transferReference,
     });
     if (!parsed.success) {
       res.status(400).json({ error: "Enter a subject and message within the stated limits." });
       return;
     }
     const user = await getOrCreateBankUser(authUserId);
-    const category = parsed.data.category ?? "general";
-    const transferReference = parsed.data.transferReference ?? null;
-    if (!(await canAccessSupportCategory(user, category))) {
-      res.status(403).json({ error: "Active Private Vault or support access is required for this conversation." });
-      return;
-    }
-    if (category === "transfer") {
-      if (!transferReference) {
-        res.status(400).json({ error: "Choose the transfer this conversation is about." });
-        return;
-      }
-      const [ownedTransfer] = await db
-        .select({ reference: bankTransactionsTable.reference })
-        .from(bankTransactionsTable)
-        .where(and(
-          eq(bankTransactionsTable.reference, transferReference),
-          eq(bankTransactionsTable.fromUserId, user.id),
-        ))
-        .limit(1);
-      if (!ownedTransfer) {
-        res.status(404).json({ error: "That transfer was not found in your account." });
-        return;
-      }
-    } else if (transferReference) {
-      res.status(400).json({ error: "A transfer reference is only valid for transfer support." });
-      return;
-    }
     const now = new Date();
     const created = await db.transaction(async (tx) => {
       const [conversation] = await tx
@@ -1328,8 +725,6 @@ router.post(
         .values({
           userId: user.id,
           subject: parsed.data.subject,
-          category,
-          transferReference,
           status: "open",
           customerUnread: false,
           adminUnread: true,
@@ -1381,10 +776,7 @@ router.get(
     }
     const user = await getOrCreateBankUser(authUserId);
     const [conversation] = await db
-      .select({
-        id: bankSupportConversationsTable.id,
-        category: bankSupportConversationsTable.category,
-      })
+      .select({ id: bankSupportConversationsTable.id })
       .from(bankSupportConversationsTable)
       .where(
         and(
@@ -1395,10 +787,6 @@ router.get(
       .limit(1);
     if (!conversation) {
       res.status(404).json({ error: "That support conversation was not found." });
-      return;
-    }
-    if (!(await canAccessSupportCategory(user, conversation.category))) {
-      res.status(403).json({ error: "Active Private Vault or support access is required to view this conversation." });
       return;
     }
     const messages = await db
@@ -1434,14 +822,10 @@ router.post(
       return;
     }
     const user = await getOrCreateBankUser(authUserId);
-    const canAccessRestrictedSupport = await canAccessSupportCategory(user, "private_vault");
     const now = new Date();
     const created = await db.transaction(async (tx) => {
       const [conversation] = await tx
-        .select({
-          id: bankSupportConversationsTable.id,
-          category: bankSupportConversationsTable.category,
-        })
+        .select({ id: bankSupportConversationsTable.id })
         .from(bankSupportConversationsTable)
         .where(
           and(
@@ -1451,9 +835,6 @@ router.post(
         )
         .for("update");
       if (!conversation) return null;
-      if (conversation.category !== "general" && !canAccessRestrictedSupport) {
-        return { accessDenied: true as const };
-      }
       const [message] = await tx
         .insert(bankSupportMessagesTable)
         .values({
@@ -1474,19 +855,15 @@ router.post(
           updatedAt: now,
         })
         .where(eq(bankSupportConversationsTable.id, conversation.id));
-      return { message };
+      return message;
     });
     if (!created) {
       res.status(404).json({ error: "That support conversation was not found." });
       return;
     }
-    if ("accessDenied" in created) {
-      res.status(403).json({ error: "Active Private Vault or support access is required to reply here." });
-      return;
-    }
     res.status(201).json(
       SendBankSupportMessageResponse.parse({
-        message: bankSupportMessageResponse(created.message, "customer"),
+        message: bankSupportMessageResponse(created, "customer"),
       }),
     );
   },
@@ -1506,22 +883,6 @@ router.post(
       return;
     }
     const user = await getOrCreateBankUser(authUserId);
-    const [existingConversation] = await db
-      .select({ category: bankSupportConversationsTable.category })
-      .from(bankSupportConversationsTable)
-      .where(and(
-        eq(bankSupportConversationsTable.id, params.data.conversationId),
-        eq(bankSupportConversationsTable.userId, user.id),
-      ))
-      .limit(1);
-    if (!existingConversation) {
-      res.status(404).json({ error: "That support conversation was not found." });
-      return;
-    }
-    if (!(await canAccessSupportCategory(user, existingConversation.category))) {
-      res.status(403).json({ error: "Active Private Vault or support access is required to update this conversation." });
-      return;
-    }
     const [conversation] = await db
       .update(bankSupportConversationsTable)
       .set({ customerUnread: false, updatedAt: new Date() })

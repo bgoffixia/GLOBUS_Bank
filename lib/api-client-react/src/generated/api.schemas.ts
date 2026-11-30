@@ -21,21 +21,9 @@ export const BankSupportConversationStatus = {
   closed: 'closed',
 } as const;
 
-export type SupportConversationCategory = typeof SupportConversationCategory[keyof typeof SupportConversationCategory];
-
-
-export const SupportConversationCategory = {
-  general: 'general',
-  private_vault: 'private_vault',
-  transfer: 'transfer',
-} as const;
-
 export interface BankSupportConversation {
   id: string;
   subject: string;
-  category: SupportConversationCategory;
-  /** @nullable */
-  transferReference: string | null;
   status: BankSupportConversationStatus;
   customerUnread: boolean;
   /** @nullable */
@@ -59,9 +47,6 @@ export interface AdminSupportConversation {
   customerName: string;
   customerEmail: string;
   subject: string;
-  category: SupportConversationCategory;
-  /** @nullable */
-  transferReference: string | null;
   status: AdminSupportConversationStatus;
   adminUnread: boolean;
   /** @nullable */
@@ -89,13 +74,20 @@ export interface BankSupportMessage {
 }
 
 export interface BankSupportConversationInput {
-  /** @minLength 1 @maxLength 120 @pattern \\S */
+  /**
+     * @minLength 1
+     * @maxLength 120
+     * @pattern \S
+     */
   subject: string;
-  /** @minLength 1 @maxLength 4000 @pattern \\S */
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     * @pattern \S
+     */
   message: string;
-  category?: SupportConversationCategory;
-  transferReference?: string;
 }
+
 export interface BankSupportMessageInput {
   /**
      * @minLength 1
@@ -1804,7 +1796,6 @@ export interface AdminLedgerRequestReviewInput {
 export interface AdminAccess {
   allowed: boolean;
   roles: string[];
-  permissions: string[];
 }
 
 export interface AdminCurrencyTotal {
@@ -1920,7 +1911,6 @@ export interface AdminUser {
   profileSetupCompletedAt: string | null;
   testingModeDisabled: boolean;
   transferAccessGranted: boolean;
-  supportAccessGranted?: boolean;
   vaultSubscriptionStatus?: AdminUserVaultSubscriptionStatus;
   /** @nullable */
   vaultSubscriptionRequestedAt?: string | null;
@@ -2039,7 +2029,6 @@ export interface AdminUserDetail {
   profileSetupCompletedAt: string | null;
   testingModeDisabled: boolean;
   transferAccessGranted: boolean;
-  supportAccessGranted: boolean;
   transactionPinConfigured: boolean;
   transactionCount: number;
   wallets: Wallet[];
@@ -2108,7 +2097,6 @@ export interface AdminUserProfileInput {
 export interface AdminUserAccessControlsInput {
   testingModeDisabled: boolean;
   transferAccessGranted: boolean;
-  supportAccessGranted: boolean;
   /** @pattern ^[0-9]{6}$ */
   transactionPin: string;
   confirmed: true;
@@ -2169,7 +2157,6 @@ export interface AdminUserAccessControlsResult {
   userId: string;
   testingModeDisabled: boolean;
   transferAccessGranted: boolean;
-  supportAccessGranted: boolean;
 }
 
 export type AdminVaultSubscriptionInputStatus = typeof AdminVaultSubscriptionInputStatus[keyof typeof AdminVaultSubscriptionInputStatus];
@@ -2500,11 +2487,6 @@ export interface AdminSettings {
      * @maxLength 80
      */
   customerEmailSenderDisplayName: string;
-  transferAlertEmailFrom: string;
-  /** @nullable */
-  defaultSupportUrl: string | null;
-  /** @nullable */
-  supportEmail: string | null;
   fundingLimit: string;
   secondApprovalThreshold: string;
   frozenIncomingPolicy: AdminSettingsFrozenIncomingPolicy;
@@ -2523,10 +2505,6 @@ export interface AdminSettingsInput {
      * @maxLength 80
      */
   customerEmailSenderDisplayName: string;
-  /** @nullable */
-  defaultSupportUrl?: string | null;
-  /** @nullable */
-  supportEmail?: string | null;
   /** @pattern ^[0-9]{1,12}(\.[0-9]{1,2})?$ */
   fundingLimit: string;
   /** @pattern ^[0-9]{1,12}(\.[0-9]{1,2})?$ */
@@ -2698,7 +2676,6 @@ export type ReceiveBankVaultPaystackWebhook200 = {
 
 export type ListAdminSupportConversationsParams = {
 status?: ListAdminSupportConversationsStatus;
-category?: SupportConversationCategory;
 /**
  * @maxLength 100
  */

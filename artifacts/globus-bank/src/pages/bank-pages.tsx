@@ -133,129 +133,109 @@ export function HomePage() {
   const { isSignedIn } = useUser();
   const { t } = useLanguage();
   return (
-    <div className="public-viewport-scroll bg-[#f7f9fc] pt-[5.2rem] text-[#101f3c] sm:pt-[6rem]">
+    <div className="public-viewport-scroll bg-[#f6f8fa] pt-[5.2rem] text-[#192e49] sm:pt-[6rem]">
       <LandingPageHeader
         isSignedIn={Boolean(isSignedIn)}
         t={t}
       />
 
-      <main>
-        <section id="account-record" className="dutstar-landing-hero relative isolate overflow-hidden scroll-mt-24">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-            <div className="dutstar-orbit absolute -right-28 -top-40 h-[32rem] w-[32rem] rounded-full border border-[#0b9da4]/10" />
-            <div className="dutstar-orbit dutstar-orbit-delay absolute -right-12 -top-24 h-[24rem] w-[24rem] rounded-full border border-[#1763ad]/10" />
-            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#16a9a6]/35 to-transparent" />
-            <div className="absolute -left-28 top-32 h-72 w-72 rounded-full bg-[#d9f3f1]/45 blur-3xl" />
+      <section id="account-record" className="relative mx-auto grid min-w-0 max-w-[1320px] items-center gap-10 px-4 pb-16 pt-7 scroll-mt-24 sm:gap-14 sm:px-6 sm:pb-20 sm:pt-9 lg:grid-cols-[1.04fr_.96fr] lg:px-12 lg:pb-28 lg:pt-16">
+        <div className="relative z-10 min-w-0">
+          <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-[#dbe7e9] bg-white px-3.5 py-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#3b777d]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#55a5a9]" />
+            {t('A multi-currency account workspace')}
           </div>
-          <div className="mx-auto grid min-h-[590px] max-w-[1320px] items-center gap-12 px-5 pb-14 pt-12 sm:px-8 sm:pb-20 sm:pt-16 lg:grid-cols-[1.02fr_.98fr] lg:gap-14 lg:px-12 lg:py-24">
-            <div className="dutstar-reveal relative z-10 max-w-[650px]">
-              <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-[#d6e8e8] bg-white/85 px-3.5 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#087f87] shadow-sm backdrop-blur">
-                <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#0da9a5] opacity-30 motion-reduce:animate-none" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[#0da9a5]" /></span>
-                {t('A clearer view of your finances')}
+          <h1 className="max-w-full font-serif text-[clamp(2.25rem,10vw,5.6rem)] font-medium leading-[1.04] tracking-[-.055em] text-[#142c49] sm:max-w-[700px] sm:text-[clamp(3.2rem,6.5vw,5.8rem)]">
+            {t('A clear record.')}
+            <br />
+            <span className="text-[#9a7840]">{t('For every currency.')}</span>
+          </h1>
+          <p className="mt-7 max-w-[510px] text-[16px] leading-7 text-[#64758a] sm:text-[18px] sm:leading-8">
+            {t('Review your currency balances and the entries recorded in your Globus account, all in one considered workspace.')}
+          </p>
+          <div className="mt-8 flex flex-col items-stretch gap-2 sm:mt-9 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+            <Link href={isSignedIn ? '/dashboard' : '/sign-up'} className="inline-flex w-full items-center justify-center gap-3 rounded-xl bg-[#152f50] px-5 py-3.5 text-[13px] font-bold text-white shadow-[0_10px_24px_rgba(18,43,75,.16)] transition hover:-translate-y-0.5 hover:bg-[#1b4168] sm:w-auto sm:px-6 sm:py-4">
+              {isSignedIn ? t('Go to your dashboard') : t('Get started')} <ArrowRight size={16} />
+            </Link>
+          </div>
+          <div className="mt-8 flex min-w-0 flex-wrap gap-x-5 gap-y-3 text-[10px] font-medium text-[#68798d] sm:mt-11 sm:gap-x-7 sm:text-[11px]">
+            <span className="inline-flex items-center gap-2"><ShieldCheck size={15} className="text-[#478b8e]" /> {t('Globus account activity clearly identified')}</span>
+            <span className="inline-flex items-center gap-2"><Globe2 size={15} className="text-[#478b8e]" /> {t('Four supported wallet currencies')}</span>
+          </div>
+        </div>
+        <figure data-testid="landing-hero-institute-illustration" className="relative mx-auto w-full min-w-0 max-w-[560px]">
+          <div className="absolute -right-3 top-8 h-32 w-32 rounded-full bg-[#e7dcc0]/70 sm:-right-5 sm:h-44 sm:w-44" />
+          <div className="absolute -bottom-3 -left-3 h-28 w-28 rounded-full bg-[#dce9e6]/80 sm:-left-6 sm:h-40 sm:w-40" />
+          <div className="relative overflow-hidden rounded-[22px] border border-[#d9cfb9] bg-[#f4f0e6] p-3 shadow-[0_24px_60px_rgba(31,56,83,.12)] sm:rounded-[28px] sm:p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#dcd2bd] px-1 pb-3 sm:px-2 sm:pb-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#b99a5b]/60 bg-[#e9e0cc] text-[#173651]"><Building2 size={17} strokeWidth={1.6} /></span>
+              <span className="min-w-0"><span className="block font-serif text-[12px] font-semibold tracking-[.08em] text-[#173651] sm:text-[14px]">GLOBUS BANK</span><span className="mt-0.5 block text-[7px] font-bold uppercase tracking-[.18em] text-[#8b7953] sm:text-[8px]">{t('Currency account records')}</span></span>
               </div>
-              <p className="mb-4 text-[11px] font-bold uppercase tracking-[.22em] text-[#71869b]">{t('Welcome to DUTSTAR BANK')}</p>
-              <h1 className="max-w-[680px] text-[clamp(2.65rem,6vw,5.2rem)] font-semibold leading-[1.02] tracking-[-.055em] text-[#0a2147]">
-                {t('Your financial picture,')}
-                <span className="mt-1 block bg-gradient-to-r from-[#087d91] via-[#087caa] to-[#1456a5] bg-clip-text pb-2 text-transparent">{t('in clearer focus.')}</span>
-              </h1>
-              <p className="mt-6 max-w-[560px] text-[15px] leading-7 text-[#60748a] sm:text-[17px] sm:leading-8">
-                {t('A considered digital workspace for viewing supported currency wallets, following account activity and keeping your financial records organised.')}
-              </p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Link href={isSignedIn ? '/dashboard' : '/sign-up'} className="group inline-flex min-h-12 items-center justify-center gap-3 rounded-xl bg-gradient-to-r from-[#09234f] to-[#1456a5] px-6 py-3.5 text-[13px] font-bold text-white shadow-[0_12px_28px_rgba(8,39,86,.2)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_16px_32px_rgba(8,39,86,.25)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0b8f9a]">
-                  {isSignedIn ? t('Open your workspace') : t('Create your account')} <ArrowRight size={16} className="transition-transform duration-300 group-hover:translate-x-1" />
-                </Link>
-                <Link href={isSignedIn ? '/transactions' : '/sign-in'} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#d9e3eb] bg-white/75 px-6 py-3.5 text-[13px] font-semibold text-[#28435f] transition duration-300 hover:border-[#8dbfc0] hover:bg-white">
-                  {isSignedIn ? t('View account activity') : t('Sign in securely')}
-                </Link>
-              </div>
-              <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[#dce6ec] pt-5 text-[10px] font-semibold text-[#61758a] sm:gap-x-8">
-                <span className="inline-flex items-center gap-2"><ShieldCheck size={15} className="text-[#078e91]" />{t('Clerk-powered sign-in')}</span>
-                <span className="inline-flex items-center gap-2"><Globe2 size={15} className="text-[#078e91]" />{t('Multi-currency workspace')}</span>
-              </div>
+              <span className="shrink-0 rounded-full border border-[#d9cfb9] bg-[#f8f5ed] px-2 py-1 text-[7px] font-bold uppercase tracking-[.1em] text-[#7d735e] sm:px-2.5 sm:text-[8px]">{t('Illustrative artwork')}</span>
             </div>
-            <div data-testid="landing-hero-institute-photo" className="dutstar-reveal dutstar-reveal-late relative mx-auto w-full max-w-[590px]">
-              <div className="absolute -inset-8 rounded-[42px] bg-gradient-to-br from-[#c9eeeb]/65 via-white/30 to-[#d8e6fa]/75 blur-3xl" />
-              <img
-                src={`${import.meta.env.BASE_URL}dutstar-hero-artwork.svg`}
-                alt={t('DUTSTAR BANK digital banking hero artwork featuring a secure financial overview, multi-currency wallet workspace and premium bank card')}
-                className="relative block h-auto w-full rounded-[30px] object-contain drop-shadow-[0_28px_48px_rgba(19,48,83,.18)]"
-                fetchPriority="high"
-                decoding="async"
-              />
-              <div className="dutstar-float absolute -left-3 top-[24%] hidden items-center gap-2 rounded-xl border border-white bg-white px-3 py-2.5 text-[9px] font-bold text-[#38536e] shadow-[0_12px_30px_rgba(25,50,80,.12)] sm:flex">
-                <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#e8f6f4] text-[#0c9293]"><ShieldCheck size={14} /></span>
-                {t('Secure digital banking')}
-              </div>
-            </div>
+            <svg className="relative mx-auto block h-auto w-full max-w-[500px]" viewBox="0 0 560 365" role="img" aria-labelledby="globus-institute-title globus-institute-description">
+              <title id="globus-institute-title">{t('Illustration of a classical financial institute')}</title>
+              <desc id="globus-institute-description">{t('A stylized neoclassical bank facade, drawn in Globus navy, parchment and brass. This is an illustration, not a photograph or account statement.')}</desc>
+              <rect x="8" y="8" width="544" height="349" rx="15" fill="#f7f4eb" />
+              <path d="M29 325H531M45 336H515" stroke="#c6b890" strokeWidth="1" />
+              <circle cx="280" cy="174" r="139" fill="none" stroke="#ded4bf" strokeWidth="1" />
+              <circle cx="280" cy="174" r="125" fill="none" stroke="#e7dfce" strokeWidth="1" strokeDasharray="2 6" />
+              <path d="M280 38V25M280 323V310M143 174H130M430 174H417M183 77L173 67M387 281L377 271M377 77L387 67M173 281L183 271" stroke="#b79a5e" strokeWidth="1.4" />
+              <path d="M126 134L280 61L434 134H126Z" fill="#183653" />
+              <path d="M155 126L280 69L405 126H155Z" fill="none" stroke="#d1b979" strokeWidth="1.5" />
+              <path d="M139 139H421V151H139ZM128 268H432V282H128Z" fill="#d6c7a4" stroke="#183653" strokeWidth="2" />
+              <path d="M147 152H413V263H147Z" fill="#eee7d7" stroke="#183653" strokeWidth="2" />
+              <g fill="#f8f5ed" stroke="#183653" strokeWidth="2">
+                <path d="M162 161H184V252H162Z" /><path d="M215 161H237V252H215Z" />
+                <path d="M323 161H345V252H323Z" /><path d="M376 161H398V252H376Z" />
+              </g>
+              <g fill="#d6c7a4" stroke="#183653" strokeWidth="1.4">
+                <path d="M157 157H189V163H157ZM210 157H242V163H210Z" />
+                <path d="M318 157H350V163H318ZM371 157H403V163H371Z" />
+                <path d="M157 250H189V256H157ZM210 250H242V256H210Z" />
+                <path d="M318 250H350V256H318ZM371 250H403V256H371Z" />
+              </g>
+              <path d="M253 261V205C253 190 265 178 280 178C295 178 307 190 307 205V261Z" fill="#183653" />
+              <path d="M264 261V207C264 198 271 191 280 191C289 191 296 198 296 207V261" fill="none" stroke="#d1b979" strokeWidth="1.5" />
+              <circle cx="288" cy="232" r="2" fill="#d8bd7d" />
+              <path d="M120 284H440V292H120ZM111 297H449V306H111ZM100 311H460V320H100Z" fill="#d6c7a4" stroke="#183653" strokeWidth="1.6" />
+              <path d="M267 105H293" stroke="#d8bd7d" strokeWidth="2" />
+              <circle cx="280" cy="104" r="13" fill="none" stroke="#d8bd7d" strokeWidth="1.5" />
+              <path d="M280 96V112M274 101H286M274 107H286" stroke="#d8bd7d" strokeWidth="1" />
+              <path d="M78 327H482" stroke="#dcd2bd" strokeWidth="1" />
+              <text x="280" y="346" textAnchor="middle" fill="#7f745b" fontSize="8" fontFamily="Georgia, serif" letterSpacing="2.1">{t('A CLEAR VIEW OF EVERY CURRENCY')}</text>
+            </svg>
+            <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-[#dcd2bd] px-1 pt-3 sm:px-2 sm:pt-4">
+              <span className="text-[8px] leading-4 text-[#7d786b] sm:text-[9px]">{t('Illustrative institute artwork · no account data shown')}</span>
+              <span className="flex flex-wrap gap-1.5" aria-label="Supported wallet currencies">{currencies.map(code => <span key={code} className="rounded-md border border-[#d6cbb3] bg-[#f9f6ef] px-1.5 py-1 text-[8px] font-bold tracking-[.04em] text-[#37566c]">{code}</span>)}</span>
+            </figcaption>
           </div>
-          <div className="mx-auto max-w-[1320px] px-5 pb-14 sm:px-8 lg:px-12">
-            <div className="dutstar-brand-panel relative overflow-hidden rounded-[24px] border border-[#e0e9ee] bg-white px-5 py-6 shadow-[0_18px_55px_rgba(25,53,82,.07)] sm:px-10 sm:py-8">
-              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#0b2b68] via-[#087eb0] to-[#12b8ad]" />
-              <p className="mb-4 text-center text-[9px] font-bold uppercase tracking-[.2em] text-[#8293a4]">{t('A more considered financial experience')}</p>
-              <img src={`${import.meta.env.BASE_URL}dutstar-lockup.svg`} alt={t('DUTSTAR BANK — Banking Made Smarter')} className="dutstar-brand-art mx-auto block h-auto w-full max-w-[390px] object-contain" />
-            </div>
-          </div>
-        </section>
+        </figure>
+      </section>
 
-        <section id="features" className="mx-auto max-w-[1320px] scroll-mt-24 px-5 py-12 sm:px-8 sm:py-16 lg:px-12 lg:py-20">
-          <div className="mx-auto mb-10 max-w-[680px] text-center sm:mb-14">
-            <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#078c91]">{t('Designed around clarity')}</p>
-            <h2 className="mt-4 text-[clamp(2rem,5vw,3.6rem)] font-semibold leading-[1.08] tracking-[-.045em] text-[#102b4e]">{t('A more organised view of your money.')}</h2>
-            <p className="mx-auto mt-4 max-w-[590px] text-[14px] leading-7 text-[#718296]">{t('The essentials are easier to follow when your supported wallets and account records sit in one well-structured place.')}</p>
+      <section id="features" className="mx-auto grid max-w-[1320px] gap-7 px-4 py-10 scroll-mt-24 sm:gap-9 sm:px-6 sm:py-14 lg:grid-cols-[.8fr_1.2fr] lg:px-12 lg:py-20">
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#528f95] sm:text-[10px]">{t('A clearer view of your account')}</p>
+          <h2 className="bank-display mt-3 max-w-[450px] text-[32px] font-semibold leading-[1.08] text-[#17304f] sm:mt-4 sm:text-[52px]">{t('Your balances.')}<br />{t('Your ledger.')}</h2>
+        </div>
+        <div data-testid="landing-feature-grid" className="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3 lg:gap-8">
+          <FeatureBlock number="01" title={t('See each currency clearly')} copy={t('Review available, pending and reserved amounts separately in each Globus wallet.')} />
+          <FeatureBlock number="02" title={t('Follow account entries')} copy={t('Search internal Globus ledger activity by currency, description or transaction reference.')} />
+          <div className="sm:col-span-2 lg:col-span-1">
+            <FeatureBlock number="03" title={t('Keep a clear record')} copy={t('Every entry has a reference, status and timestamp for straightforward review.')} />
           </div>
-          <div data-testid="landing-feature-grid" className="grid gap-4 md:grid-cols-3">
-            <article className="dutstar-feature-card rounded-2xl border border-[#e2eaf0] bg-white p-6 shadow-[0_8px_26px_rgba(21,48,78,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(21,48,78,.09)] sm:p-7"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#eaf5f5] text-[#087f87]"><WalletCards size={20} /></span><p className="mt-6 text-[9px] font-bold uppercase tracking-[.18em] text-[#8a9aaa]">01 / {t('Wallets')}</p><h3 className="mt-2 text-[17px] font-bold text-[#203b59]">{t('See supported currencies clearly')}</h3><p className="mt-3 text-[12px] leading-6 text-[#718296]">{t('Review the balances and status of your available currency wallets from a single account overview.')}</p></article>
-            <article className="dutstar-feature-card rounded-2xl border border-[#e2eaf0] bg-white p-6 shadow-[0_8px_26px_rgba(21,48,78,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(21,48,78,.09)] sm:p-7"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#edf2fb] text-[#285e9c]"><History size={20} /></span><p className="mt-6 text-[9px] font-bold uppercase tracking-[.18em] text-[#8a9aaa]">02 / {t('Activity')}</p><h3 className="mt-2 text-[17px] font-bold text-[#203b59]">{t('Follow every account entry')}</h3><p className="mt-3 text-[12px] leading-6 text-[#718296]">{t('Find recorded activity with useful references, dates and status information for easier review.')}</p></article>
-            <article className="dutstar-feature-card rounded-2xl border border-[#e2eaf0] bg-white p-6 shadow-[0_8px_26px_rgba(21,48,78,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(21,48,78,.09)] sm:p-7"><span className="grid h-11 w-11 place-items-center rounded-xl bg-[#fbf4e6] text-[#a17a2d]"><ShieldCheck size={20} /></span><p className="mt-6 text-[9px] font-bold uppercase tracking-[.18em] text-[#8a9aaa]">03 / {t('Account access')}</p><h3 className="mt-2 text-[17px] font-bold text-[#203b59]">{t('A considered sign-in experience')}</h3><p className="mt-3 text-[12px] leading-6 text-[#718296]">{t('Access your private workspace through the configured Clerk authentication experience.')}</p></article>
-          </div>
-        </section>
-
-        <section id="banking-portfolio" className="mx-auto max-w-[1320px] scroll-mt-24 px-5 py-12 sm:px-8 sm:py-16 lg:px-12 lg:py-20">
-          <div className="mb-9 flex flex-col gap-4 sm:mb-12 sm:flex-row sm:items-end sm:justify-between">
-            <div className="max-w-[700px]">
-              <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#078c91]">{t('The DUTSTAR experience')}</p>
-              <h2 className="mt-3 text-[clamp(2rem,5vw,3.4rem)] font-semibold leading-[1.08] tracking-[-.045em] text-[#102b4e]">{t('A closer look at modern banking.')}</h2>
-              <p className="mt-4 max-w-[620px] text-[14px] leading-7 text-[#718296]">{t('Explore the digital banking experience through a curated collection of financial services, thoughtful design and secure account access.')}</p>
-            </div>
-            <span className="inline-flex w-fit items-center gap-2 rounded-full border border-[#dce8e9] bg-white px-3.5 py-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#527b80] shadow-sm"><ShieldCheck size={13} /> {t('Built around clarity and control')}</span>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <article className="group relative min-h-[290px] overflow-hidden rounded-[22px] border border-[#dfe7ec] bg-[#102b4e] shadow-[0_12px_32px_rgba(20,48,78,.08)]">
-              <img src="https://images.unsplash.com/photo-1556740738-b6a63e27c4df?auto=format&fit=crop&w=900&q=85" alt={t('Customer using a payment card at a modern point of sale')} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-85 transition duration-700 group-hover:scale-105 group-hover:opacity-95" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#071b38]/95 via-[#071b38]/15 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-5 text-white"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#9de3dc]">01 / {t('Everyday banking')}</p><h3 className="mt-2 text-[19px] font-semibold tracking-tight">{t('A simpler way to manage money')}</h3><p className="mt-2 text-[11px] leading-5 text-white/75">{t('A clear digital view of your supported wallets and account activity.')}</p></div>
-            </article>
-            <article className="group relative min-h-[290px] overflow-hidden rounded-[22px] border border-[#dfe7ec] bg-[#102b4e] shadow-[0_12px_32px_rgba(20,48,78,.08)]">
-              <img src="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=85" alt={t('Contemporary financial district architecture')} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-85 transition duration-700 group-hover:scale-105 group-hover:opacity-95" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#071b38]/95 via-[#071b38]/15 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-5 text-white"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#9de3dc]">02 / {t('Global perspective')}</p><h3 className="mt-2 text-[19px] font-semibold tracking-tight">{t('A world of currency options')}</h3><p className="mt-2 text-[11px] leading-5 text-white/75">{t('Follow supported currency records in one organised workspace.')}</p></div>
-            </article>
-            <article className="group relative min-h-[290px] overflow-hidden rounded-[22px] border border-[#dfe7ec] bg-[#102b4e] shadow-[0_12px_32px_rgba(20,48,78,.08)]">
-              <img src="https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=900&q=85" alt={t('Financial analytics dashboard on a computer screen')} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-85 transition duration-700 group-hover:scale-105 group-hover:opacity-95" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#071b38]/95 via-[#071b38]/15 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-5 text-white"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#9de3dc]">03 / {t('Financial insight')}</p><h3 className="mt-2 text-[19px] font-semibold tracking-tight">{t('Your finances, in perspective')}</h3><p className="mt-2 text-[11px] leading-5 text-white/75">{t('Keep financial information and personal records easier to review.')}</p></div>
-            </article>
-            <article className="group relative min-h-[290px] overflow-hidden rounded-[22px] border border-[#dfe7ec] bg-[#102b4e] shadow-[0_12px_32px_rgba(20,48,78,.08)]">
-              <img src="https://images.unsplash.com/photo-1555949963-ff9fe0c870eb?auto=format&fit=crop&w=900&q=85" alt={t('Digital security and software engineering workspace')} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-85 transition duration-700 group-hover:scale-105 group-hover:opacity-95" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#071b38]/95 via-[#071b38]/15 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-5 text-white"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#9de3dc]">04 / {t('Digital confidence')}</p><h3 className="mt-2 text-[19px] font-semibold tracking-tight">{t('Security at the centre')}</h3><p className="mt-2 text-[11px] leading-5 text-white/75">{t('A considered account experience with secure sign-in and private access.')}</p></div>
-            </article>
-          </div>
-          <p className="mt-4 text-center text-[9px] leading-4 text-[#8a98a6]">{t('Illustrative imagery. Available features and supported services are subject to account eligibility and applicable terms.')}</p>
-        </section>
-
-        <section className="mx-5 mb-14 overflow-hidden rounded-[26px] bg-gradient-to-br from-[#081d42] via-[#0d3769] to-[#087d88] px-6 py-9 text-white shadow-[0_24px_60px_rgba(8,34,70,.18)] sm:mx-8 sm:mb-20 sm:px-12 sm:py-12 lg:mx-auto lg:max-w-[1280px] lg:px-16 lg:py-16">
-          <div className="grid items-center gap-8 md:grid-cols-[1fr_auto]">
-            <div className="max-w-[700px]"><p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#9fe1dc]">{t('Your next step')}</p><h2 className="mt-3 text-[clamp(1.8rem,4vw,3.2rem)] font-semibold leading-[1.08] tracking-[-.04em]">{t('Bring your account records into better view.')}</h2><p className="mt-4 max-w-[590px] text-[13px] leading-6 text-white/70">{t('Sign in to review your own wallet information and account activity, or create an account to get started.')}</p></div>
-            <Link href={isSignedIn ? '/dashboard' : '/sign-up'} className="group inline-flex min-h-12 items-center justify-center gap-3 rounded-xl bg-[#e9bd4b] px-6 py-3.5 text-[12px] font-bold text-[#10294c] shadow-lg transition duration-300 hover:-translate-y-1 hover:bg-[#f4cf70]">{isSignedIn ? t('Open your workspace') : t('Get started with DUTSTAR')}<ArrowRight size={16} className="transition-transform duration-300 group-hover:translate-x-1" /></Link>
-          </div>
-        </section>
-      </main>
-
-            <footer className="border-t border-[#e1e7ec] bg-white">
+        </div>
+      </section>
+      <section className="mx-3 mb-10 rounded-[22px] bg-[#132f51] px-4 py-7 text-white sm:mx-10 sm:mb-16 sm:rounded-[28px] sm:px-12 sm:py-12 lg:mx-auto lg:max-w-[1240px] lg:px-16 lg:py-16">
+        <div className="grid items-center gap-5 sm:gap-8 md:grid-cols-[1fr_auto]">
+          <div><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#a6d5d8] sm:text-[10px]">{t('Make your next step clearer')}</p><h2 className="bank-display mt-2 max-w-[640px] text-[25px] font-semibold leading-tight sm:mt-3 sm:text-[45px]">{t('Your Globus account workspace, ready to use.')}</h2></div>
+          <Link href="/sign-up" className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#d5b765] px-5 py-3 text-[11px] font-bold text-[#17304d] hover:bg-[#e0c879] sm:gap-3 sm:px-6 sm:py-4 sm:text-[13px]">{t('Create your account')} <ArrowRight size={15} /></Link>
+        </div>
+      </section>
+      <footer className="border-t border-[#e1e7ec] bg-white">
         <div className="mx-auto flex max-w-[1320px] flex-col gap-5 px-6 py-8 text-[11px] text-[#76869a] sm:flex-row sm:items-center sm:justify-between lg:px-12">
-          <p>{t('© {year} DUTSTAR. A multi-currency software platform.', { year: new Date().getFullYear() })}</p>
+          <p>{t('© {year} Globus. A multi-currency software platform.', { year: new Date().getFullYear() })}</p>
           <div className="flex flex-wrap gap-x-5 gap-y-2"><Link href="/fees">{t('Fees')}</Link><Link href="/contact">{t('Contact')}</Link></div>
         </div>
       </footer>
@@ -290,27 +270,12 @@ export function DashboardPage() {
   if (query.isError) return <Failure title={t('Your overview isn’t available')} retry={() => query.refetch()} />;
   return (
     <div data-testid="dashboard-workspace" className="flex min-h-full w-full flex-col">
-      {!dash?.profile.profileSetupComplete && (
-        <section
-          role="status"
-          data-testid="dashboard-incomplete-profile-notice"
-          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d9e5ef] bg-white px-4 py-3 text-[12px] text-[#40566e]"
-        >
-          <div className="min-w-0">
-            <p className="font-semibold text-[#183653]">{t('Your dashboard is ready')}</p>
-            <p className="mt-1">{t('You can use your dashboard now. Complete your profile when convenient to enable account features that require additional details.')}</p>
-          </div>
-          <Link href="/profile" data-testid="link-complete-dashboard-profile" className="shrink-0 rounded-lg bg-[#173b62] px-3 py-2 font-semibold text-white hover:bg-[#214c76]">
-            {t('Complete profile')}
-          </Link>
-        </section>
-      )}
       {dash?.profile.testingMode && <div role="status" data-testid="dashboard-testing-mode-warning" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-[#ead9a8] bg-[#fff9e9] px-3.5 py-2.5 text-[10px] leading-4 text-[#765e2d]">
         <ShieldCheck size={14} className="shrink-0" />
         <p className="min-w-0 flex-1"><strong className="font-bold">{t('Testing Mode')}</strong> · {t('Private Vault is inactive. Set it up and choose a subscription to unlock its services.')}</p>
         <Link href="/private-vault" data-testid="link-dashboard-setup-vault" className="shrink-0 font-bold text-[#315f63] underline underline-offset-2">{t('Set up Private Vault')}</Link>
       </div>}
-      <section data-testid="dashboard-sticky-balance" className="balance-panel sticky top-0 z-10 min-w-0 w-full overflow-hidden rounded-[16px] p-3 text-white sm:p-3.5">
+      <section data-testid="dashboard-sticky-balance" className="balance-panel sticky top-0 z-10 min-w-0 self-start overflow-hidden rounded-[16px] p-3 text-white sm:p-3.5">
           <div className="absolute -right-10 -top-12 h-48 w-48 rounded-full border border-white/[.08]" />
           <div className="absolute -right-2 -top-5 h-32 w-32 rounded-full border border-white/[.08]" />
           <div className="relative flex items-start justify-between gap-4">
@@ -376,7 +341,7 @@ export function DashboardPage() {
             <Link href={currencyActionHref('/transactions', actionCurrency)} aria-label={t('View all activity')} className="inline-flex shrink-0 items-center gap-1 text-[9px] font-bold text-[#397d83]">{t('View all')} <ChevronRight size={12} /></Link>
           </div>
           <div className="min-w-0">
-            {recentTransactions.length ? <TransactionList transactions={recentTransactions.slice(0, 3)} showReceipt={false} /> : <EmptyState title={t('Nothing recorded yet')} text={t('Your latest DUTSTAR ledger entries will appear here.')} />}
+            {recentTransactions.length ? <TransactionList transactions={recentTransactions.slice(0, 3)} showReceipt={false} /> : <EmptyState title={t('Nothing recorded yet')} text={t('Your latest Globus ledger entries will appear here.')} />}
           </div>
         </section>
       </div>
@@ -391,7 +356,7 @@ export function WalletsPage() {
   if (query.isError) return <Failure title="Wallets could not be loaded" retry={() => query.refetch()} />;
   return (
     <>
-      <PageHeading eyebrow="DUTSTAR account" title="Your wallets" subtitle="A separate record for each currency. Available, pending and reserved amounts stay distinct." />
+      <PageHeading eyebrow="Globus account" title="Your wallets" subtitle="A separate record for each currency. Available, pending and reserved amounts stay distinct." />
       <div data-testid="wallet-list" className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {(query.data ?? []).map((wallet) => (
           <Link key={wallet.id} href={`/wallets/${encodeURIComponent(wallet.id)}`} aria-label={`View ${wallet.currency} wallet details`} className="group block min-w-0 rounded-[20px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#65a4a7] focus-visible:ring-offset-2">
@@ -425,7 +390,7 @@ export function WalletDetailsPage() {
   }
   const profile = profileQuery.data;
   const reference = walletReferenceValue(profile.customerId, wallet);
-  const accountHolder = [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'DUTSTAR member';
+  const accountHolder = [profile.firstName, profile.lastName].filter(Boolean).join(' ') || 'Globus member';
   const copyReference = async () => {
     try {
       await navigator.clipboard.writeText(reference);
@@ -446,13 +411,13 @@ export function WalletDetailsPage() {
           <div className="relative flex h-full flex-col justify-between">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5">
-                <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="" className="h-10 w-12 object-contain" />
-                <span className="text-[10px] font-extrabold tracking-[.13em]">DUTSTAR<br /><span className="text-[8px] tracking-[.3em] text-[#a47b25]">BANK</span></span>
+                <img src={`${import.meta.env.BASE_URL}globus-mark-transparent.png`} alt="" className="h-10 w-12 object-contain" />
+                <span className="text-[10px] font-extrabold tracking-[.13em]">GLOBUS<br /><span className="text-[8px] tracking-[.3em] text-[#a47b25]">BANK</span></span>
               </div>
               <span className="rounded-full border border-white/70 bg-white/45 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[.1em]">{humanize(wallet.status)}</span>
             </div>
             <div>
-              <p className="text-[8px] font-bold uppercase tracking-[.18em] text-[#62828c]">DUTSTAR wallet · {wallet.currency}</p>
+              <p className="text-[8px] font-bold uppercase tracking-[.18em] text-[#62828c]">Globus wallet · {wallet.currency}</p>
               <p className="bank-display mt-1 text-[23px] font-semibold tracking-[-.04em] sm:text-[30px]">{currencyNames[wallet.currency]}</p>
               <p className="mt-3 text-[9px] font-bold uppercase tracking-[.16em] text-[#62828c]">Account holder</p>
               <p className="mt-1 truncate text-[13px] font-semibold">{accountHolder}</p>
@@ -469,12 +434,12 @@ export function WalletDetailsPage() {
             <div className="flex justify-between gap-3 py-2.5 text-[10px]"><dt className="text-[#8291a0]">Customer ID</dt><dd className="font-mono font-semibold text-[#3b5169]">{profile.customerId}</dd></div>
             <div className="flex justify-between gap-3 py-2.5 text-[10px]"><dt className="text-[#8291a0]">Currency</dt><dd className="font-semibold text-[#3b5169]">{wallet.currency} · {currencyNames[wallet.currency]}</dd></div>
             <div className="py-2.5 text-[10px]">
-              <dt className="text-[#8291a0]">Unique DUTSTAR wallet reference</dt>
+              <dt className="text-[#8291a0]">Unique Globus wallet reference</dt>
               <dd data-testid="wallet-account-reference" className="mt-1 break-all font-mono font-semibold leading-5 text-[#294763]">{reference}</dd>
             </div>
           </dl>
           <button type="button" onClick={copyReference} data-testid="button-copy-wallet-reference" className="mt-2 inline-flex h-9 items-center gap-2 rounded-lg border border-[#dfe6eb] px-3 text-[9px] font-bold text-[#355570] hover:bg-[#f5f8f9]"><Copy size={13} />{copied ? 'Copied' : 'Copy reference'}</button>
-          <p data-testid="wallet-detail-reference-disclosure" className="mt-3 rounded-lg bg-[#f5f8f8] px-3 py-2 text-[9px] leading-4 text-[#71858b]">This reference identifies your wallet inside DUTSTAR; it is not a bank account or payment destination.</p>
+          <p data-testid="wallet-detail-reference-disclosure" className="mt-3 rounded-lg bg-[#f5f8f8] px-3 py-2 text-[9px] leading-4 text-[#71858b]">This reference identifies your wallet inside Globus; it is not a bank account or payment destination.</p>
         </section>
         <section className="rounded-[20px] border border-[#e1e8ee] bg-white p-4 sm:p-5 xl:col-span-2">
           <p className="text-[9px] font-bold uppercase tracking-[.15em] text-[#548d92]">Current balances</p>
@@ -500,9 +465,9 @@ function WalletReference({ customerId, wallet }: { customerId: string; wallet: W
   const reference = walletReferenceValue(customerId, wallet);
   return (
     <div className="min-w-0 rounded-xl border border-[#e0e8ed] bg-white px-3 py-2.5">
-      <p className="text-[8px] font-bold uppercase tracking-[.12em] text-[#7c8c99]">DUTSTAR wallet reference</p>
+      <p className="text-[8px] font-bold uppercase tracking-[.12em] text-[#7c8c99]">Globus wallet reference</p>
       <p className="mt-1 break-all font-mono text-[9px] font-semibold leading-4 text-[#294763]">{reference}</p>
-      <p className="mt-1 text-[8px] leading-3.5 text-[#8794a1]">This identifies the wallet inside DUTSTAR; it is not a bank account or payment destination.</p>
+      <p className="mt-1 text-[8px] leading-3.5 text-[#8794a1]">This identifies the wallet inside Globus; it is not a bank account or payment destination.</p>
     </div>
   );
 }
@@ -522,13 +487,13 @@ export function TransactionsPage() {
   const query = useListBankTransactions(params, { query: { queryKey: getListBankTransactionsQueryKey(params) } });
   return (
     <>
-      <PageHeading eyebrow="DUTSTAR account ledger" title="Activity" subtitle="A searchable history of entries recorded in your DUTSTAR account." />
+      <PageHeading eyebrow="Globus account ledger" title="Activity" subtitle="A searchable history of entries recorded in your Globus account." />
       <div className="mt-5 grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
         <label className="relative min-w-0"><Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8695a5]" /><input aria-label="Search transactions" data-testid="input-transaction-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search description or reference" className="h-11 w-full rounded-xl border border-[#dfe6ec] bg-white pl-10 pr-3 text-[12px] outline-none transition focus:border-[#6aa6aa]" /></label>
         <select aria-label="Filter by currency" data-testid="select-transaction-currency" value={currency} onChange={event => setCurrency(event.target.value)} className="h-11 min-w-0 rounded-xl border border-[#dfe6ec] bg-white px-3 text-[12px] text-[#435872] outline-none focus:border-[#6aa6aa]"><option value="">All currencies</option>{historicalCurrencies.map(item => <option key={item} value={item}>{item} · {currencyNames[item]}</option>)}</select>
       </div>
       <section data-testid="transaction-history" className="mt-4 overflow-hidden rounded-[18px] border border-[#e1e8ee] bg-white">
-        <div className="flex items-center justify-between gap-3 border-b border-[#edf0f3] px-4 py-3 sm:px-5"><div><p className="text-[12px] font-bold text-[#28405c]">Transaction history</p><p className="mt-0.5 text-[9px] text-[#8291a1]">DUTSTAR ledger entries</p></div><span className="shrink-0 rounded-full bg-[#f3f6f7] px-2.5 py-1 text-[9px] font-semibold text-[#718397]">{query.data?.length ?? 0} entries</span></div>
+        <div className="flex items-center justify-between gap-3 border-b border-[#edf0f3] px-4 py-3 sm:px-5"><div><p className="text-[12px] font-bold text-[#28405c]">Transaction history</p><p className="mt-0.5 text-[9px] text-[#8291a1]">Globus ledger entries</p></div><span className="shrink-0 rounded-full bg-[#f3f6f7] px-2.5 py-1 text-[9px] font-semibold text-[#718397]">{query.data?.length ?? 0} entries</span></div>
         {query.isLoading ? <ListSkeleton /> : query.isError ? <Failure title="Transaction history isn’t available" retry={() => query.refetch()} /> : query.data?.length ? <TransactionList transactions={query.data} /> : <EmptyState title="No matching activity" text="Try a different search or check back when an account transaction is recorded." />}
       </section>
     </>
@@ -582,12 +547,12 @@ export function SendPage() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageHeading eyebrow="Internal ledger" title="Send to a DUTSTAR member" subtitle="Transfers update both members’ DUTSTAR ledger wallets. No outside account is contacted." />
+        <PageHeading eyebrow="Internal ledger" title="Send to a Globus member" subtitle="Transfers update both members’ Globus ledger wallets. No outside account is contacted." />
         <Link href="/transfer" className="mb-1 inline-flex items-center gap-2 rounded-xl border border-[#d8e4e9] bg-white px-4 py-2.5 text-[10px] font-bold text-[#365771] hover:bg-[#f4f8f9]"><ArrowLeftRight size={14} /> International transfer request</Link>
       </div>
       <div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <form onSubmit={submit} className="rounded-[22px] border border-[#e1e8ee] bg-white p-5 sm:p-8">
-          <div className="mb-7 flex gap-3 rounded-xl border border-[#d9e9e9] bg-[#f0f8f8] p-4 text-[11px] leading-5 text-[#497b80]"><ShieldCheck size={17} className="mt-0.5 shrink-0" /><span><b className="text-[#2d646a]">Internal member transfer</b><br />The sender’s and recipient’s DUTSTAR ledgers are updated together. This does not send money to a bank or outside account.</span></div>
+          <div className="mb-7 flex gap-3 rounded-xl border border-[#d9e9e9] bg-[#f0f8f8] p-4 text-[11px] leading-5 text-[#497b80]"><ShieldCheck size={17} className="mt-0.5 shrink-0" /><span><b className="text-[#2d646a]">Internal member transfer</b><br />The sender’s and recipient’s Globus ledgers are updated together. This does not send money to a bank or outside account.</span></div>
           <div className="space-y-5">
             <Field label="Recipient email"><input required type="email" value={recipientEmail} onChange={event => setRecipientEmail(event.target.value)} placeholder="name@example.com" className={inputClass} /></Field>
             <div className="grid gap-5 sm:grid-cols-2">
@@ -599,13 +564,13 @@ export function SendPage() {
           </div>
           {profileQuery.data?.transactionPinConfigured === false && <p className="mt-4 rounded-lg border border-[#eadfbe] bg-[#fbf7eb] px-4 py-3 text-[10px] leading-5 text-[#806b3d]">Set up your transaction PIN in <Link href="/profile" className="font-bold underline">Profile</Link> before sending a transfer.</p>}
           {(message || hasError) && <p role="alert" className="mt-5 rounded-lg bg-[#fff1ef] px-4 py-3 text-[11px] text-[#a24940]">{message || 'Please check the transfer details and try again.'}</p>}
-          {success && <div role="status" className="mt-5 rounded-xl border border-[#cfe5db] bg-[#f1f8f4] p-4 text-[12px] text-[#417461]"><p className="font-bold">Member transfer recorded</p><p className="mt-1">Reference {success.reference} · {humanize(success.status)}</p><p className="mt-1">The recipient’s DUTSTAR wallet was credited. No outside account was involved.</p><button type="button" onClick={() => setReceipt(success)} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[#bfd8cc] bg-white px-3 py-2 text-[10px] font-bold text-[#3d725d] hover:bg-[#f7fbf8]"><FileText size={14} /> View receipt</button></div>}
+          {success && <div role="status" className="mt-5 rounded-xl border border-[#cfe5db] bg-[#f1f8f4] p-4 text-[12px] text-[#417461]"><p className="font-bold">Member transfer recorded</p><p className="mt-1">Reference {success.reference} · {humanize(success.status)}</p><p className="mt-1">The recipient’s Globus wallet was credited. No outside account was involved.</p><button type="button" onClick={() => setReceipt(success)} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[#bfd8cc] bg-white px-3 py-2 text-[10px] font-bold text-[#3d725d] hover:bg-[#f7fbf8]"><FileText size={14} /> View receipt</button></div>}
           <button disabled={pending || transactionPin.length !== 6 || !recipientEmail.trim() || !amount || Number(amount) <= 0 || Number(amount) > available} className="mt-7 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#142f51] text-[12px] font-bold text-white transition hover:bg-[#1b4269] disabled:cursor-not-allowed disabled:opacity-50">{pending ? 'Sending…' : 'Send internal transfer'} <ArrowRight size={15} /></button>
         </form>
         <aside className="rounded-[22px] bg-[#eaf0f4] p-6">
           <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#638092]">Ledger transfer</p>
-          <h2 className="bank-display mt-3 text-[23px] font-semibold leading-tight text-[#213a55]">Transfer between active DUTSTAR member wallets.</h2>
-          <ul className="mt-5 space-y-4 text-[11px] leading-5 text-[#60748a]"><li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#43888b]" /> Both accounts must be active DUTSTAR members.</li><li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#43888b]" /> Transfers are posted to both members’ ledgers in one database transaction.</li><li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#43888b]" /> DUTSTAR does not contact banks or move outside funds.</li></ul>
+          <h2 className="bank-display mt-3 text-[23px] font-semibold leading-tight text-[#213a55]">Transfer between active Globus member wallets.</h2>
+          <ul className="mt-5 space-y-4 text-[11px] leading-5 text-[#60748a]"><li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#43888b]" /> Both accounts must be active Globus members.</li><li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#43888b]" /> Transfers are posted to both members’ ledgers in one database transaction.</li><li className="flex gap-2"><Check size={15} className="mt-0.5 shrink-0 text-[#43888b]" /> Globus does not contact banks or move outside funds.</li></ul>
         </aside>
       </div>
       {receipt && <ReceiptDialog transaction={receipt} onClose={() => setReceipt(null)} />}
@@ -770,7 +735,7 @@ export function ProviderRequestPage({ type }: { type: 'deposit' | 'withdrawal' }
     );
   }
   if (type === 'deposit') {
-    const accountHolder = [profileQuery.data?.firstName, profileQuery.data?.lastName].filter(Boolean).join(' ') || 'DUTSTAR member';
+    const accountHolder = [profileQuery.data?.firstName, profileQuery.data?.lastName].filter(Boolean).join(' ') || 'Globus member';
     const walletReference = selectedWallet ? walletReferenceValue(profileQuery.data?.customerId ?? '', selectedWallet) : '';
     const copyWalletReference = async () => {
       if (!walletReference) return;
@@ -825,7 +790,7 @@ export function ProviderRequestPage({ type }: { type: 'deposit' | 'withdrawal' }
               <div className="relative isolate min-h-[174px] overflow-hidden rounded-[18px] bg-gradient-to-br from-[#18375d] via-[#15506c] to-[#147078] p-4 text-white shadow-[0_12px_28px_rgba(20,47,81,.18)] sm:min-h-[184px] sm:p-5">
                 <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-12 h-44 w-44 rounded-full border border-white/10 before:absolute before:inset-4 before:rounded-full before:border before:border-[#dfc477]/35 after:absolute after:inset-10 after:rounded-full after:border after:border-white/10" />
                 <div className="relative flex items-start justify-between gap-4">
-                  <div><p className="text-[12px] font-extrabold tracking-[.12em]">DUTSTAR</p><p className="mt-0.5 text-[7px] font-bold tracking-[.32em] text-[#e0c77d]">BANK</p></div>
+                  <div><p className="text-[12px] font-extrabold tracking-[.12em]">GLOBUS</p><p className="mt-0.5 text-[7px] font-bold tracking-[.32em] text-[#e0c77d]">BANK</p></div>
                   <div className="text-right"><p className="text-[8px] font-bold uppercase tracking-[.14em] text-white/75">Wallet card</p><p className="mt-1 text-[11px] font-bold">{selectedWallet.currency} wallet</p></div>
                 </div>
                 <div className="relative mt-5 flex items-center gap-2.5">
@@ -1165,7 +1130,7 @@ export function ProfilePage() {
                 {user?.imageUrl ? <img src={user.imageUrl} alt="Your profile" className="h-full w-full object-cover" /> : (user?.firstName?.[0] ?? profile?.email?.[0] ?? 'G').toUpperCase()}
               </div>
               <div className="min-w-0">
-                <p className="truncate text-[12px] font-bold text-[#29425c]">{[profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'DUTSTAR member'}</p>
+                <p className="truncate text-[12px] font-bold text-[#29425c]">{[profile?.firstName, profile?.lastName].filter(Boolean).join(' ') || 'Globus member'}</p>
                 <p className="truncate text-[9px] text-[#7e8d9c]">{profile?.email}</p>
               </div>
             </div>
@@ -1174,7 +1139,7 @@ export function ProfilePage() {
             </label>
             <input id="profile-photo-upload" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={uploadProfilePhoto} disabled={photoPending} />
           </div>
-          <p className="mt-2 text-[8px] text-[#8794a2]">JPG, PNG or WebP · up to 5 MB. Your photo appears across DUTSTAR.</p>
+          <p className="mt-2 text-[8px] text-[#8794a2]">JPG, PNG or WebP · up to 5 MB. Your photo appears across Globus.</p>
           {photoMessage && <p role="status" className="mt-2 rounded-lg bg-[#f0f8f4] px-3 py-2 text-[9px] text-[#41755f]">{photoMessage}</p>}
           {photoError && <p role="alert" className="mt-2 rounded-lg bg-[#fff1ef] px-3 py-2 text-[9px] text-[#a24940]">{photoError}</p>}
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -1207,22 +1172,36 @@ export function ProfilePage() {
           </section>
           <button type="button" onClick={() => setProfileTab('details')} className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-[#173858] px-4 text-[9px] font-bold text-white hover:bg-[#1b4269]">Review personal details <ArrowRight size={12} /></button>
         </section>}
-        {profileTab === 'details' && <form onSubmit={submit} className="rounded-[18px] border border-[#e1e8ee] bg-white p-4 sm:p-5" data-testid="profile-details-edit-form">
-          <div className="mb-3"><h2 className="text-[12px] font-bold text-[#29425c]">Personal details</h2><p className="mt-1 text-[9px] text-[#7c8b9a]">Keep your personal information up to date. Changes are saved securely to your existing DUTSTAR account.</p></div>
+        {profileTab === 'details' && (profile.profileSetupComplete ? <section className="rounded-[18px] border border-[#e1e8ee] bg-white p-4 sm:p-5" data-testid="profile-details-readonly">
+          <div className="mb-3"><h2 className="text-[12px] font-bold text-[#29425c]">Personal details</h2><p className="mt-1 text-[9px] text-[#7c8b9a]">These details are read-only after initial setup. Contact an administrator to request a correction.</p></div>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <div className="min-w-0 rounded-xl bg-[#f7f9fa] p-3" data-testid="profile-details-username">
+              <dt className="text-[8px] font-bold uppercase tracking-[.1em] text-[#8291a0]">{t('Username')}</dt>
+              <dd className={`mt-1 break-words text-[10px] font-semibold ${user?.username ? 'text-[#40566e]' : 'text-[#a07855]'}`}>{formatCustomerProfileValue(user?.username) === 'Missing' ? t('Missing') : formatCustomerProfileValue(user?.username)}</dd>
+            </div>
+            {customerProfileFieldLabels.map(([key, label]) => {
+              const value = profile[key];
+              const provided = typeof value === 'string' && value.trim().length > 0;
+              return <div key={key} className="min-w-0 rounded-xl bg-[#f7f9fa] p-3"><dt className="text-[8px] font-bold uppercase tracking-[.1em] text-[#8291a0]">{t(label)}</dt><dd className={`mt-1 break-words text-[10px] font-semibold ${provided ? 'text-[#40566e]' : 'text-[#a07855]'}`}>{formatCustomerProfileValue(value) === 'Missing' ? t('Missing') : formatCustomerProfileValue(value)}</dd></div>;
+            })}
+          </dl>
+          <p className="mt-3 text-[9px] text-[#7c8b9a]">Email address · {profile.email}</p>
+        </section> : <form onSubmit={submit} className="rounded-[18px] border border-[#e1e8ee] bg-white p-4 sm:p-5">
+          <div className="mb-3"><h2 className="text-[12px] font-bold text-[#29425c]">Complete your personal details</h2><p className="mt-1 text-[9px] text-[#7c8b9a]">This initial setup can be completed once. Later changes require an administrator.</p></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="First name"><input required maxLength={80} value={firstName} onChange={event => setFirstName(event.target.value)} className={inputClass} /></Field>
             <Field label="Last name"><input required maxLength={80} value={lastName} onChange={event => setLastName(event.target.value)} className={inputClass} /></Field>
-            <Field label="Address"><textarea maxLength={1024} value={address} onChange={event => setAddress(event.target.value)} className={`${inputClass} min-h-[72px] resize-y py-2`} placeholder="Enter your address" /></Field>
-            <Field label="Phone number"><input maxLength={1024} value={phone} onChange={event => setPhone(event.target.value)} className={inputClass} placeholder="Enter your phone number" /></Field>
-            <Field label="Country of origin"><input maxLength={1024} value={country} onChange={event => setCountry(event.target.value)} className={inputClass} placeholder="Enter your country" /></Field>
-            <Field label="City of origin"><input maxLength={1024} value={cityOfOrigin} onChange={event => setCityOfOrigin(event.target.value)} className={inputClass} placeholder="Enter your city" /></Field>
+            <Field label="Address"><textarea maxLength={1024} value={address} onChange={event => setAddress(event.target.value)} className={`${inputClass} min-h-[72px] resize-y py-2`} placeholder="Missing" /></Field>
+            <Field label="Phone number"><input maxLength={1024} value={phone} onChange={event => setPhone(event.target.value)} className={inputClass} placeholder="Missing" /></Field>
+            <Field label="Country of origin"><input maxLength={1024} value={country} onChange={event => setCountry(event.target.value)} className={inputClass} placeholder="Missing" /></Field>
+            <Field label="City of origin"><input maxLength={1024} value={cityOfOrigin} onChange={event => setCityOfOrigin(event.target.value)} className={inputClass} placeholder="Missing" /></Field>
             <Field label="Date of birth"><input type="date" value={dateOfBirth} onChange={event => setDateOfBirth(event.target.value)} className={inputClass} /></Field>
-            <Field label="Occupation / employment status"><input maxLength={1024} value={occupation} onChange={event => setOccupation(event.target.value)} className={inputClass} placeholder="Enter your occupation" /></Field>
+            <Field label="Occupation / employment status"><input maxLength={1024} value={occupation} onChange={event => setOccupation(event.target.value)} className={inputClass} placeholder="Missing" /></Field>
             <Field label="Email address"><input disabled value={profile?.email ?? ''} className={`${inputClass} bg-[#f4f7f9] text-[#8190a0]`} /></Field>
           </div>
-          {note && <p role={note.startsWith('Profile saved') ? 'status' : 'alert'} className={`mt-3 rounded-lg px-3 py-2 text-[9px] ${note.startsWith('Profile saved') ? 'bg-[#f0f8f4] text-[#41755f]' : 'bg-[#fff1ef] text-[#a24940]'}`}>{note}</p>}
-          <button type="submit" disabled={update.isPending} className="mt-3 h-9 rounded-lg bg-[#142f51] px-4 text-[9px] font-bold text-white hover:bg-[#1b4269] disabled:cursor-not-allowed disabled:opacity-45">{update.isPending ? 'Saving profile…' : 'Save changes'}</button>
-        </form>}
+          {note && <p role="status" className={`mt-3 rounded-lg px-3 py-2 text-[9px] ${note.startsWith('Profile saved') ? 'bg-[#f0f8f4] text-[#41755f]' : 'bg-[#fff1ef] text-[#a24940]'}`}>{note}</p>}
+          <button disabled={update.isPending} className="mt-3 h-9 rounded-lg bg-[#142f51] px-4 text-[9px] font-bold text-white hover:bg-[#1b4269] disabled:cursor-not-allowed disabled:opacity-45">{update.isPending ? 'Saving profile…' : 'Save profile'}</button>
+        </form>)}
         {profileTab === 'security' && <section id="transaction-security" className="rounded-[18px] border border-[#e1e8ee] bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1386,7 +1365,7 @@ export function AdminPage() {
   const updateTransactionStatus = useUpdateAdminTransactionStatus();
   const upsertExchangeRate = useUpsertBankExchangeRate();
   if (access.isLoading) return <PageSkeleton />;
-  if (access.isError || !access.data?.allowed) return <Failure title="Operations access is restricted" text="This area is only available to authorized DUTSTAR operations staff." retry={() => access.refetch()} />;
+  if (access.isError || !access.data?.allowed) return <Failure title="Operations access is restricted" text="This area is only available to authorized Globus operations staff." retry={() => access.refetch()} />;
   const setStatus = (userId: string, accountStatus: 'active' | 'suspended') => {
     setStatusError('');
     update.mutate({ userId, data: { accountStatus } }, {
@@ -1482,10 +1461,10 @@ export function AdminPage() {
         <Metric label="Pending operations" value={summary.data?.pendingOperations} />
         <Metric label="Wallet transactions" value={summary.data?.ledgerTransactions} />
       </div>
-      <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-[#d9e7e8] bg-[#eff7f7] px-4 py-3 text-[11px] text-[#48767b]"><ShieldCheck size={15} /> DUTSTAR wallet records only · no outside funds are held or sent.</div>
+      <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-[#d9e7e8] bg-[#eff7f7] px-4 py-3 text-[11px] text-[#48767b]"><ShieldCheck size={15} /> Globus wallet records only · no outside funds are held or sent.</div>
       <section className="mt-6 rounded-[20px] border border-[#dfe7ec] bg-white p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#55868b]">Internal conversion rates</p><h2 className="mt-1 text-[15px] font-bold text-[#29425c]">Manage calculator rates</h2><p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#718296]">Rates are entered by DUTSTAR administrators and are not live market quotes. Each request stores the rate and timestamp used for its estimate.</p></div>
+          <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#55868b]">Internal conversion rates</p><h2 className="mt-1 text-[15px] font-bold text-[#29425c]">Manage calculator rates</h2><p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#718296]">Rates are entered by Globus administrators and are not live market quotes. Each request stores the rate and timestamp used for its estimate.</p></div>
         </div>
         <form onSubmit={submitExchangeRate} className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Field label="From"><select data-testid="select-rate-source" value={rateSource} onChange={event => setRateSource(event.target.value as Currency)} className={inputClass}>{currencies.map(currency => <option key={currency} value={currency}>{currency}</option>)}</select></Field>
@@ -1500,15 +1479,15 @@ export function AdminPage() {
       {statusError && <p role="alert" className="mt-3 rounded-lg bg-[#fff1ef] px-4 py-3 text-[11px] text-[#a24940]">{statusError}</p>}
       {fundTarget && <section className="mt-6 rounded-[20px] border border-[#dfe7ec] bg-white p-5 sm:p-7">
         <div className="mb-5 flex items-start justify-between gap-4">
-          <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#55868b]">Admin balance adjustment</p><h2 className="mt-1 text-[15px] font-bold text-[#29425c]">Adjust a user wallet</h2><p className="mt-1 text-[11px] text-[#7e8d9c]">{[fundTarget.firstName, fundTarget.lastName].filter(Boolean).join(' ') || 'DUTSTAR member'} · {fundTarget.email}</p></div>
+          <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#55868b]">Admin balance adjustment</p><h2 className="mt-1 text-[15px] font-bold text-[#29425c]">Adjust a user wallet</h2><p className="mt-1 text-[11px] text-[#7e8d9c]">{[fundTarget.firstName, fundTarget.lastName].filter(Boolean).join(' ') || 'Globus member'} · {fundTarget.email}</p></div>
           <button type="button" aria-label="Close funding form" onClick={() => { setFundTarget(null); setFundingError(''); setFundingSuccess(null); setFundSenderName(''); setFundDescription(''); setFundTransactionPin(''); }} className="rounded-lg p-2 text-[#6d8092] hover:bg-[#f1f5f7]"><X size={16} /></button>
         </div>
-        <p className="mb-5 rounded-lg border border-[#d9e8e9] bg-[#f2f8f8] px-4 py-3 text-[10px] leading-4 text-[#4e777a]">This records a wallet credit or debit in DUTSTAR and writes an audit entry. It does not move outside funds. Maximum per entry: 1,000,000.00.</p>
+        <p className="mb-5 rounded-lg border border-[#d9e8e9] bg-[#f2f8f8] px-4 py-3 text-[10px] leading-4 text-[#4e777a]">This records a wallet credit or debit in Globus and writes an audit entry. It does not move outside funds. Maximum per entry: 1,000,000.00.</p>
         <form onSubmit={submitFunding} className="grid gap-4 sm:grid-cols-2">
           <Field label="Adjustment direction"><select value={fundDirection} onChange={event => setFundDirection(event.target.value as typeof fundDirection)} className={inputClass}><option value="credit">Credit wallet</option><option value="debit">Debit wallet</option></select></Field>
           <Field label="Currency"><select value={fundCurrency} onChange={event => setFundCurrency(event.target.value as Currency)} className={inputClass}>{currencies.map(item => <option key={item} value={item}>{item} · {currencyNames[item]}</option>)}</select></Field>
           <Field label="Amount"><input required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" min="0.01" max="1000000" value={fundAmount} onChange={event => setFundAmount(event.target.value)} placeholder="0.00" className={inputClass} /></Field>
-          <Field label="Counterparty / adjustment label"><input required maxLength={120} value={fundSenderName} onChange={event => setFundSenderName(event.target.value)} placeholder="DUTSTAR operations" className={inputClass} /></Field>
+          <Field label="Counterparty / adjustment label"><input required maxLength={120} value={fundSenderName} onChange={event => setFundSenderName(event.target.value)} placeholder="Globus operations" className={inputClass} /></Field>
           <Field label="Transaction description"><input required maxLength={240} value={fundDescription} onChange={event => setFundDescription(event.target.value)} placeholder="Reason shown in transaction activity" className={inputClass} /></Field>
           <div className="sm:col-span-2"><Field label="Your 6-digit transaction PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="current-password" value={fundTransactionPin} onChange={event => setFundTransactionPin(event.target.value.replace(/\D/g, '').slice(0, 6))} className={inputClass} /></Field></div>
           {fundingError && <p role="alert" className="sm:col-span-2 rounded-lg bg-[#fff1ef] px-4 py-3 text-[11px] text-[#a24940]">{fundingError}</p>}
@@ -1519,7 +1498,7 @@ export function AdminPage() {
       <AdminLedgerRequestQueue />
       <section className="mt-7 overflow-hidden rounded-[20px] border border-[#e1e8ee] bg-white">
           <div className="flex flex-col gap-3 border-b border-[#edf0f3] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7"><div><h2 className="text-[14px] font-bold text-[#28405c]">Registered users</h2><p className="mt-1 text-[10px] text-[#8592a1]">Account status decisions are recorded automatically.</p></div><label className="relative"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8996a4]" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search name, email, or Customer ID" className="h-10 w-full rounded-lg border border-[#e0e7ec] bg-white pl-9 pr-3 text-[11px] outline-none sm:w-[240px]" /></label></div>
-         {users.isLoading ? <ListSkeleton /> : users.isError ? <InlineError text="User records are unavailable." retry={() => users.refetch()} /> : users.data?.length ? <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left"><thead className="bg-[#f7f9fa] text-[9px] uppercase tracking-[.13em] text-[#8291a0]"><tr><th className="px-6 py-3">Member</th><th className="px-4 py-3">Region</th><th className="px-4 py-3">Account</th><th className="px-4 py-3">Wallets</th><th className="px-6 py-3 text-right">Actions</th></tr></thead><tbody>{users.data.map(user => <tr key={user.id} className="border-t border-[#edf0f2] text-[11px] text-[#445a71]"><td className="px-6 py-4"><b className="block text-[#2d435c]">{[user.firstName, user.lastName].filter(Boolean).join(' ') || 'DUTSTAR member'}</b><span className="mt-1 block text-[10px] text-[#8a97a5]">{user.email}</span><span className="mt-1 block font-mono text-[10px] font-semibold tracking-[.08em] text-[#52717e]">Customer ID: {user.customerId ?? '—'}</span></td><td className="px-4 py-4">{user.country || '—'}</td><td className="px-4 py-4">{humanize(user.accountStatus)}</td><td className="px-4 py-4">{user.walletCount}</td><td className="px-6 py-4 text-right"><div className="flex justify-end gap-2"><Link href={`/admin/users/${encodeURIComponent(user.id)}`} className="rounded-lg border border-[#dfe6eb] px-3 py-2 text-[10px] font-bold text-[#3f5c75] hover:bg-[#f4f7f8]">Manage</Link><button disabled={user.accountStatus !== 'active'} onClick={() => { setFundTarget(user); setFundingError(''); setFundingSuccess(null); }} className="rounded-lg bg-[#eff7f7] px-3 py-2 text-[10px] font-bold text-[#36777c] hover:bg-[#e2f1f1] disabled:cursor-not-allowed disabled:opacity-40">Fund</button><button disabled={update.isPending} onClick={() => setStatus(user.id, user.accountStatus === 'active' ? 'suspended' : 'active')} className="rounded-lg border border-[#dfe6eb] px-3 py-2 text-[10px] font-bold text-[#3f5c75] hover:bg-[#f4f7f8] disabled:opacity-50">{user.accountStatus === 'active' ? 'Suspend' : 'Reactivate'}</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No users found" text="Try another email, name, or Customer ID." />}
+         {users.isLoading ? <ListSkeleton /> : users.isError ? <InlineError text="User records are unavailable." retry={() => users.refetch()} /> : users.data?.length ? <div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left"><thead className="bg-[#f7f9fa] text-[9px] uppercase tracking-[.13em] text-[#8291a0]"><tr><th className="px-6 py-3">Member</th><th className="px-4 py-3">Region</th><th className="px-4 py-3">Account</th><th className="px-4 py-3">Wallets</th><th className="px-6 py-3 text-right">Actions</th></tr></thead><tbody>{users.data.map(user => <tr key={user.id} className="border-t border-[#edf0f2] text-[11px] text-[#445a71]"><td className="px-6 py-4"><b className="block text-[#2d435c]">{[user.firstName, user.lastName].filter(Boolean).join(' ') || 'Globus member'}</b><span className="mt-1 block text-[10px] text-[#8a97a5]">{user.email}</span><span className="mt-1 block font-mono text-[10px] font-semibold tracking-[.08em] text-[#52717e]">Customer ID: {user.customerId ?? '—'}</span></td><td className="px-4 py-4">{user.country || '—'}</td><td className="px-4 py-4">{humanize(user.accountStatus)}</td><td className="px-4 py-4">{user.walletCount}</td><td className="px-6 py-4 text-right"><div className="flex justify-end gap-2"><Link href={`/admin/users/${encodeURIComponent(user.id)}`} className="rounded-lg border border-[#dfe6eb] px-3 py-2 text-[10px] font-bold text-[#3f5c75] hover:bg-[#f4f7f8]">Manage</Link><button disabled={user.accountStatus !== 'active'} onClick={() => { setFundTarget(user); setFundingError(''); setFundingSuccess(null); }} className="rounded-lg bg-[#eff7f7] px-3 py-2 text-[10px] font-bold text-[#36777c] hover:bg-[#e2f1f1] disabled:cursor-not-allowed disabled:opacity-40">Fund</button><button disabled={update.isPending} onClick={() => setStatus(user.id, user.accountStatus === 'active' ? 'suspended' : 'active')} className="rounded-lg border border-[#dfe6eb] px-3 py-2 text-[10px] font-bold text-[#3f5c75] hover:bg-[#f4f7f8] disabled:opacity-50">{user.accountStatus === 'active' ? 'Suspend' : 'Reactivate'}</button></div></td></tr>)}</tbody></table></div> : <EmptyState title="No users found" text="Try another email, name, or Customer ID." />}
       </section>
       <section className="mt-6 overflow-hidden rounded-[20px] border border-[#e1e8ee] bg-white">
         <div className="border-b border-[#edf0f3] px-5 py-4 sm:px-7"><h2 className="text-[14px] font-bold text-[#28405c]">Transaction review</h2><p className="mt-1 text-[10px] text-[#8592a1]">Review account activity and transaction status. Corrections preserve the original record and create separate audited entries.</p></div>
@@ -1557,7 +1536,7 @@ export function AdminUserManagementPage() {
   const [currency, setCurrency] = useState<Currency>('USD');
   const [adjustmentDirection, setAdjustmentDirection] = useState<'credit' | 'debit'>('credit');
   const [amount, setAmount] = useState('');
-  const [senderName, setSenderName] = useState('DUTSTAR operations');
+  const [senderName, setSenderName] = useState('Globus operations');
   const [fundingDescription, setFundingDescription] = useState('');
   const [fundingPin, setFundingPin] = useState('');
   const [fundingError, setFundingError] = useState('');
@@ -1657,7 +1636,7 @@ export function AdminUserManagementPage() {
     return (
       <Failure
         title="Operations access is restricted"
-        text="This area is only available to authorized DUTSTAR operations staff."
+        text="This area is only available to authorized Globus operations staff."
         retry={() => access.refetch()}
       />
     );
@@ -1676,7 +1655,7 @@ export function AdminUserManagementPage() {
   const profile = detail.data.user;
   const memberName =
     [profile.firstName, profile.lastName].filter(Boolean).join(' ') ||
-    'DUTSTAR member';
+    'Globus member';
 
   return (
     <>
@@ -1735,7 +1714,7 @@ export function AdminUserManagementPage() {
 
         <aside className="space-y-5">
           <section className="rounded-[20px] border border-[#e1e8ee] bg-white p-5 sm:p-6">
-            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#55868b]">DUTSTAR account</p>
+            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#55868b]">Globus account</p>
             <h2 className="mt-1 text-[14px] font-bold text-[#29425c]">Fund this user</h2>
             <p className="mt-2 text-[10px] leading-4 text-[#7e8d9c]">Records a wallet credit or debit with an audit entry. No outside funds are moved.</p>
             <form onSubmit={submitFunding} className="mt-4 space-y-3">
@@ -1771,8 +1750,8 @@ export function AdminUserManagementPage() {
 }
 
 const disclosureCopy: Record<string, { eyebrow: string; title: string; intro: string; sections: [string, string][] }> = {
-  '/fees': { eyebrow: 'Fees and rates', title: 'Understand transfer requests and rates.', intro: 'DUTSTAR does not process external deposits, payouts, or card payments.', sections: [['Rate quotes', 'DUTSTAR uses Frankfurter reference rates, with Grey as a fallback source. Availability depends on currency-pair support; quotes can change and are not confirmation of a payment.'], ['Fees', 'DUTSTAR records account requests and does not charge an outside transaction fee through a payment provider.'], ['Currency balances', 'Currency wallets are recorded separately. The rate and converted amount shown on a transfer receipt match the quote used when DUTSTAR recorded that request.']] },
-  '/contact': { eyebrow: 'Contact', title: 'Contact DUTSTAR support securely.', intro: 'Sign in to open a private support conversation about your DUTSTAR account. Never send passwords, verification codes, or full payment credentials.', sections: [['Account help', 'Use the private support inbox for account questions and include a transaction reference when asking about a recorded DUTSTAR activity.'], ['Private conversations', 'Messages are visible only to you and authorized DUTSTAR support administrators.'], ['External payment limits', 'DUTSTAR support cannot complete, trace, or reverse payments made outside this product.']] },
+  '/fees': { eyebrow: 'Fees and rates', title: 'Understand transfer requests and rates.', intro: 'Globus does not process external deposits, payouts, or card payments.', sections: [['Rate quotes', 'Globus uses Frankfurter reference rates, with Grey as a fallback source. Availability depends on currency-pair support; quotes can change and are not confirmation of a payment.'], ['Fees', 'Globus records account requests and does not charge an outside transaction fee through a payment provider.'], ['Currency balances', 'Currency wallets are recorded separately. The rate and converted amount shown on a transfer receipt match the quote used when Globus recorded that request.']] },
+  '/contact': { eyebrow: 'Contact', title: 'Contact Globus support securely.', intro: 'Sign in to open a private support conversation about your Globus account. Never send passwords, verification codes, or full payment credentials.', sections: [['Account help', 'Use the private support inbox for account questions and include a transaction reference when asking about a recorded Globus activity.'], ['Private conversations', 'Messages are visible only to you and authorized Globus support administrators.'], ['External payment limits', 'Globus support cannot complete, trace, or reverse payments made outside this product.']] },
 };
 
 export function DisclosurePage({ path }: { path: string }) {
@@ -1781,7 +1760,7 @@ export function DisclosurePage({ path }: { path: string }) {
   if (!data) return null;
   return (
     <div className="public-viewport-scroll bg-[#f5f8fa]">
-       <header className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-4 py-6 sm:px-6"><Link href="/" aria-label={t('DUTSTAR Bank home')} className="flex shrink-0 items-center"><img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt={t('DUTSTAR Bank — Your world. Our priority.')} className="h-auto w-[128px] sm:w-[156px]" /></Link><div className="flex items-center gap-2"><AppLanguageSelector /><Link href="/" className="text-[12px] font-semibold text-[#456077] hover:text-[#347e83]">{t('Back to home')}</Link></div></header>
+       <header className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-4 py-6 sm:px-6"><Link href="/" aria-label={t('Globus Bank home')} className="flex shrink-0 items-center"><img src={`${import.meta.env.BASE_URL}globus-wordmark-transparent.png`} alt={t('Globus Bank — Your world. Our priority.')} className="h-auto w-[128px] sm:w-[156px]" /></Link><div className="flex items-center gap-2"><AppLanguageSelector /><Link href="/" className="text-[12px] font-semibold text-[#456077] hover:text-[#347e83]">{t('Back to home')}</Link></div></header>
       <main className="mx-auto max-w-[1020px] px-6 pb-20 pt-10 sm:pt-16">
          <p className="text-[10px] font-bold uppercase tracking-[.17em] text-[#4b8b90]">{t(data.eyebrow)}</p>
          <h1 className="bank-display mt-4 max-w-[760px] text-[clamp(2.6rem,7vw,5.2rem)] font-semibold leading-[1.02] text-[#16304f]">{t(data.title)}</h1>
@@ -1790,9 +1769,9 @@ export function DisclosurePage({ path }: { path: string }) {
         <div className="mt-12 grid gap-4 md:grid-cols-2">
           {data.sections.map(([title, copy], index) => <article key={title} className="rounded-[20px] border border-[#e0e8ed] bg-white p-6 sm:p-7"><span className="font-mono text-[10px] font-bold tracking-[.14em] text-[#70a0a1]">0{index + 1}</span><h2 className="mt-4 text-[17px] font-bold text-[#27405a]">{t(title)}</h2><p className="mt-3 text-[12px] leading-6 text-[#76869a]">{t(copy)}</p></article>)}
         </div>
-         <div className="mt-8 rounded-xl border border-[#d9e7e8] bg-[#edf6f6] p-5 text-[11px] leading-5 text-[#4c7579]"><b className="text-[#35676b]">{t('Important:')}</b> {t('DUTSTAR Bank is a product name for a software platform. It is not a representation that DUTSTAR is a licensed bank or financial institution.')}</div>
+         <div className="mt-8 rounded-xl border border-[#d9e7e8] bg-[#edf6f6] p-5 text-[11px] leading-5 text-[#4c7579]"><b className="text-[#35676b]">{t('Important:')}</b> {t('Globus Bank is a product name for a software platform. It is not a representation that Globus is a licensed bank or financial institution.')}</div>
       </main>
-       <footer className="border-t border-[#e2e8ed] bg-white px-6 py-7 text-center text-[10px] text-[#8794a3]">{t('DUTSTAR · Account activity software · no outside funds are held or sent')}</footer>
+       <footer className="border-t border-[#e2e8ed] bg-white px-6 py-7 text-center text-[10px] text-[#8794a3]">{t('Globus · Account activity software · no outside funds are held or sent')}</footer>
     </div>
   );
 }
@@ -1846,7 +1825,7 @@ function transactionDisplayType(transaction: BankTransaction) {
     case 'transfer_out':
       return 'Member transfer sent';
     case 'external_transfer':
-      return transaction.status === 'pending' ? 'DUTSTAR transfer request' : 'Recorded transfer';
+      return transaction.status === 'pending' ? 'Globus transfer request' : 'Recorded transfer';
     case 'external_transfer_in':
       return 'Prior account record';
     default:
@@ -1874,7 +1853,7 @@ function TransactionList({
       const canPrintReceipt = transaction.status === 'completed';
       return <div key={transaction.id} className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-[#edf0f2] px-4 py-4 last:border-0 sm:flex-nowrap sm:gap-4 sm:px-7">
         <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${isIncoming ? 'bg-[#edf7f3] text-[#4d8c72]' : isPendingTransferRecord ? 'bg-[#fbf7eb] text-[#a0793b]' : 'bg-[#f0f4f7] text-[#658097]'}`}>{isPendingTransferRecord ? <ArrowLeftRight size={16} /> : isIncoming ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}</span>
-        <div className="min-w-0 flex-1"><p className="truncate text-[11px] font-semibold text-[#334a63]">{transaction.description || t(transactionDisplayType(transaction))}</p><p className="mt-1 truncate text-[9px] text-[#8996a4]">{transaction.counterparty || t('DUTSTAR account')} · {customerTransactionDate(transaction.transactionDate, transaction.createdAt)} · {t('DUTSTAR record')}</p></div>
+        <div className="min-w-0 flex-1"><p className="truncate text-[11px] font-semibold text-[#334a63]">{transaction.description || t(transactionDisplayType(transaction))}</p><p className="mt-1 truncate text-[9px] text-[#8996a4]">{transaction.counterparty || t('Globus account')} · {customerTransactionDate(transaction.transactionDate, transaction.createdAt)} · {t('Globus record')}</p></div>
         <div className="shrink-0 text-right"><p className={`text-[11px] font-bold ${isIncoming ? 'text-[#417f69]' : isPendingTransferRecord ? 'text-[#a0793b]' : 'text-[#3c5269]'}`}>{isPendingTransferRecord ? `${t('Request')} · ` : isIncoming ? '+' : '−'}{formatMoney(Number(transaction.amount), transaction.currency)}</p><p className={`mt-1 text-[9px] capitalize ${transaction.status === 'completed' ? 'text-[#4f8c75]' : 'text-[#9b8050]'}`}>{t(humanize(transaction.status))}</p></div>
           {((canPrintReceipt && showReceipt) || onStatusOverride) && <div className="flex w-full flex-wrap justify-end gap-2 sm:ml-auto sm:w-auto sm:flex-nowrap">
            {canPrintReceipt && showReceipt && <button type="button" onClick={() => setReceipt(transaction)} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#dfe7eb] px-2.5 py-2 text-[9px] font-bold text-[#4a667e] hover:bg-[#f5f8f9]" aria-label={t('View receipt {reference}', { reference: transaction.reference })}><FileText size={13} /><span className="hidden sm:inline">{t('Receipt')}</span></button>}
@@ -2038,7 +2017,7 @@ function EmptyState({ title, text }: { title: string; text: string }) {
 }
 
 function PageSkeleton() {
-  return <GlobusLoader label="Loading your DUTSTAR account" />;
+  return <GlobusLoader label="Loading your Globus account" />;
 }
 
 function ListSkeleton() {

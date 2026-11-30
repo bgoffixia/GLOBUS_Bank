@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Bell, FileText, LayoutDashboard, LifeBuoy, LockKeyhole, Menu, ReceiptText, ShieldCheck, UserRound, WalletCards, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, FileText, LayoutDashboard, LockKeyhole, Menu, ReceiptText, ShieldCheck, UserRound, WalletCards, X } from 'lucide-react';
 import { Link, useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUser } from '@clerk/react';
@@ -10,7 +10,6 @@ import {
   getGetBankVaultBillingQueryKey,
   getGetBankVaultEmailPreferencesQueryKey,
   getGetBankVaultReceiptPreferenceQueryKey,
-  getGetBankVaultTransferEmailAlertQueryKey,
   getGetBankVaultSessionQueryKey,
   getGetBankVaultStatusQueryKey,
   getGetBankPushConfigQueryKey,
@@ -54,7 +53,6 @@ import { customerTransactionDate } from '../lib/transaction-date';
 import { TransferReceiptModal, TransferReceiptPreview, type ReceiptTransaction } from './transfer/transfer-receipt';
 import { canLoadVaultPrivateData, isVaultSessionActive, isVaultSessionRejected } from '../lib/vault-error-state';
 import { VaultFundingForm } from './vault-funding-form';
-import { CustomerSupportPage } from './support-messaging';
 import { buildReceiptLayoutPreview, canSaveReceiptPreference, shouldClearSavedReceiptSelection } from '../lib/vault-receipt-preview';
 
 const fieldClass = 'h-9 w-full rounded-lg border border-[#dfe6eb] bg-white px-3 text-[11px] text-[#344b64] outline-none focus:border-[#77aeb0] focus:ring-2 focus:ring-[#77aeb0]/15';
@@ -73,7 +71,6 @@ const vaultPathBySectionId: Record<string, string> = {
   'vault-browser-alerts': '/private-vault/alerts',
   'vault-personal-notes': '/private-vault/notes',
   'vault-email-preferences': '/private-vault/email-preferences',
-  'vault-support-inbox': '/private-vault/support',
 };
 const vaultNavigationIdByPath: Record<string, string> = {
   '/private-vault': 'vault-overview',
@@ -86,7 +83,6 @@ const vaultNavigationIdByPath: Record<string, string> = {
   '/private-vault/alerts': 'vault-browser-alerts',
   '/private-vault/notes': 'vault-personal-notes',
   '/private-vault/email-preferences': 'vault-email-preferences',
-  '/private-vault/support': 'vault-support-inbox',
 };
 
 function ngnMinor(value: string) {
@@ -127,29 +123,23 @@ export function PrivateVaultPanel() {
   const [passcode, setPasscode] = useState('');
   const [rememberDevice, setRememberDevice] = useState(false);
   const lockSession = useLockBankVaultSession({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const clearIncompleteSubscription = useClearIncompleteBankVaultSubscription({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const [newPasscode, setNewPasscode] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [resetRequestPending, setResetRequestPending] = useState(false);
-  const [failedVaultPinAttempts, setFailedVaultPinAttempts] = useState(0);
-  const [resetRequestMessage, setResetRequestMessage] = useState('');
   const [busyWallet, setBusyWallet] = useState('');
   const [bannerTheme, setBannerTheme] = useState<BankVaultEmailPreferences['bannerTheme']>('navy');
-  const [bannerHeadline, setBannerHeadline] = useState('A DUTSTAR transfer notice');
+  const [bannerHeadline, setBannerHeadline] = useState('A Globus transfer notice');
   const [bannerBackgroundColor, setBannerBackgroundColor] = useState('#12385d');
   const [includeSupportLink, setIncludeSupportLink] = useState(false);
   const [supportUrl, setSupportUrl] = useState('');
   const [supportLabel, setSupportLabel] = useState('Contact support');
   const [senderLocalPart, setSenderLocalPart] = useState('');
   const [transactionEmailAlertsEnabled, setTransactionEmailAlertsEnabled] = useState(false);
-  const [emailAlertPreferenceSaving, setEmailAlertPreferenceSaving] = useState(false);
-  const [emailAlertPreferenceMessage, setEmailAlertPreferenceMessage] = useState('');
-  const [emailAlertPreferenceError, setEmailAlertPreferenceError] = useState('');
   const [preferredReceiptTemplate, setPreferredReceiptTemplate] = useState<ReceiptTemplateId>('standard');
   const subscriptionStorageKey = user?.id ? `globus-push-subscription-id:${user.id}` : '';
   const [savedPushSubscriptionId, setSavedPushSubscriptionId] = useState('');
@@ -186,7 +176,6 @@ export function PrivateVaultPanel() {
     { id: 'vault-browser-alerts', label: 'Browser alerts', icon: Bell, requiresUnlock: true },
     { id: 'vault-personal-notes', label: 'Personal notes', icon: FileText, requiresUnlock: true },
     { id: 'vault-email-preferences', label: 'Email preferences', icon: ReceiptText, requiresUnlock: true },
-    { id: 'vault-support-inbox', label: 'Support inbox', icon: LifeBuoy, requiresUnlock: true, requiresVaultAccess: true },
   ] as const;
   const sessionCredentialActive = sessionToken.length > 0 || rememberedDeviceSession;
   const vaultSessionActive = isVaultSessionActive(sessionCredentialActive, expiresAt);
@@ -197,20 +186,19 @@ export function PrivateVaultPanel() {
   const billing = useGetBankVaultBilling({
     query: {
       queryKey: getGetBankVaultBillingQueryKey(),
-      // Subscription plans must be visible before purchase; a paid Vault session
-      // cannot exist until the customer completes the first verified payment.
-      enabled: status.data?.configured === true,
+      enabled: vaultSessionActive,
       retry: false,
     },
+    request: vaultSessionActive ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const initializePaystackPayment = useInitializeBankVaultPaystackPayment({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const verifyPaystackPayment = useVerifyBankVaultPaystackPayment({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const emailRenewalManagementLink = useEmailBankVaultPaystackRenewalManagementLink({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const browserPushConfig = useGetBankPushConfig({
     query: { queryKey: getGetBankPushConfigQueryKey(), retry: false },
@@ -225,7 +213,7 @@ export function PrivateVaultPanel() {
   const savePushSubscription = useSaveBankPushSubscription();
   const deletePushSubscription = useDeleteBankPushSubscription();
   const updateBrowserPushPreferences = useUpdateBankPushPreferences({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   useEffect(() => () => {
     void queryClient.cancelQueries({ queryKey: getListBankVaultWalletControlsQueryKey() });
@@ -246,7 +234,7 @@ export function PrivateVaultPanel() {
       enabled: privateVaultDataEnabled,
       retry: false,
     },
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const previewWallets = useListBankWallets({
     query: {
@@ -262,33 +250,27 @@ export function PrivateVaultPanel() {
       enabled: privateVaultDataEnabled,
       retry: false,
     },
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const receiptPreference = useGetBankVaultReceiptPreference({
     query: {
       queryKey: getGetBankVaultReceiptPreferenceQueryKey(),
       enabled: privateVaultDataEnabled,
       retry: false,
-      refetchOnMount: 'always',
-      refetchOnWindowFocus: true,
-      staleTime: 0,
     },
-    request: {
-      cache: 'no-store',
-      ...(sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : {}),
-    },
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const saveReceiptPreference = useUpdateBankVaultReceiptPreference({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const saveEmailPreferences = useUpdateBankVaultEmailPreferences({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const updatePasscode = useUpdateBankVaultPasscode({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const updateControl = useUpdateBankVaultWalletControl({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const transactions = useListBankTransactions(
     { limit: 100 },
@@ -306,13 +288,13 @@ export function PrivateVaultPanel() {
       enabled: privateVaultDataEnabled,
       retry: false,
     },
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const saveTransactionNote = useUpdateBankVaultTransactionNote({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   const deleteTransactionNote = useDeleteBankVaultTransactionNote({
-    request: sessionToken ? { headers: { 'X-DUTSTAR-Vault-Session': sessionToken } } : undefined,
+    request: sessionToken ? { headers: { 'X-Globus-Vault-Session': sessionToken } } : undefined,
   });
   useEffect(() => {
     if (!subscriptionStorageKey) {
@@ -462,7 +444,6 @@ export function PrivateVaultPanel() {
         setMessage('Vault passcode set. Unlock to view plans and Vault settings.');
       } else {
         const result = await unlock.mutateAsync({ data: { passcode, rememberDevice } });
-        setFailedVaultPinAttempts(0);
         setSessionToken(result.sessionToken ?? '');
         setRememberedDeviceSession(result.rememberedDevice);
         setExpiresAt(result.expiresAt);
@@ -478,9 +459,6 @@ export function PrivateVaultPanel() {
         await queryClient.invalidateQueries({ queryKey: getGetBankVaultReceiptPreferenceQueryKey() });
       }
     } catch (err) {
-      if (status.data?.configured === true) {
-        setFailedVaultPinAttempts(attempts => Math.min(attempts + 1, 3));
-      }
       setError(err instanceof Error ? err.message : 'The vault request could not be completed.');
     }
   };
@@ -490,31 +468,6 @@ export function PrivateVaultPanel() {
     setLocation(path);
     setMobileNavigationOpen(false);
   };
-  const requestVaultPasscodeReset = async () => {
-    setError('');
-    setMessage('');
-    setResetRequestMessage('');
-    setResetRequestPending(true);
-    try {
-      const response = await fetch('/api/bank/vault/passcode-reset/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        cache: 'no-store',
-        credentials: 'same-origin',
-        body: JSON.stringify({}),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(typeof result.error === 'string' ? result.error : 'A reset link could not be sent.');
-      }
-      setResetRequestMessage('A one-time reset link has been sent to your verified primary email. It expires in 30 minutes.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'A reset link could not be sent. Please try again.');
-    } finally {
-      setResetRequestPending(false);
-    }
-  };
-
   const changeVaultPasscode = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
@@ -706,45 +659,6 @@ export function PrivateVaultPanel() {
     paymentCallbackHandled.current = callbackReference;
     void checkPaystackPayment(callbackReference);
   }, [vaultSessionActive, callbackReference, status.data?.paymentReference]);
-  const saveRecipientEmailAlertPreference = async (enabled: boolean) => {
-    const previous = transactionEmailAlertsEnabled;
-    setTransactionEmailAlertsEnabled(enabled);
-    setEmailAlertPreferenceMessage('');
-    setEmailAlertPreferenceError('');
-    setEmailAlertPreferenceSaving(true);
-    try {
-      const saved = await saveEmailPreferences.mutateAsync({
-        data: { transactionEmailAlertsEnabled: enabled },
-      });
-      setTransactionEmailAlertsEnabled(saved.transactionEmailAlertsEnabled);
-      queryClient.setQueryData(
-        getGetBankVaultEmailPreferencesQueryKey(),
-        saved,
-      );
-      queryClient.setQueryData(
-        getGetBankVaultTransferEmailAlertQueryKey(),
-        { enabled: saved.transactionEmailAlertsEnabled },
-      );
-      await queryClient.invalidateQueries({
-        queryKey: getGetBankVaultTransferEmailAlertQueryKey(),
-      });
-      setEmailAlertPreferenceMessage(
-        saved.transactionEmailAlertsEnabled
-          ? 'Saved. Recipient email is available on your next transfer.'
-          : 'Recipient email alerts are off.',
-      );
-    } catch (err) {
-      setTransactionEmailAlertsEnabled(previous);
-      setEmailAlertPreferenceError(
-        err instanceof Error
-          ? err.message
-          : 'The recipient email preference could not be saved.',
-      );
-    } finally {
-      setEmailAlertPreferenceSaving(false);
-    }
-  };
-
   const submitEmailPreferences = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
@@ -754,7 +668,7 @@ export function PrivateVaultPanel() {
       return;
     }
     try {
-      const saved = await saveEmailPreferences.mutateAsync({
+      await saveEmailPreferences.mutateAsync({
         data: {
           transactionEmailAlertsEnabled,
           bannerTheme,
@@ -767,14 +681,7 @@ export function PrivateVaultPanel() {
         },
       });
       await queryClient.invalidateQueries({ queryKey: getGetBankVaultEmailPreferencesQueryKey() });
-      queryClient.setQueryData(
-        getGetBankVaultTransferEmailAlertQueryKey(),
-        { enabled: saved.transactionEmailAlertsEnabled },
-      );
-      await queryClient.invalidateQueries({
-        queryKey: getGetBankVaultTransferEmailAlertQueryKey(),
-      });
-      setMessage('Transfer email banner and sender preferences saved for future alerts.');
+       setMessage('Transfer email banner and sender preferences saved for future alerts.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The email preferences could not be saved.');
     }
@@ -791,7 +698,7 @@ export function PrivateVaultPanel() {
         data: { preferredReceiptTemplate },
       });
       queryClient.setQueryData(getGetBankVaultReceiptPreferenceQueryKey(), saved);
-      setMessage('DUTSTAR branding is applied to existing and future receipts. Your selected layout is saved for future transfers.');
+      setMessage('Receipt layout saved for future transfers. Existing receipts keep their saved design.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The receipt layout could not be saved.');
     }
@@ -876,7 +783,7 @@ export function PrivateVaultPanel() {
       await deletePushSubscription.mutateAsync({ subscriptionId: savedPushSubscriptionId });
       setSavedPushSubscriptionId('');
       if (subscriptionStorageKey) localStorage.removeItem(subscriptionStorageKey);
-      toast({ title: 'Browser alerts disconnected', description: 'This device will no longer receive DUTSTAR push alerts.', duration: 5000 });
+      toast({ title: 'Browser alerts disconnected', description: 'This device will no longer receive Globus push alerts.', duration: 5000 });
       await queryClient.invalidateQueries({ queryKey: getGetBankPushConfigQueryKey() });
     } catch (err) {
       toast({
@@ -935,7 +842,7 @@ export function PrivateVaultPanel() {
       <div className="flex min-w-0 items-center gap-3">
         {vaultSessionActive && <button type="button" aria-label={t('Open Vault workspace navigation')} aria-expanded={mobileNavigationOpen} aria-controls="vault-workspace-mobile-navigation" onClick={() => setMobileNavigationOpen(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#dfe7eb] bg-white text-[#29465d] hover:bg-[#f4f8f9] lg:hidden" data-testid="button-vault-navigation"><Menu size={17} /></button>}
         <div className="min-w-0">
-          <p className="text-[8px] font-bold uppercase tracking-[.16em] text-[#56878a]">{t('DUTSTAR Bank · Customer workspace')}</p>
+          <p className="text-[8px] font-bold uppercase tracking-[.16em] text-[#56878a]">{t('Globus Bank · Customer workspace')}</p>
           <h1 className="truncate text-[14px] font-bold text-[#233c54] sm:text-[16px]">{t('Private Vault')}</h1>
         </div>
       </div>
@@ -962,18 +869,14 @@ export function PrivateVaultPanel() {
     { path: '/private-vault/alerts', label: 'Alerts', page: 'alerts' },
     { path: '/private-vault/notes', label: 'Notes', page: 'notes' },
     { path: '/private-vault/email-preferences', label: 'Email preferences', page: 'email-preferences' },
-    { path: '/private-vault/support', label: 'Support inbox', page: 'support' },
   ];
   const serviceNavigation = (
     <nav aria-label={t('Private Vault pages')} data-testid="vault-page-navigation" className="vault-page-navigation flex min-w-0 gap-1 overflow-x-auto border-b border-[#e1e8eb] bg-[#f8faf9] px-3 py-2 sm:px-5">
-      {servicePages.map(page => {
-        const locked = page.page === 'support' && !vaultAccessActive;
-        return locked
-          ? <span key={page.path} aria-disabled="true" title="Active Private Vault access is required" data-testid={`link-vault-page-${page.page}`} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-transparent px-3 py-2 text-[9px] font-bold text-[#a0aaa8]"><LockKeyhole size={10} />{t(page.label)}</span>
-          : <Link key={page.path} href={page.path} aria-current={location === page.path ? 'page' : undefined} data-testid={`link-vault-page-${page.page}`} className={`shrink-0 rounded-full border px-3 py-2 text-[9px] font-bold transition ${location === page.path ? 'border-[#54898b] bg-[#eaf4f2] text-[#315f63]' : 'border-transparent text-[#708397] hover:border-[#dce6e7] hover:bg-white hover:text-[#35536a]'}`}>
-              {t(page.label)}
-            </Link>;
-      })}
+      {servicePages.map(page => (
+        <Link key={page.path} href={page.path} aria-current={location === page.path ? 'page' : undefined} data-testid={`link-vault-page-${page.page}`} className={`shrink-0 rounded-full border px-3 py-2 text-[9px] font-bold transition ${location === page.path ? 'border-[#54898b] bg-[#eaf4f2] text-[#315f63]' : 'border-transparent text-[#708397] hover:border-[#dce6e7] hover:bg-white hover:text-[#35536a]'}`}>
+          {t(page.label)}
+        </Link>
+      ))}
     </nav>
   );
 
@@ -1015,20 +918,6 @@ export function PrivateVaultPanel() {
                 <button type="submit" disabled={loading || passcode.length !== 4} data-testid="button-vault-unlock" className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#173858] px-4 text-[10px] font-bold text-white disabled:opacity-50"><LockKeyhole size={13} />{unlock.isPending ? 'Unlocking…' : 'Unlock Vault'}</button>
               </form>
             )}
-            {status.data?.configured === true && !status.isLoading && failedVaultPinAttempts >= 3 && (
-              <div className="mt-4 border-t border-[#e8eef0] pt-3" data-testid="vault-pin-reset-entry">
-                <Link
-                  href="/private-vault/reset-passcode"
-                  data-testid="button-vault-forgot-passcode"
-                  className="inline-flex min-h-9 items-center text-[10px] font-bold text-[#397b80] underline underline-offset-2"
-                >
-                  Forgot your PIN? Reset with Clerk email OTP
-                </Link>
-                <p className="mt-1 text-[9px] leading-4 text-[#849397]">
-                  After 3 unsuccessful PIN attempts, verify your Clerk email and DUTSTAR account ownership before choosing a new PIN. Your current PIN and Vault access stay unchanged unless verification succeeds.
-                </p>
-              </div>
-            )}
             {error && <p role="alert" data-testid="status-vault-unlock-error" className="mt-3 rounded-lg bg-[#fff1ef] px-3 py-2 text-[10px] text-[#a24940]">{error}</p>}
             {message && <p role="status" className="mt-3 rounded-lg bg-[#eef7f1] px-3 py-2 text-[10px] text-[#41755f]">{message}</p>}
           </section>
@@ -1048,7 +937,7 @@ export function PrivateVaultPanel() {
           <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain" aria-label="Vault workspace navigation">
             {vaultNavigation.map(item => {
               const Icon = item.icon;
-              const disabled = (!vaultSessionActive && item.requiresUnlock) || (('requiresVaultAccess' in item) && item.requiresVaultAccess && !status.data?.accessActive);
+              const disabled = !vaultSessionActive && item.requiresUnlock;
               return <button key={item.id} type="button" disabled={disabled} aria-current={activeNavigation === item.id ? 'page' : undefined} title={disabled ? 'Unlock your Vault to open this section' : undefined} onClick={() => navigateToSection(item.id)} className={`flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[9px] font-semibold transition ${activeNavigation === item.id ? 'bg-white/12 text-[#f1dc98]' : 'text-[#d5e2e1] hover:bg-white/[.07]'} disabled:cursor-not-allowed disabled:opacity-45`}><Icon size={14} />{item.label}{disabled && <LockKeyhole size={11} className="ml-auto" />}</button>;
             })}
           </nav>
@@ -1066,7 +955,7 @@ export function PrivateVaultPanel() {
             </h3>
             <p className="mt-1 max-w-2xl text-[10px] leading-5 text-[#708195]">
               {status.isLoading ? 'Loading subscription details…' : status.isError ? 'Subscription details are temporarily unavailable.' :
-                status.data?.accessSource === 'admin_grant' ? 'Access is provided by a DUTSTAR administrator grant.' :
+                status.data?.accessSource === 'admin_grant' ? 'Access is provided by a Globus administrator grant.' :
                   status.data?.subscriptionActive ? `${status.data.planCode ?? 'Vault'} plan active${status.data.expiresAt ? ` · renews or ends ${new Date(status.data.expiresAt).toLocaleDateString()}` : ''}.` :
                     checkoutPending ? 'Payment is awaiting Paystack verification. Unlock your Vault to confirm payment.' :
                       'Manage your plan, renewals, and secure account tools from one workspace.'}
@@ -1216,9 +1105,9 @@ export function PrivateVaultPanel() {
                                 <input type="checkbox" checked={autoRenew} onChange={event => setAutoRenew(event.currentTarget.checked)} className="mt-0.5 accent-[#367b7b]" />
                                 <span><strong className="block text-[#315d63]">Automatically renew this plan</strong>{selectedPlan === '1m' ? 'Paystack will charge the same amount monthly until you cancel.' : 'Paystack will charge the same amount annually until you cancel.'} You can request a management link from this page.</span>
                               </label>}
-                              {(selectedPlan === '1m' || selectedPlan === '1y') && !billing.data.recurringEnabled && <p className="rounded-lg border border-[#e8dfc5] bg-[#fffdf8] p-3 text-[9px] leading-4 text-[#786e55]">Automatic renewal will appear here after DUTSTAR configures the Paystack webhook. This checkout is currently one-time.</p>}
+                              {(selectedPlan === '1m' || selectedPlan === '1y') && !billing.data.recurringEnabled && <p className="rounded-lg border border-[#e8dfc5] bg-[#fffdf8] p-3 text-[9px] leading-4 text-[#786e55]">Automatic renewal will appear here after Globus configures the Paystack webhook. This checkout is currently one-time.</p>}
                               {selectedPlan === '3m' && <p className="rounded-lg border border-[#e8dfc5] bg-[#fffdf8] p-3 text-[9px] leading-4 text-[#786e55]">This three-month option is one-time only; Paystack does not list a quarterly renewal interval.</p>}
-                             <p className="text-[9px] leading-4 text-[#786e55]">Payment is initialized and verified on the DUTSTAR server. Vault access activates only after Paystack confirms the exact plan amount and currency.</p>
+                             <p className="text-[9px] leading-4 text-[#786e55]">Payment is initialized and verified on the Globus server. Vault access activates only after Paystack confirms the exact plan amount and currency.</p>
                              <button type="button" disabled={billingBusy || !billing.data.configured} onClick={() => void startPaystackCheckout()} data-testid="button-vault-paystack-checkout" className="h-9 rounded-lg bg-[#173858] px-4 text-[10px] font-bold text-white disabled:opacity-50">{initializePaystackPayment.isPending ? 'Preparing checkout…' : 'Continue to Paystack'}</button>
                           </div>;
                       })()}
@@ -1340,15 +1229,12 @@ export function PrivateVaultPanel() {
                 {vaultAccessActive && emailPreferences.isLoading ? <div className="mt-2 h-8 animate-pulse rounded-lg bg-[#f0f4f6]" /> :
                   vaultAccessActive && emailPreferences.isError ? <p role="alert" className="mt-2 text-[9px] text-[#a24940]">Email alert settings could not be loaded.</p> : <form onSubmit={submitEmailPreferences} className="mt-3 grid gap-3 sm:grid-cols-2">
                   <label className="flex items-start gap-2 rounded-lg border border-[#e4eaee] bg-white px-3 py-2 text-[9px] leading-4 text-[#64798d] sm:col-span-2">
-                    <input disabled={!vaultAccessActive || emailAlertPreferenceSaving || saveEmailPreferences.isPending} type="checkbox" checked={transactionEmailAlertsEnabled} onChange={event => void saveRecipientEmailAlertPreference(event.currentTarget.checked)} className="mt-0.5 accent-[#438481]" data-testid="toggle-vault-transaction-email-alerts" />
+                    <input disabled={!vaultAccessActive} type="checkbox" checked={transactionEmailAlertsEnabled} onChange={event => setTransactionEmailAlertsEnabled(event.currentTarget.checked)} className="mt-0.5 accent-[#438481]" data-testid="toggle-vault-transaction-email-alerts" />
                     <span><strong className="text-[#344b64]">Send recipient transaction email alerts.</strong> When off, the recipient email field is hidden from the transfer form and no recipient email is stored or sent.</span>
                   </label>
-                  {emailAlertPreferenceSaving && <p role="status" className="text-[9px] text-[#71869a] sm:col-span-2">Saving recipient email preference…</p>}
-                  {emailAlertPreferenceError && <p role="alert" data-testid="status-recipient-email-alert-error" className="rounded-lg bg-[#fff1ef] px-3 py-2 text-[9px] text-[#a24940] sm:col-span-2">{emailAlertPreferenceError}</p>}
-                  {emailAlertPreferenceMessage && <p role="status" data-testid="status-recipient-email-alert-saved" className="rounded-lg bg-[#eef7f1] px-3 py-2 text-[9px] text-[#41755f] sm:col-span-2">{emailAlertPreferenceMessage}</p>}
                   <label className="text-[9px] font-semibold text-[#5c7085]">Banner color
                     <select disabled={!vaultAccessActive} value={bannerTheme} onChange={event => setBannerTheme(event.target.value as BankVaultEmailPreferences['bannerTheme'])} className={`${fieldClass} mt-1 disabled:bg-[#f3f5f5]`} data-testid="select-vault-email-banner-theme">
-                      <option value="navy">DUTSTAR navy</option><option value="teal">DUTSTAR teal</option><option value="gold">DUTSTAR gold</option>
+                      <option value="navy">Globus navy</option><option value="teal">Globus teal</option><option value="gold">Globus gold</option>
                     </select>
                   </label>
                   <label className="text-[9px] font-semibold text-[#5c7085]">Banner headline
@@ -1359,7 +1245,7 @@ export function PrivateVaultPanel() {
                       <input disabled={!vaultAccessActive} maxLength={64} pattern="[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?" value={senderLocalPart} onChange={event => setSenderLocalPart(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="choose-a-prefix" className="h-full min-w-0 flex-1 bg-transparent px-3 text-[10px] text-[#344b64] outline-none disabled:bg-[#f3f5f5]" data-testid="input-vault-email-sender-prefix" />
                       <span className="shrink-0 pr-3 text-[9px] font-medium text-[#8190a0]">@{emailPreferences.data?.senderDomain ?? 'globus.website'}</span>
                     </span>
-                    <span className="mt-1 block text-[8px] font-normal leading-4 text-[#8794a2]">Recipients see “{emailPreferences.data?.senderDisplayName ?? 'DUTSTAR BANK'}”. The domain and display name are fixed; this sender identity applies only to transfer alerts.</span>
+                    <span className="mt-1 block text-[8px] font-normal leading-4 text-[#8794a2]">Recipients see “{emailPreferences.data?.senderDisplayName ?? 'GLOBUS BANK'}”. The domain and display name are fixed; this sender identity applies only to transfer alerts.</span>
                   </label>
                   <label className="text-[9px] font-semibold text-[#5c7085]">Custom banner background
                     <span className="mt-1 flex h-9 items-center gap-2 rounded-lg border border-[#dfe6eb] bg-white px-2">
@@ -1369,8 +1255,8 @@ export function PrivateVaultPanel() {
                   </label>
                   <div aria-label="Email banner preview" data-testid="preview-vault-email-banner" className="overflow-hidden rounded-lg border border-[#e2e8eb] sm:col-span-2">
                     <div className="px-4 py-3" style={{ backgroundColor: bannerBackgroundColor, color: bannerForeground(bannerBackgroundColor) }}>
-                      <p className="text-[10px] font-extrabold tracking-[.12em]">DUTSTAR <span className="text-[#d6b45e]">BANK</span></p>
-                      <p className="mt-1 text-[10px] font-semibold">{bannerHeadline || 'A DUTSTAR transfer notice'}</p>
+                      <p className="text-[10px] font-extrabold tracking-[.12em]">GLOBUS <span className="text-[#d6b45e]">BANK</span></p>
+                      <p className="mt-1 text-[10px] font-semibold">{bannerHeadline || 'A Globus transfer notice'}</p>
                     </div>
                     <div className="bg-white px-4 py-2 text-[9px] text-[#526b7e]">Transfer update · transaction details</div>
                     {includeSupportLink && supportUrl.trim() && <div className="border-t border-[#e7ecee] bg-white px-4 py-2 text-center text-[9px] font-bold text-[#356e75]">{supportLabel.trim() || 'Contact support'}</div>}
@@ -1411,15 +1297,8 @@ export function PrivateVaultPanel() {
       </section>
       <section id="vault-receipts" data-vault-view="receipts" className="scroll-mt-24 rounded-xl border border-[#dce6e8] bg-white p-3 sm:p-4" data-testid="vault-receipt-preferences">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[8px] font-bold uppercase tracking-[.14em] text-[#56878a]">Receipt preferences</p>
-            <h3 className="mt-1 text-[12px] font-bold text-[#29425c]">Choose your transaction receipt</h3>
-            <p className="mt-1 max-w-xl text-[9px] leading-4 text-[#77889a]">The current DUTSTAR logo and BANKING MADE SMARTER wordmark are applied whenever existing or future receipts are viewed, printed, or exported. Your selected layout controls the receipt structure; historical transaction details remain unchanged.</p>
-          </div>
-          <div className="flex items-center gap-2 rounded-lg border border-[#e1e9ed] bg-[#f8fbfc] px-3 py-2" data-testid="vault-receipt-brand-lockup">
-            <span className="grid h-8 w-8 place-items-center rounded-[9px] bg-gradient-to-br from-[#123d78] to-[#071b3d] text-[19px] leading-none">🏦</span>
-            <span className="leading-none"><span className="block text-[9px] font-black tracking-[.13em] text-[#09264d]">DUTSTAR</span><span className="mt-1 block text-[7px] font-extrabold tracking-[.25em] text-[#078c9b]">BANK</span><span className="mt-1 block text-[5px] font-semibold tracking-[.06em] text-[#60758d]">BANKING MADE SMARTER</span></span>
-          </div>
+          <div><p className="text-[8px] font-bold uppercase tracking-[.14em] text-[#56878a]">Receipt preferences</p><h3 className="mt-1 text-[12px] font-bold text-[#29425c]">Choose your transaction receipt</h3><p className="mt-1 max-w-xl text-[9px] leading-4 text-[#77889a]">Compare all eleven layouts before you decide. Your choice is a local preview until saved; existing receipts keep their recorded design.</p></div>
+          <span className="rounded-full bg-[#eef6f6] px-2.5 py-1 text-[8px] font-bold text-[#4a7c7e]">All customer receipts</span>
         </div>
         {!transactions.data?.length && <p role="note" data-testid="status-receipt-illustrative-notice" className="mt-3 rounded-lg border border-[#dfe8e5] bg-[#f5f8f5] px-3 py-2 text-[9px] leading-4 text-[#60786e]">Illustrative sample data is shown in previews until a transaction can be safely loaded from your unlocked Vault. It is not saved or used for account activity.</p>}
         {!vaultAccessActive && <p role="status" className="mt-3 rounded-lg border border-[#e8e1cc] bg-[#fbf8ef] px-3 py-2 text-[9px] text-[#806f43]">Active Private Vault access is required to update your preferred receipt design.</p>}
@@ -1453,7 +1332,6 @@ export function PrivateVaultPanel() {
           </div>
         </div>
       </section>
-      <section id="vault-support-inbox" data-vault-view="support" className="min-w-0 scroll-mt-24" data-testid="vault-support-inbox">{vaultAccessActive ? <CustomerSupportPage vaultContext /> : <div className="rounded-xl border border-[#e8e1cc] bg-[#fbf8ef] p-4"><div className="flex items-center gap-2 text-[#806f43]"><LockKeyhole size={15} /><h3 className="text-[11px] font-bold">Active Vault access required</h3></div><p className="mt-1 text-[9px] leading-4 text-[#7b806e]">The Private Vault support inbox is available while your Vault access is active. Check your subscription or contact DUTSTAR support for assistance.</p></div>}</section>
       {(error || updateControl.isError) && <p role="alert" data-testid="status-vault-error" className="mt-3 rounded-lg bg-[#fff1ef] px-3 py-2 text-[9px] text-[#a24940]">{error || 'A wallet policy could not be saved.'}</p>}
       {message && <p role="status" data-testid="status-vault-message" className="mt-3 rounded-lg bg-[#f0f8f4] px-3 py-2 text-[9px] text-[#41755f]">{message}</p>}
         </main>
@@ -1461,15 +1339,15 @@ export function PrivateVaultPanel() {
       {mobileNavigationOpen && <div className="fixed inset-0 z-[60] lg:hidden">
         <button type="button" aria-label="Close Vault navigation overlay" className="absolute inset-0 bg-[#0b1b2d]/55" onClick={() => setMobileNavigationOpen(false)} />
         <aside id="vault-workspace-mobile-navigation" role="dialog" aria-modal="true" aria-labelledby="vault-mobile-navigation-title" className="absolute inset-y-0 left-0 flex w-[min(290px,86vw)] flex-col overflow-y-auto overscroll-contain bg-[#173b4b] p-4 text-white shadow-2xl">
-          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4"><div><p className="text-[8px] font-bold uppercase tracking-[.15em] text-[#a9c8c0]">DUTSTAR Bank</p><h3 id="vault-mobile-navigation-title" className="mt-1 text-[13px] font-bold">Vault workspace</h3></div><button type="button" aria-label="Close Vault navigation" onClick={() => setMobileNavigationOpen(false)} className="grid h-8 w-8 place-items-center rounded-lg text-[#d5e2e1] hover:bg-white/10"><X size={16} /></button></div>
+          <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4"><div><p className="text-[8px] font-bold uppercase tracking-[.15em] text-[#a9c8c0]">Globus Bank</p><h3 id="vault-mobile-navigation-title" className="mt-1 text-[13px] font-bold">Vault workspace</h3></div><button type="button" aria-label="Close Vault navigation" onClick={() => setMobileNavigationOpen(false)} className="grid h-8 w-8 place-items-center rounded-lg text-[#d5e2e1] hover:bg-white/10"><X size={16} /></button></div>
           <nav className="mt-4 min-h-0 space-y-1 overflow-y-auto overscroll-contain" aria-label="Vault workspace navigation">
             {vaultNavigation.map(item => {
               const Icon = item.icon;
-              const disabled = (!vaultSessionActive && item.requiresUnlock) || (('requiresVaultAccess' in item) && item.requiresVaultAccess && !status.data?.accessActive);
+              const disabled = !vaultSessionActive && item.requiresUnlock;
               return <button key={item.id} type="button" disabled={disabled} aria-current={activeNavigation === item.id ? 'page' : undefined} onClick={() => navigateToSection(item.id)} className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-[10px] font-semibold ${activeNavigation === item.id ? 'bg-white/12 text-[#f1dc98]' : 'text-[#d5e2e1] hover:bg-white/[.07]'} disabled:cursor-not-allowed disabled:opacity-45`}><Icon size={15} />{item.label}{disabled && <LockKeyhole size={11} className="ml-auto" />}</button>;
             })}
           </nav>
-          <p className="mt-auto rounded-lg border border-white/10 bg-white/[.05] p-3 text-[8px] leading-4 text-[#c5d6d2]">Customer receipt facts are always taken from DUTSTAR account records.</p>
+          <p className="mt-auto rounded-lg border border-white/10 bg-white/[.05] p-3 text-[8px] leading-4 text-[#c5d6d2]">Customer receipt facts are always taken from Globus account records.</p>
         </aside>
       </div>}
     </section>

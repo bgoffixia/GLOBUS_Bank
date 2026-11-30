@@ -92,55 +92,6 @@
       "when": 1795283641154,
       "tag": "20261121_admin_vault_access_duration",
       "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1795615200000,
-      "tag": "20261125_private_vault_passcode_reset_tokens",
-      "breakpoints": true
-    },
-    {
-      "idx": 14,
-      "version": "7",
-      "when": 1795566900000,
-      "tag": "20261125_support_conversation_categories",
-      "breakpoints": true
-    },
-    {
-      "idx": 15,
-      "version": "7",
-      "when": 1795566901000,
-      "tag": "20261125_customer_support_access",
-      "breakpoints": true
-    },
-    {
-      "idx": 16,
-      "version": "7",
-      "when": 1795566902000,
-      "tag": "20261125_admin_support_contact_settings",
-      "breakpoints": true
-    },
-    {
-      "idx": 17,
-      "version": "7",
-      "when": 1795622400000,
-      "tag": "20261125_transfer_inquiry_links",
-      "breakpoints": true
-    },
-    {
-      "idx": 18,
-      "version": "7",
-      "when": 1795869100000,
-      "tag": "20261128_dutstar_optional_profile_names",
-      "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "7",
-      "when": 1795903200000,
-      "tag": "20261128_dutstar_receipt_preferences_full_catalog",
-      "breakpoints": true
     }
   ]
 }

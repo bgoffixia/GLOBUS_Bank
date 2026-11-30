@@ -177,14 +177,6 @@
   scrollbar-gutter: stable;
 }
 
-.dashboard-ledger-summary-scroll {
-  min-height: 0;
-  max-height: min(34dvh, 15rem);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-}
-
 .public-viewport-scroll {
   width: 100%;
   height: 100vh;
@@ -294,30 +286,6 @@ img, svg, video, canvas {
   max-height: calc(100dvh - max(1.5rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
   overflow-x: hidden;
   overscroll-behavior: contain;
-}
-
-@media (max-width: 767px) {
-  .admin-main-column > main {
-    padding-left: .75rem;
-    padding-right: .75rem;
-    padding-bottom: calc(1.75rem + env(safe-area-inset-bottom));
-    scroll-padding-top: .75rem;
-  }
-
-  .admin-main-column table {
-    font-size: 10px;
-  }
-
-  .admin-viewport [role="dialog"] {
-    width: calc(100vw - 1.25rem);
-    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem);
-    border-radius: 16px;
-  }
-
-  .bank-main-column > main {
-    -webkit-overflow-scrolling: touch;
-    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
-  }
 }
 
 @supports not (overflow-x: clip) {
@@ -476,10 +444,6 @@ img, svg, video, canvas {
   display: block;
 }
 
-.vault-page-content[data-vault-page="support"] > [data-vault-view="support"] {
-  display: block;
-}
-
 .vault-page-content #vault-workspace-layout > [data-vault-view],
 .vault-page-content #vault-workspace-overview > [data-vault-view],
 .vault-page-content #vault-account-controls > [data-vault-view] {
@@ -597,125 +561,5 @@ img, svg, video, canvas {
 
   .receipt-screen-only {
     display: none !important;
-  }
-}
-
-
-/* DUTSTAR BANK visual system */
-:root {
-  --background: 210 35% 98%;
-  --foreground: 222 48% 14%;
-  --border: 214 28% 88%;
-  --input: 214 28% 88%;
-  --ring: 177 78% 35%;
-  --card: 0 0% 100%;
-  --card-foreground: 222 48% 14%;
-  --primary: 222 68% 18%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 185 35% 94%;
-  --secondary-foreground: 222 48% 18%;
-  --muted: 210 28% 95%;
-  --muted-foreground: 215 17% 45%;
-  --accent: 177 78% 35%;
-  --accent-foreground: 0 0% 100%;
-  --sidebar: 222 68% 13%;
-  --sidebar-foreground: 210 30% 92%;
-  --app-font-sans: 'DM Sans', sans-serif;
-  --radius: 0.9rem;
-}
-.dark {
-  --background: 222 48% 8%;
-  --foreground: 210 30% 94%;
-  --border: 220 26% 22%;
-  --input: 220 26% 22%;
-  --ring: 177 70% 43%;
-  --card: 222 42% 12%;
-  --card-foreground: 210 30% 94%;
-  --primary: 177 70% 43%;
-  --primary-foreground: 222 48% 8%;
-  --secondary: 220 32% 17%;
-  --secondary-foreground: 210 30% 94%;
-  --muted: 220 32% 17%;
-  --muted-foreground: 215 16% 68%;
-  --accent: 177 70% 43%;
-  --accent-foreground: 222 48% 8%;
-  --sidebar: 222 55% 7%;
-  --sidebar-foreground: 210 30% 92%;
-}
-body { background: hsl(var(--background)); }
-.app-shell { background: #f5f8fc; }
-.bank-sidebar { background: linear-gradient(180deg,#071a3a 0%,#0b2850 62%,#073d50 100%); }
-.bank-sidebar .bank-brand { letter-spacing: .02em; }
-.bank-sidebar nav a[aria-current="page"],
-.bank-sidebar nav a.bg-white\/10 { background: linear-gradient(90deg,rgba(7,156,157,.28),rgba(7,156,157,.08)); box-shadow: inset 3px 0 #12b8ad; }
-.bank-main-column > header { border-color: #e1e8f0; background: rgba(250,252,255,.94); }
-.balance-panel { background: radial-gradient(circle at 88% 8%,rgba(20,190,178,.28),transparent 32%),linear-gradient(120deg,#071a3a 0%,#103c70 58%,#087f89 100%) !important; box-shadow: 0 18px 42px rgba(7,26,58,.16); }
-.public-viewport-scroll { background: #f7f9fc !important; color: #101f3c !important; }
-.bank-display { font-family: 'Manrope',sans-serif; letter-spacing: -.045em; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #08a6a4; outline-offset: 2px; }
-
-
-/* DUTSTAR public landing page motion and visual language */
-@keyframes dutstar-rise {
-  from { opacity: 0; transform: translate3d(0, 22px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
-}
-@keyframes dutstar-drift {
-  0%, 100% { transform: translate3d(0, 0, 0); }
-  50% { transform: translate3d(0, -12px, 0); }
-}
-@keyframes dutstar-orbit {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-.dutstar-reveal { animation: dutstar-rise .75s cubic-bezier(.2,.7,.2,1) both; }
-.dutstar-reveal-late { animation-delay: .16s; }
-.dutstar-float { animation: dutstar-drift 6s ease-in-out infinite; }
-.dutstar-orbit { animation: dutstar-orbit 42s linear infinite; }
-.dutstar-orbit-delay { animation-direction: reverse; animation-duration: 56s; }
-.dutstar-brand-panel { animation: dutstar-rise .8s .12s both; }
-.dutstar-brand-art { transition: transform .5s cubic-bezier(.2,.7,.2,1), filter .5s ease; }
-.dutstar-brand-panel:hover .dutstar-brand-art { transform: scale(1.018); filter: drop-shadow(0 10px 18px rgba(8,39,86,.10)); }
-@media (prefers-reduced-motion: reduce) {
-  .dutstar-reveal, .dutstar-float, .dutstar-orbit, .dutstar-brand-panel { animation: none !important; }
-  .dutstar-brand-art, .dutstar-feature-card { transition: none !important; }
-}
-/* DUTSTAR viewport parity: let the flex layout, not a hard-coded viewport
-   subtraction, size the content region beneath the safe-area-aware header. */
-.app-shell,
-.app-shell > .bank-main-column {
-  min-height: 0;
-}
-
-.bank-main-column > main {
-  flex: 1 1 0%;
-  min-height: 0;
-  height: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
-  scroll-padding-top: max(.75rem, env(safe-area-inset-top));
-}
-
-.bank-main-column > main.profile-viewport-fixed {
-  flex: 1 1 0%;
-  min-height: 0;
-  height: auto;
-}
-
-@media (max-width: 767px) {
-  .app-shell {
-    height: 100vh;
-    height: 100dvh;
-  }
-
-  .bank-main-column > main {
-    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
-    scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
-    scrollbar-gutter: auto;
-  }
-
-  .bank-sidebar nav {
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
   }
 }
