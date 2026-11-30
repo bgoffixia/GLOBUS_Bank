@@ -2423,11 +2423,256 @@ router.put("/bank/transaction-pin", async (req, res): Promise<void> => {
   res.status(404).json({ error: "The account for this transaction was not found." });
 });
 
-router.post("/bank/transfers", (_req, res): void => {
-  res.status(410).json({
-    error: "Member-to-member transfers are no longer available.",
-  });
-});
+router.post(
+  "/bank/transfers",
+  transferSubmissionLimiter,
+  async (req, res): Promise<void> => {
+    const authUserId = getAuth(req).userId;
+    if (!authUserId) {
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
+      return;
+    }
+
+    const body = asObject(req.body);
+    const recipientEmail = typeof body?.recipientEmail === "string"
+      ? body.recipientEmail.trim().toLowerCase()
+      : "";
+    const currency = typeof body?.currency === "string" ? body.currency : "";
+    const amount = typeof body?.amount === "string" ? body.amount : "";
+    const description = typeof body?.description === "string" ? body.description.trim() : "";
+    const idempotencyKey = typeof body?.idempotencyKey === "string" ? body.idempotencyKey : "";
+    const transactionPin = typeof body?.transactionPin === "string" ? body.transactionPin : "";
+
+    if (
+      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipientEmail) ||
+      recipientEmail.length > 254 ||
+      !currencies.includes(currency as (typeof currencies)[number]) ||
+      !/^\\d{1,12}(?:\\.\\d{1,2})?$/.test(amount) ||
+      description.length > 140 ||
+      idempotencyKey.length < 16 ||
+      idempotencyKey.length > 100 ||
+      !/^\\d{6}$/.test(transactionPin)
+    ) {
+      res.status(400).json({ error: "Enter a valid recipient email, currency, amount, optional note, transaction PIN, and request reference." });
+      return;
+    }
+
+    let amountMinor: bigint;
+    try {
+      amountMinor = parseAmountToMinor(amount);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Enter a valid transfer amount." });
+      return;
+    }
+    if (amountMinor <= 0n) {
+      res.status(400).json({ error: "The transfer amount must be greater than zero." });
+      return;
+    }
+
+    const sender = await getOrCreateBankUser(authUserId);
+    if (sender.accountStatus !== "active") {
+      res.status(409).json({ error: "This account is currently restricted." });
+      return;
+    }
+    const pinResult = await verifyTransactionPin(sender.id, transactionPin);
+    if (pinResult !== "valid") {
+      respondWithTransactionPinError(res, pinResult);
+      return;
+    }
+
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idempotencyKey})::bigint)`);
+      const [duplicate] = await tx
+        .select()
+        .from(bankTransactionsTable)
+        .where(eq(bankTransactionsTable.idempotencyKey, idempotencyKey))
+        .limit(1);
+      if (duplicate) {
+        if (duplicate.initiatedByUserId !== sender.id || duplicate.type !== "transfer") {
+          return { error: "That request reference is already in use." } as const;
+        }
+        return { transaction: duplicate, replayed: true } as const;
+      }
+
+      const [recipient] = await tx
+        .select()
+        .from(bankUsersTable)
+        .where(sql`lower(${bankUsersTable.email}) = ${recipientEmail}`)
+        .limit(1);
+      if (!recipient || recipient.id === sender.id) {
+        return { error: "The recipient account could not be verified." } as const;
+      }
+
+      // Lock both customer rows in a stable order so concurrent opposite-direction
+      // transfers cannot bypass account restrictions or deadlock on lock ordering.
+      const lockedUsers = await tx
+        .select()
+        .from(bankUsersTable)
+        .where(inArray(bankUsersTable.id, [sender.id, recipient.id]))
+        .orderBy(asc(bankUsersTable.id))
+        .for("update");
+      const lockedSender = lockedUsers.find((user) => user.id === sender.id);
+      const lockedRecipient = lockedUsers.find((user) => user.id === recipient.id);
+      if (!lockedSender || !lockedRecipient) {
+        return { error: "The sender or recipient account is unavailable." } as const;
+      }
+      if (lockedSender.accountStatus !== "active") {
+        return { error: "This account is currently restricted." } as const;
+      }
+      if (lockedRecipient.accountStatus !== "active") {
+        return { error: "The recipient account is not eligible to receive transfers." } as const;
+      }
+
+      const senderWallet = await userWallet(tx, lockedSender.id, currency as (typeof currencies)[number]);
+      const recipientWallet = await userWallet(tx, lockedRecipient.id, currency as (typeof currencies)[number]);
+      if (!senderWallet || senderWallet.status !== "active") {
+        return { error: "An active wallet for the selected currency is unavailable." } as const;
+      }
+      if (!recipientWallet || recipientWallet.status !== "active") {
+        return { error: "The recipient does not have an active wallet in the selected currency." } as const;
+      }
+
+      const senderRestriction = await bankOperationRestrictionError(tx, {
+        userId: lockedSender.id,
+        walletId: senderWallet.id,
+        operation: "outgoing_transfer",
+        bypassOutgoingTransferRestriction: lockedSender.transferAccessGranted,
+      });
+      if (senderRestriction) return { error: senderRestriction } as const;
+      if (!isOutgoingTransferEnabled(senderWallet.transfersEnabled, lockedSender.transferAccessGranted)) {
+        return { error: "Outgoing transfers are disabled for this wallet." } as const;
+      }
+
+      // Apply general account and wallet-freeze checks to the recipient without
+      // treating an outgoing-transfer-only restriction as an inbound restriction.
+      const recipientRestriction = await bankOperationRestrictionError(tx, {
+        userId: lockedRecipient.id,
+        walletId: recipientWallet.id,
+        operation: "outgoing_transfer",
+        bypassOutgoingTransferRestriction: true,
+      });
+      if (recipientRestriction) {
+        return { error: "The recipient account is not eligible to receive transfers." } as const;
+      }
+
+      const lockedWallets = await tx
+        .select()
+        .from(bankWalletsTable)
+        .where(inArray(bankWalletsTable.id, [senderWallet.id, recipientWallet.id]))
+        .orderBy(asc(bankWalletsTable.id))
+        .for("update");
+      const lockedSenderWallet = lockedWallets.find((wallet) => wallet.id === senderWallet.id);
+      const lockedRecipientWallet = lockedWallets.find((wallet) => wallet.id === recipientWallet.id);
+      if (!lockedSenderWallet || lockedSenderWallet.status !== "active" ||
+          !lockedRecipientWallet || lockedRecipientWallet.status !== "active") {
+        return { error: "The sender or recipient wallet is unavailable." } as const;
+      }
+      if (!isOutgoingTransferEnabled(lockedSenderWallet.transfersEnabled, lockedSender.transferAccessGranted)) {
+        return { error: "Outgoing transfers are disabled for this wallet." } as const;
+      }
+      const finalRestriction = await bankOperationRestrictionError(tx, {
+        userId: lockedSender.id,
+        walletId: lockedSenderWallet.id,
+        operation: "outgoing_transfer",
+        bypassOutgoingTransferRestriction: lockedSender.transferAccessGranted,
+      });
+      if (finalRestriction) return { error: finalRestriction } as const;
+
+      const available = await balanceForWallet(tx, lockedSenderWallet.id);
+      const reserved = await reservedForWallet(tx, lockedSenderWallet.id);
+      if (available - reserved < amountMinor) {
+        return { error: "There is not enough available ledger balance for this transfer." } as const;
+      }
+
+      const status = resolveFutureTransferStatus(
+        lockedSenderWallet.futureTransferMode,
+        await hasActiveVaultAccess(lockedSender, tx),
+      );
+      const reference = createReference();
+      const [transaction] = await tx
+        .insert(bankTransactionsTable)
+        .values(withCustomerReceiptTemplate({
+          reference,
+          idempotencyKey,
+          initiatedByUserId: lockedSender.id,
+          fromUserId: lockedSender.id,
+          toUserId: lockedRecipient.id,
+          fromWalletId: lockedSenderWallet.id,
+          toWalletId: lockedRecipientWallet.id,
+          type: "transfer",
+          status,
+          currency: currency as (typeof currencies)[number],
+          amountMinor,
+          feeMinor: 0n,
+          counterparty: [lockedRecipient.firstName, lockedRecipient.lastName].filter(Boolean).join(" ") || "DUTSTAR member",
+          description: description || "Member-to-member transfer",
+          mode: "internal_ledger",
+        }, lockedSender.preferredReceiptTemplate))
+        .returning();
+      if (!transaction) throw new Error("The transfer record could not be created.");
+
+      if (status === "completed") {
+        await tx.insert(bankLedgerEntriesTable).values([
+          {
+            transactionId: transaction.id,
+            walletId: lockedSenderWallet.id,
+            accountCode: `wallet:${lockedSenderWallet.id}`,
+            currency: currency as (typeof currencies)[number],
+            side: "debit",
+            amountMinor,
+          },
+          {
+            transactionId: transaction.id,
+            walletId: lockedRecipientWallet.id,
+            accountCode: `wallet:${lockedRecipientWallet.id}`,
+            currency: currency as (typeof currencies)[number],
+            side: "credit",
+            amountMinor,
+          },
+        ]);
+      }
+
+      const message = status === "completed"
+        ? `${formatMinorAmount(amountMinor, currency)} ${currency} was received in your DUTSTAR wallet.`
+        : status === "failed"
+          ? "The transfer was not processed. No wallet balance changed."
+          : "A transfer to your wallet is pending review. No wallet balance has changed.";
+      const senderNotification = await storeNotification(tx, {
+        userId: lockedSender.id,
+        category: "transfer",
+        title: status === "completed" ? "Transfer sent" : status === "failed" ? "Transfer not processed" : "Transfer pending review",
+        body: status === "completed"
+          ? `${formatMinorAmount(amountMinor, currency)} ${currency} was sent to the DUTSTAR recipient.`
+          : message,
+        reference,
+      });
+      const recipientNotification = await storeNotification(tx, {
+        userId: lockedRecipient.id,
+        category: "transfer",
+        title: status === "completed" ? "Money received" : status === "failed" ? "Transfer not processed" : "Incoming transfer pending",
+        body: message,
+        reference,
+      });
+      return { transaction, notifications: [senderNotification, recipientNotification], replayed: false } as const;
+    });
+
+    if ("error" in result) {
+      res.status(409).json({ error: result.error });
+      return;
+    }
+    if (!result.replayed) {
+      for (const notification of result.notifications) {
+        void sendPushToUser(notification.userId, notification);
+      }
+    }
+    res.status(result.replayed ? 200 : 201).json({
+      transaction: toBankTransaction(result.transaction),
+      reference: result.transaction.reference,
+      status: result.transaction.status,
+      replayed: result.replayed,
+    });
+  },
+);
 
 router.get(
   "/bank/exchange-rates/quote",
