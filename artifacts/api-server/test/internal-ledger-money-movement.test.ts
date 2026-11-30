@@ -76,3 +76,37 @@ test("customer UI submits internal transfer and deposit requests to the Cloudfla
   assert.ok(depositUi.includes("pending internal review"));
   assert.ok(depositUi.includes("No wallet credit is posted until approved"));
 });
+
+
+test("admin deposit queue and review are permission-gated and precede the admin catch-all", () => {
+  const queueRoute = worker.indexOf('url.pathname === "/api/bank/admin/deposit-requests"');
+  const reviewRoute = worker.indexOf("depositReviewMatch =");
+  const catchAll = worker.indexOf('url.pathname.startsWith("/api/bank/admin/")');
+  assert.ok(queueRoute >= 0 && reviewRoute > queueRoute && catchAll > reviewRoute);
+  const routes = worker.slice(queueRoute, catchAll);
+  assert.ok(routes.includes('adminHasPermission(authorization, "admin:funding:review")'));
+  assert.ok(routes.includes("verifyAdminActorTransactionPin(env, claims.sub"));
+  assert.ok(routes.includes("withAdminDepositQueueRead"));
+  assert.ok(routes.includes("withAdminDepositReview"));
+  assert.ok(routes.includes("body.confirmed !== true"));
+});
+
+test("admin deposit approval posts a balanced, audited credit and rejection posts none", () => {
+  const queueStart = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_admin_deposit_queue_read_v1");
+  const reviewStart = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_admin_review_deposit_v1");
+  const reviewEnd = migration.indexOf("ALTER FUNCTION private.dutstar_admin_review_deposit_v1", reviewStart);
+  assert.ok(queueStart >= 0 && reviewStart > queueStart && reviewEnd > reviewStart);
+  const review = migration.slice(reviewStart, reviewEnd);
+  assert.ok(review.includes("p_actor_role NOT IN ('super_administrator','finance_administrator')"));
+  assert.ok(review.includes("FOR UPDATE OF s,t"));
+  assert.ok(review.includes("pending_review"));
+  assert.ok(review.includes("UPDATE public.bank_sandbox_requests SET status='rejected'"));
+  assert.ok(review.includes("UPDATE public.bank_transactions SET status='rejected'"));
+  assert.ok(review.includes("LIABILITY_CUSTOMER_WALLET"));
+  assert.ok(review.includes("EQUITY_ADMIN_ADJUSTMENT"));
+  assert.ok(review.includes("'credit'"));
+  assert.ok(review.includes("'debit'"));
+  assert.ok(review.includes("dutstar_admin_financial_action_audit"));
+  assert.ok(review.includes("posting_type"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_review_deposit_v1"));
+});
