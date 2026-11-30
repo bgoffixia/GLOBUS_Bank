@@ -791,7 +791,7 @@ export function PrivateVaultPanel() {
         data: { preferredReceiptTemplate },
       });
       queryClient.setQueryData(getGetBankVaultReceiptPreferenceQueryKey(), saved);
-      setMessage('Receipt layout saved for future transfers. Existing receipts keep their saved design.');
+      setMessage('DUTSTAR branding is applied to existing and future receipts. Your selected layout is saved for future transfers.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The receipt layout could not be saved.');
     }
@@ -1411,8 +1411,15 @@ export function PrivateVaultPanel() {
       </section>
       <section id="vault-receipts" data-vault-view="receipts" className="scroll-mt-24 rounded-xl border border-[#dce6e8] bg-white p-3 sm:p-4" data-testid="vault-receipt-preferences">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-[8px] font-bold uppercase tracking-[.14em] text-[#56878a]">Receipt preferences</p><h3 className="mt-1 text-[12px] font-bold text-[#29425c]">Choose your transaction receipt</h3><p className="mt-1 max-w-xl text-[9px] leading-4 text-[#77889a]">Compare all eleven layouts before you decide. Your choice is a local preview until saved; existing receipts keep their recorded design.</p></div>
-          <span className="rounded-full bg-[#eef6f6] px-2.5 py-1 text-[8px] font-bold text-[#4a7c7e]">All customer receipts</span>
+          <div className="min-w-0">
+            <p className="text-[8px] font-bold uppercase tracking-[.14em] text-[#56878a]">Receipt preferences</p>
+            <h3 className="mt-1 text-[12px] font-bold text-[#29425c]">Choose your transaction receipt</h3>
+            <p className="mt-1 max-w-xl text-[9px] leading-4 text-[#77889a]">The current DUTSTAR logo and BANKING MADE SMARTER wordmark are applied whenever existing or future receipts are viewed, printed, or exported. Your selected layout controls the receipt structure; historical transaction details remain unchanged.</p>
+          </div>
+          <div className="flex items-center gap-2 rounded-lg border border-[#e1e9ed] bg-[#f8fbfc] px-3 py-2" data-testid="vault-receipt-brand-lockup">
+            <span className="grid h-8 w-8 place-items-center rounded-[9px] bg-gradient-to-br from-[#123d78] to-[#071b3d] text-[19px] leading-none">🏦</span>
+            <span className="leading-none"><span className="block text-[9px] font-black tracking-[.13em] text-[#09264d]">DUTSTAR</span><span className="mt-1 block text-[7px] font-extrabold tracking-[.25em] text-[#078c9b]">BANK</span><span className="mt-1 block text-[5px] font-semibold tracking-[.06em] text-[#60758d]">BANKING MADE SMARTER</span></span>
+          </div>
         </div>
         {!transactions.data?.length && <p role="note" data-testid="status-receipt-illustrative-notice" className="mt-3 rounded-lg border border-[#dfe8e5] bg-[#f5f8f5] px-3 py-2 text-[9px] leading-4 text-[#60786e]">Illustrative sample data is shown in previews until a transaction can be safely loaded from your unlocked Vault. It is not saved or used for account activity.</p>}
         {!vaultAccessActive && <p role="status" className="mt-3 rounded-lg border border-[#e8e1cc] bg-[#fbf8ef] px-3 py-2 text-[9px] text-[#806f43]">Active Private Vault access is required to update your preferred receipt design.</p>}
