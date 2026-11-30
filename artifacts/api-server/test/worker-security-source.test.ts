@@ -534,14 +534,24 @@ test("admin audit log endpoint is Clerk-allowlisted, permission-gated and read-o
   const route = workerSource.slice(routeStart, catchAll);
   assert.ok(route.includes("verifyClerkSession(request, env)"));
   assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
-  assert.ok(route.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:audit:read")'));
   assert.ok(route.includes("INVALID_AUDIT_LOG_FILTER"));
   assert.ok(route.includes("withAdminAuditLogsRead"));
   assert.ok(route.includes("ADMIN_AUDIT_LOGS_UNAVAILABLE"));
   assert.ok(!route.includes("withCustomerRead("));
   assert.ok(!route.includes("withCustomerWrite("));
+  assert.ok(workerSource.includes('"admin:audit:read"'));
+  const securityRoleStart = workerSource.indexOf('security_administrator: [');
+  const securityRoleEnd = workerSource.indexOf('vault_administrator:', securityRoleStart);
+  assert.ok(securityRoleStart >= 0 && securityRoleEnd > securityRoleStart);
+  assert.ok(workerSource.slice(securityRoleStart, securityRoleEnd).includes('"admin:audit:read"'));
 });
 
+  assert.ok(workerSource.includes('"admin:audit:read"'));
+  const securityRoleStart = workerSource.indexOf('security_administrator: [');
+  const securityRoleEnd = workerSource.indexOf('vault_administrator:', securityRoleStart);
+  assert.ok(securityRoleStart >= 0 && securityRoleEnd > securityRoleStart);
+  assert.ok(workerSource.slice(securityRoleStart, securityRoleEnd).includes('"admin:audit:read"'));
 test("admin audit log SQL exposes a bounded fixed-purpose read capability only", () => {
   const migration = readFileSync(
     new URL("../../../supabase/migrations/20261130120000_dutstar_admin_audit_logs_read.sql", import.meta.url),
