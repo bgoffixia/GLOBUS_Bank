@@ -281,11 +281,15 @@ AS $function$
       'description',coalesce(t.description,''),'status',s.status,'createdAt',s.created_at
     ) ORDER BY s.created_at DESC),'[]'::jsonb)
   )
-  FROM public.bank_sandbox_requests s
+  FROM (
+    SELECT id,transaction_id,reference,user_id,currency,amount_minor,status,created_at
+      FROM public.bank_sandbox_requests
+     WHERE type='deposit' AND status='pending_review'
+     ORDER BY created_at DESC
+     LIMIT 100
+  ) s
   JOIN public.bank_transactions t ON t.id=s.transaction_id
-  JOIN public.bank_users u ON u.id=s.user_id
-  WHERE s.type='deposit' AND s.status='pending_review'
-  LIMIT 100;
+  JOIN public.bank_users u ON u.id=s.user_id;
 $function$;
 
 ALTER FUNCTION private.dutstar_admin_deposit_queue_read_v1() OWNER TO dutstar_admin_fn;
@@ -320,10 +324,10 @@ DECLARE
   v_batch_key text;
   v_account_code text := 'EQUITY_ADMIN_ADJUSTMENT';
 BEGIN
-  IF p_action NOT IN ('approve','reject')
+  IF p_action IS NULL OR p_action NOT IN ('approve','reject')
      OR p_actor_user_id IS NULL OR length(btrim(p_actor_user_id)) NOT BETWEEN 1 AND 128
      OR p_actor_email IS NULL OR length(btrim(p_actor_email)) NOT BETWEEN 3 AND 254
-     OR p_actor_role NOT IN ('super_administrator','finance_administrator')
+     OR p_actor_role IS NULL OR p_actor_role NOT IN ('super_administrator','finance_administrator')
      OR p_request_id IS NULL
      OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 8 AND 1000
   THEN RAISE EXCEPTION 'Invalid deposit review request' USING ERRCODE='22023'; END IF;
