@@ -589,7 +589,7 @@ async function withAdminCreditIssue<T>(
 
 async function withAdminErasureAction<T>(
   env: Env,
-  args: { action: "request" | "approve" | "set_hold" | "release_hold"; actorUserId: string; actorEmail: string; targetUserId?: string; requestId?: string; reason?: string },
+  args: { action: "request" | "approve" | "set_hold" | "release_hold" | "list"; actorUserId: string; actorEmail: string; targetUserId?: string; requestId?: string; reason?: string },
 ): Promise<T> {
   if (!env.DB) throw new Error("Database is not configured");
   const client = new Client({
@@ -974,7 +974,7 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
   super_administrator: [
     "admin:overview:read", "admin:audit:read", "admin:restrictions:read",
     "admin:restrictions:write", "admin:customers:read", "admin:customers:write",
-    "admin:customers:erase:request", "admin:customers:erase:approve",
+    "admin:customers:erase:read", "admin:customers:erase:request", "admin:customers:erase:approve",
     "admin:accounts:read", "admin:accounts:write", "admin:transactions:read",
     "admin:transactions:write", "admin:credits:issue", "admin:funding:review",
     "admin:settings:read", "admin:settings:write", "admin:support:read",
@@ -998,7 +998,7 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
   security_administrator: [
     "admin:audit:read", "admin:restrictions:read", "admin:restrictions:write",
     "admin:security:read", "admin:security:write", "admin:customers:read",
-    "admin:customers:erase:request",
+    "admin:customers:erase:read", "admin:customers:erase:request",
   ],
   vault_administrator: [
     "admin:customers:read", "admin:vault:read", "admin:vault:write",
@@ -1444,6 +1444,22 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/admin/erasure-requests" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:customers:erase:read")) return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      try {
+        const result = await withAdminErasureAction<Record<string, unknown>>(env, { action: "list", actorUserId: claims.sub, actorEmail: authorization.email });
+        return json(result);
+      } catch (error) {
+        console.error("DUTSTAR_ERASURE_LIST_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
+      }
+    }
+
     // Customer erasure is staged: request and independent approval are recorded
     // first. This endpoint never scrubs customer data or deletes a Clerk identity.
     if (url.pathname === "/api/bank/admin/erasure-requests" && request.method === "POST") {
@@ -1480,6 +1496,35 @@ export default {
         if (code === "23505") return json({ error: "ERASURE_REQUEST_ALREADY_PENDING" }, 409);
         if (code === "22023") return json({ error: "INVALID_ERASURE_REQUEST" }, 400);
         console.error("DUTSTAR_ERASURE_REQUEST_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const erasureHoldMatch = url.pathname.match(/^\/api\/bank\/admin\/erasure-requests\/([0-9a-f-]{36})\/legal-hold$/i);
+    if (erasureHoldMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:security:write")) return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_LEGAL_HOLD_REQUEST" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_LEGAL_HOLD_REQUEST" }, 400); }
+      const action = body.action === "hold" ? "set_hold" : body.action === "release" ? "release_hold" : null;
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!action || reason.length < 10 || reason.length > 500) return json({ error: "INVALID_LEGAL_HOLD_REQUEST" }, 400);
+      try {
+        const result = await withAdminErasureAction<Record<string, unknown>>(env, { action, actorUserId: claims.sub, actorEmail: authorization.email, requestId: erasureHoldMatch[1], reason });
+        return json(result);
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "ERASURE_REQUEST_NOT_FOUND" }, 404);
+        if (code === "22023") return json({ error: "ERASURE_REQUEST_NOT_ACTIONABLE" }, 409);
+        console.error("DUTSTAR_ERASURE_LEGAL_HOLD_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
         return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
       }
     }
