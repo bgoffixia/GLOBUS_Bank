@@ -18,7 +18,7 @@ test("Worker admin allowlist is based on Clerk's verified primary email", () => 
 
 test("admin summary and withdrawal queue use the restricted read-only capability", () => {
   const helperStart = workerSource.indexOf("async function withAdminOverviewRead");
-  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  const helperEnd = workerSource.indexOf("async function withAdminSettingsRead", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   const helper = workerSource.slice(helperStart, helperEnd);
   assert.ok(helper.includes('BEGIN READ ONLY'));
@@ -341,10 +341,14 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   const matrix = workerSource.slice(mapStart, mapEnd);
   assert.ok(matrix.includes("operations_administrator"));
   assert.ok(matrix.includes("finance_administrator"));
-  assert.ok(matrix.includes("customer_support_administrator: []"));
+  assert.ok(matrix.includes("customer_support_administrator: ["));
+  assert.ok(matrix.includes('"admin:support:read"'));
+  assert.ok(matrix.includes('"admin:support:write"'));
   assert.ok(matrix.includes("security_administrator: ["));
   assert.ok(matrix.includes('"admin:audit:read"'));
-  assert.ok(matrix.includes("vault_administrator: []"));
+  assert.ok(matrix.includes("vault_administrator: ["));
+  assert.ok(matrix.includes('"admin:vault:read"'));
+  assert.ok(matrix.includes('"admin:vault:write"'));
   const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
   const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
   const access = workerSource.slice(accessStart, accessEnd);
@@ -448,7 +452,7 @@ test("receipt preferences require an active Vault session and current Vault enti
 
 test("admin customer detail is permission-gated, bounded, read-only, and excludes credential hashes", () => {
   const start = workerSource.indexOf("async function withAdminCustomerDetailRead");
-  const end = workerSource.indexOf("async function withCustomerRead", start);
+  const end = workerSource.indexOf("async function withAdminCreditIssue", start);
   assert.ok(start >= 0 && end > start);
   const helper = workerSource.slice(start, end);
   assert.ok(helper.includes("BEGIN READ ONLY"));
@@ -585,7 +589,7 @@ test("admin settings read exposes only the safe settings projection", () => {
   const route = workerSource.slice(routeStart, auditRoute);
   assert.ok(route.includes("verifyClerkSession(request, env)"));
   assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
-  assert.ok(route.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:settings:read")'));
   assert.ok(route.includes("withAdminSettingsRead"));
   assert.ok(route.includes("ADMIN_SETTINGS_UNAVAILABLE"));
   assert.ok(!route.includes("withCustomerRead("));
@@ -662,4 +666,128 @@ test("admin restrictions SQL is bounded and grants only the fixed-purpose read f
   assert.ok(!migration.includes("GRANT INSERT"));
   assert.ok(!migration.includes("GRANT UPDATE"));
   assert.ok(!migration.includes("GRANT DELETE"));
+});
+
+
+test("staged customer erasure requires independent approval and supports legal holds", () => {
+  assert.ok(workerSource.includes("async function withAdminErasureAction"));
+  assert.ok(workerSource.includes("private.dutstar_customer_erasure_action_v1"));
+  const requestStart = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "POST"');
+  const requestEnd = workerSource.indexOf("const erasureHoldMatch", requestStart);
+  assert.ok(requestStart >= 0 && requestEnd > requestStart);
+  const requestRoute = workerSource.slice(requestStart, requestEnd);
+  assert.ok(requestRoute.includes('"admin:customers:erase:request"'));
+  assert.ok(requestRoute.includes("getAllowlistedAdminEmail(targetUserId, env)"));
+  assert.ok(requestRoute.includes("targetUserId === claims.sub"));
+  const listStart = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "GET"');
+  const approvalStart = workerSource.indexOf("const erasureApprovalMatch");
+  assert.ok(listStart >= 0 && approvalStart > listStart);
+  assert.ok(workerSource.slice(listStart, approvalStart).includes('"admin:customers:erase:read"'));
+  assert.ok(workerSource.slice(approvalStart).includes('"admin:customers:erase:approve"'));
+  assert.ok(workerSource.includes('"admin:security:write"'));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130133000_dutstar_customer_erasure_workflow.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS private.dutstar_customer_erasure_requests"));
+  assert.ok(migration.includes("ENABLE ROW LEVEL SECURITY"));
+  assert.ok(migration.includes("independent approval required"));
+  assert.ok(migration.includes("blocked_legal_hold"));
+  assert.ok(migration.includes("approved_by_user_id <> requested_by_user_id"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_customer_erasure_action_v1"));
+  assert.ok(!migration.includes("DELETE FROM public.bank_users"));
+  assert.ok(!migration.includes("DELETE FROM auth.users"));
+});
+
+
+test("customer access-control mutations require customer-write permission and a verified admin PIN", () => {
+  const routeStart = workerSource.indexOf('url.pathname.startsWith("/api/bank/admin/users/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH"');
+  const routeEnd = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "GET"', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(route.includes('"admin:customers:write"'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("body.transactionPin"));
+  assert.ok(route.includes("withAdminCustomerAccessUpdate"));
+  assert.ok(route.includes("targetUserId === claims.sub"));
+  assert.ok(workerSource.includes("private.dutstar_admin_customer_access_update_v1"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130140000_dutstar_admin_customer_access_controls.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("UPDATE (testing_mode_disabled, transfer_access_granted, support_access_granted, updated_at)"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_access_update_v1"));
+  assert.ok(migration.includes("update_customer_access_controls"));
+  assert.ok(!migration.includes("GRANT UPDATE ON public.bank_users"));
+});
+
+
+test("admin UI routes destructive erasure through staged review and keeps access controls PIN-confirmed", () => {
+  const adminUi = readFileSync(
+    new URL("../../../artifacts/globus-bank/src/pages/admin-workspace.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.ok(adminUi.includes("Open staged erasure review"));
+  assert.ok(adminUi.includes("Customer data erasure"));
+  assert.ok(!adminUi.includes("eraseCustomerData"));
+  assert.ok(!adminUi.includes("/api/bank/admin/users/${encodeURIComponent(userId)}/delete"));
+  assert.ok(adminUi.includes("accessControlsPin.length !== 6"));
+  assert.ok(adminUi.includes("confirmed: true"));
+  assert.ok(adminUi.includes("/admin/erasure?userId="));
+});
+
+
+test("admin restriction create and remove routes require permission, confirmation and the administrator PIN", () => {
+  const createStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/restrictions" && request.method === "POST")');
+  const removeStart = workerSource.indexOf('const removeRestrictionMatch = url.pathname.match', createStart);
+  const readStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/restrictions" && request.method === "GET")', removeStart);
+  assert.ok(createStart >= 0 && removeStart > createStart && readStart > removeStart);
+  const createRoute = workerSource.slice(createStart, removeStart);
+  const removeRoute = workerSource.slice(removeStart, readStart);
+  for (const route of [createRoute, removeRoute]) {
+    assert.ok(route.includes('"admin:restrictions:write"'));
+    assert.ok(route.includes("verifyAdminActorTransactionPin"));
+    assert.ok(route.includes("body.confirmed !== true"));
+    assert.ok(route.includes("withAdminRestrictionMutation"));
+  }
+  assert.ok(createRoute.includes('body.type === "freeze_wallet"'));
+  assert.ok(createRoute.includes("WALLET_NOT_OWNED_BY_CUSTOMER"));
+  assert.ok(removeRoute.includes("RESTRICTION_ALREADY_REMOVED"));
+  assert.ok(workerSource.includes("private.dutstar_admin_restriction_mutation_v1"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130143000_dutstar_admin_restriction_mutations.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restriction_mutation_v1"));
+  assert.ok(migration.includes("GRANT UPDATE (status, removed_at, removed_by_user_id, removal_reason)"));
+  assert.ok(migration.includes("remaining.restriction_type = 'freeze_wallet'"));
+  assert.ok(migration.includes("v_wallet.restricted_by_user_id = v_restriction.created_by_user_id"));
+  assert.ok(migration.includes("create_account_restriction"));
+  assert.ok(migration.includes("remove_account_restriction"));
+  assert.ok(!/SELECT \*|RETURNING \*/i.test(migration));
+  assert.ok(!migration.includes("GRANT UPDATE ON public.bank_restrictions"));
+});
+
+
+test("restriction mutation controls are hidden unless the admin access response grants write permission", () => {
+  const adminUi = readFileSync(
+    new URL("../../../artifacts/globus-bank/src/pages/admin-workspace.tsx", import.meta.url),
+    "utf8",
+  );
+  const pageStart = adminUi.indexOf("function RestrictionsPage(");
+  const pageEnd = adminUi.indexOf("\nfunction FundingPage(", pageStart);
+  assert.ok(pageStart >= 0 && pageEnd > pageStart);
+  const page = adminUi.slice(pageStart, pageEnd);
+  assert.ok(page.includes("adminAccess.data?.permissions.includes('admin:restrictions:write')"));
+  assert.ok(page.includes("{canWriteRestrictions && <Panel title=\"Create a restriction\""));
+  assert.ok(page.includes("canWriteRestrictions && record.status !== 'removed'"));
+  assert.ok(page.includes("{removeTarget && canWriteRestrictions && <Modal"));
+  const contract = readFileSync(
+    new URL("../../../lib/api-zod/src/generated/api.ts", import.meta.url),
+    "utf8",
+  );
+  const accessStart = contract.indexOf("export const GetAdminAccessResponse");
+  const accessEnd = contract.indexOf("export const GetAdminSummaryResponse", accessStart);
+  assert.ok(accessStart >= 0 && accessEnd > accessStart);
+  assert.ok(contract.slice(accessStart, accessEnd).includes('"permissions": zod.array(zod.string())'));
 });

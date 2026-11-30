@@ -657,6 +657,17 @@ router.get("/bank/admin/access", requireSignedIn, async (req, res): Promise<void
     GetAdminAccessResponse.parse({
       allowed,
       roles: allowed ? ["super_administrator"] : [],
+      permissions: allowed ? [
+        "admin:overview:read", "admin:audit:read", "admin:restrictions:read",
+        "admin:restrictions:write", "admin:customers:read", "admin:customers:write",
+        "admin:customers:erase:read", "admin:customers:erase:request", "admin:customers:erase:approve",
+        "admin:accounts:read", "admin:accounts:write", "admin:transactions:read",
+        "admin:transactions:write", "admin:credits:issue", "admin:funding:review",
+        "admin:settings:read", "admin:settings:write", "admin:support:read",
+        "admin:support:write", "admin:vault:read", "admin:vault:write",
+        "admin:roles:read", "admin:roles:write", "admin:security:read",
+        "admin:security:write",
+      ] : [],
     }),
   );
 });

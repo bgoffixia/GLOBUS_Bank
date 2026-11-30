@@ -58,6 +58,7 @@ const nav = [
   { path: '/admin/funding', label: 'Funding', icon: Banknote },
   { path: '/admin/wallets', label: 'Wallet controls', icon: LockKeyhole },
   { path: '/admin/restrictions', label: 'Restrictions', icon: Shield },
+  { path: '/admin/erasure', label: 'Data erasure', icon: ShieldCheck },
   { path: '/admin/audit', label: 'Audit log', icon: FileClock },
   { path: '/admin/settings', label: 'Settings', icon: Settings2 },
   { path: '/admin/logout', label: 'Sign out', icon: LogOut },
@@ -114,6 +115,104 @@ function Pager({ page, pages, onChange }: { page: number; pages: number; onChang
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) { return <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-[#142a35]/55 p-3 backdrop-blur-[2px]" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><section role="dialog" aria-modal="true" className="my-auto max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-[20px] border border-[#dce5e5] bg-[#fffefa] shadow-2xl"><header className="flex items-center justify-between border-b border-[#e7eeeb] px-5 py-4"><h2 className="text-[15px] font-bold text-[#263f4b]">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-2 text-[#687d82] hover:bg-[#edf3ef]"><X size={16} /></button></header><div className="p-5">{children}</div></section></div>; }
 function StatusPill({ status }: { status: string }) { const tone = ['active', 'approved', 'completed'].includes(status) ? 'good' : ['suspended', 'restricted', 'rejected', 'failed', 'expired'].includes(status) ? 'bad' : ['pending', 'pending_review', 'additional_information_required'].includes(status) ? 'warn' : 'neutral'; return <Pill tone={tone}>{human(status)}</Pill>; }
 
+
+function CustomerErasurePage() {
+  const { getToken } = useAuth();
+  const [items, setItems] = useState<Array<{
+    requestId: string; targetUserId: string; reason: string; status: string;
+    legalHold: boolean; requestedByEmail: string; requestedAt: string;
+    approvedByEmail?: string | null; approvedAt?: string | null;
+  }>>([]);
+  const [targetUserId, setTargetUserId] = useState(() => new URLSearchParams(window.location.search).get('userId') ?? '');
+  const [reason, setReason] = useState('');
+  const [holdReason, setHoldReason] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function callApi(path: string, method = 'GET', body?: unknown) {
+    const token = await getToken();
+    if (!token) throw new Error('Your administrator session has expired. Sign in again.');
+    const response = await fetch(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.message || payload.error || `Request failed (${response.status})`);
+    return payload;
+  }
+  async function refresh() {
+    setBusy(true); setError('');
+    try {
+      const payload = await callApi('/api/bank/admin/erasure-requests');
+      setItems(Array.isArray(payload.requests) ? payload.requests : []);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load erasure requests.'); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
+  async function submitRequest(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setNotice('');
+    try {
+      await callApi('/api/bank/admin/erasure-requests', 'POST', { targetUserId: targetUserId.trim(), reason: reason.trim() });
+      setTargetUserId(''); setReason(''); setNotice('Erasure request recorded for independent review. No customer data has been deleted.');
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not submit request.'); }
+    finally { setBusy(false); }
+  }
+  async function approve(id: string) {
+    if (!window.confirm('Record independent approval? This does not execute deletion.')) return;
+    setBusy(true); setError(''); setNotice('');
+    try { await callApi(`/api/bank/admin/erasure-requests/${id}/approve`, 'POST', {}); setNotice('Approval recorded. No data has been deleted.'); await refresh(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Approval failed.'); }
+    finally { setBusy(false); }
+  }
+  async function changeHold(id: string, action: 'hold' | 'release') {
+    if (holdReason.trim().length < 10) { setError('Enter a reason of at least 10 characters for the legal-hold action.'); return; }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await callApi(`/api/bank/admin/erasure-requests/${id}/legal-hold`, 'POST', { action, reason: holdReason.trim() });
+      setHoldReason(''); setNotice(action === 'hold' ? 'Legal hold applied.' : 'Legal hold released; request returned to pending review.'); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Legal-hold update failed.'); }
+    finally { setBusy(false); }
+  }
+  return <div className="space-y-5">
+    <Heading kicker="Privacy governance" title="Customer data erasure" subtitle="Controlled request, independent approval and legal-hold review. Approval does not itself delete customer data." action={<button className={quietButton} onClick={() => void refresh()} disabled={busy}>Refresh</button>} />
+    <Panel title="Submit an erasure request" note="Use the customer’s internal DUTSTAR user ID. A second authorized administrator must approve.">
+      <form onSubmit={submitRequest} className="grid gap-3 p-5 md:grid-cols-2">
+        <Field label="Customer user ID"><input className={input} value={targetUserId} onChange={e => setTargetUserId(e.target.value)} required maxLength={128} /></Field>
+        <Field label="Reason"><input className={input} value={reason} onChange={e => setReason(e.target.value)} required minLength={10} maxLength={500} /></Field>
+        <div className="md:col-span-2"><button className={button} disabled={busy || targetUserId.trim().length < 1 || reason.trim().length < 10}>Submit for independent review</button></div>
+      </form>
+    </Panel>
+    {error && <div role="alert" className="rounded-xl border border-[#e7c5bd] bg-[#fff4f1] p-3 text-[12px] text-[#8b4539]">{error}</div>}
+    {notice && <div role="status" className="rounded-xl border border-[#cfe0d6] bg-[#f1f8f3] p-3 text-[12px] text-[#315e49]">{notice}</div>}
+    <Panel title="Erasure review queue" note="The queue displays up to the latest 100 requests. Customer records and financial ledgers are not removed by these controls.">
+      <div className="divide-y divide-[#e8eeeb]">
+        {items.map(item => <article key={item.requestId} className="space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="text-[12px] font-bold text-[#263e4b]">{item.targetUserId}</p><p className="mt-1 text-[10px] text-[#788b91]">Requested by {item.requestedByEmail} · {dateTime(item.requestedAt)}</p></div>
+            <div className="flex items-center gap-2"><StatusPill status={item.status} />{item.legalHold && <Pill tone="bad">Legal hold</Pill>}</div>
+          </div>
+          <p className="text-[11px] leading-5 text-[#536b75]">{item.reason}</p>
+          {item.approvedByEmail && <p className="text-[10px] text-[#71848b]">Approved by {item.approvedByEmail} · {dateTime(item.approvedAt)}</p>}
+          <div className="flex flex-wrap gap-2">
+            {item.status === 'pending_approval' && <button className={quietButton} disabled={busy} onClick={() => void approve(item.requestId)}>Approve (independent)</button>}
+            {item.status !== 'completed' && item.status !== 'failed' && <button className={quietButton} disabled={busy} onClick={() => setSelectedId(selectedId === item.requestId ? '' : item.requestId)}>{item.legalHold ? 'Manage legal hold' : 'Apply legal hold'}</button>}
+          </div>
+          {selectedId === item.requestId && <div className="grid gap-2 rounded-lg bg-[#f4f7f5] p-3 sm:grid-cols-[1fr_auto_auto]">
+            <input className={input} placeholder="Reason (at least 10 characters)" value={holdReason} onChange={e => setHoldReason(e.target.value)} maxLength={500} />
+            {!item.legalHold && <button className={quietButton} disabled={busy} onClick={() => void changeHold(item.requestId, 'hold')}>Apply hold</button>}
+            {item.legalHold && <button className={quietButton} disabled={busy} onClick={() => void changeHold(item.requestId, 'release')}>Release hold</button>}
+          </div>}
+        </article>)}
+        {!items.length && <p className="p-6 text-center text-[11px] text-[#7c8e92]">{busy ? 'Loading requests…' : 'No erasure requests found, or your role cannot view this queue.'}</p>}
+      </div>
+    </Panel>
+  </div>;
+}
+
 export function AdminWorkspace() {
   const [path] = useLocation();
   const { t } = useLanguage();
@@ -141,7 +240,7 @@ export function AdminWorkspace() {
   }, [access.data?.allowed, access.isError, queryClient]);
   const isDetail = /^\/admin\/users\/[^/]+$/.test(path);
   const page = path === '/admin' ? 'overview' : isDetail ? 'member-detail' : path.split('/')[2] || 'overview';
-  const pageTitles: Record<string, string> = { overview: t('Operations overview'), users: t('Member directory'), 'vault-access': t('Private Vault access'), support: t('Support inbox'), 'support-settings': t('Support configuration'), accounts: t('Currency accounts'), transactions: t('Transaction activity'), funding: t('User funding'), wallets: t('Wallet controls'), restrictions: t('Restrictions'), audit: t('Audit trail'), settings: t('Operations settings'), 'member-detail': t('Member record') };
+  const pageTitles: Record<string, string> = { overview: t('Operations overview'), users: t('Member directory'), 'vault-access': t('Private Vault access'), support: t('Support inbox'), 'support-settings': t('Support configuration'), accounts: t('Currency accounts'), transactions: t('Transaction activity'), funding: t('User funding'), wallets: t('Wallet controls'), restrictions: t('Restrictions'), erasure: t('Customer data erasure'), audit: t('Audit trail'), settings: t('Operations settings'), 'member-detail': t('Member record') };
   if (path === '/admin/logout') return <WorkspaceFrame active="logout" title={t('Sign out')} authorized={access.data?.allowed === true}><LogoutPage /></WorkspaceFrame>;
   if (access.isLoading) return <WorkspaceFrame active={page} title={t('Operations workspace')} authorized={false}><div className="grid gap-4 md:grid-cols-3">{[0, 1, 2].map(x => <div key={x} className={`${box} h-36 animate-pulse bg-[#edf2ef]`} />)}</div></WorkspaceFrame>;
   if (access.isError || !access.data?.allowed) return <WorkspaceFrame active={page} title={t('Operations workspace')} authorized={false}><div className={`${box} mx-auto max-w-xl p-8 text-center`}><Shield size={28} className="mx-auto text-[#9b6157]" /><h1 className="mt-4 text-xl font-bold text-[#263e4b]">{t('Operations access restricted')}</h1><p className="mt-2 text-[12px] leading-5 text-[#7a8c91]">{t('This workspace is available to authorized DUTSTAR operations administrators.')}</p><button onClick={() => access.refetch()} className={`${button} mt-5`}>{t('Check access again')}</button></div></WorkspaceFrame>;
@@ -155,6 +254,7 @@ export function AdminWorkspace() {
     {page === 'accounts' && <AccountsPage />}
     {page === 'wallets' && <AccountsPage controlsOnly />}
     {page === 'restrictions' && <RestrictionsPage />}
+    {page === 'erasure' && <CustomerErasurePage />}
     {page === 'transactions' && <TransactionsPage />}
     {page === 'funding' && <FundingPage />}
     {page === 'audit' && <AuditPage />}
@@ -404,10 +504,6 @@ function MemberDetail({ userId }: { userId: string }) {
   const [message, setMessage] = useState(''); const [error, setError] = useState('');
   const [vaultResetBusy, setVaultResetBusy] = useState(false);
   const [vaultResetError, setVaultResetError] = useState('');
-  const [eraseConfirmation, setEraseConfirmation] = useState('');
-  const [eraseReason, setEraseReason] = useState('');
-  const [eraseBusy, setEraseBusy] = useState(false);
-  const [eraseError, setEraseError] = useState('');
   useEffect(() => {
     if (!detail.data) return;
     setTestingModeDisabled(detail.data.user.testingModeDisabled);
@@ -511,33 +607,8 @@ function MemberDetail({ userId }: { userId: string }) {
     }
   };
 
-  const eraseCustomerData = async () => {
-    if (!u || eraseBusy || eraseConfirmation !== 'DELETE' || eraseReason.trim().length < 10) return;
-    setEraseBusy(true);
-    setEraseError('');
-    try {
-      const response = await fetch(`/api/bank/admin/users/${encodeURIComponent(userId)}/delete`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ confirmation: 'DELETE', reason: eraseReason.trim() }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Customer data erasure could not be completed.');
-      if (result.pending) {
-        await refresh();
-        throw new Error(typeof result.error === 'string' ? result.error : 'Customer data erasure is pending. Resolve the reported cleanup step and retry.');
-      }
-      setMessage('Customer application data was erased. Required financial and audit records may remain in pseudonymous form.');
-      setEraseConfirmation('');
-      setEraseReason('');
-      await refresh();
-      window.location.assign('/admin/users');
-    } catch (err) {
-      setEraseError(err instanceof Error ? err.message : 'Customer data erasure could not be completed.');
-    } finally {
-      setEraseBusy(false);
-    }
+  const openErasureReview = () => {
+    window.location.assign(`/admin/erasure?userId=${encodeURIComponent(userId)}`);
   };
 
   if (detail.isLoading) return <><Heading kicker="Member management" title="Loading member record" subtitle="Fetching the authorized account record." /><div className={box}><Skeleton /></div></>;
@@ -624,17 +695,10 @@ function MemberDetail({ userId }: { userId: string }) {
               <p className="text-[9px] font-semibold text-[#718588]">Use the single Vault reset action in the quick controls above.</p>
             </div>
           </Panel>
-          <Panel title="Permanent customer data erasure" eyebrow="Destructive · administrator only">
+          <Panel title="Customer data erasure" eyebrow="Staged · independent approval required">
             <div className="space-y-3 p-4 sm:p-5">
-              <p className="text-[10px] leading-5 text-[#945246]">This removes the customer's profile details, saved payment methods, personal finance records, notifications, push subscriptions, Vault credentials, reset tokens, sessions, and support conversations. Uploaded identity and Vault proof objects are removed through the configured private object-storage adapter before the Clerk identity is removed; if storage cleanup is unavailable, the request remains pending. Financial ledger and transfer evidence may be retained where law, accounting, dispute, or fraud rules require it.</p>
-              <Field label="Reason for erasure (10–500 characters)">
-                <textarea className={input + ' min-h-[76px] py-2'} value={eraseReason} onChange={event => setEraseReason(event.target.value)} maxLength={500} placeholder="Record the authorized deletion request and reason." />
-              </Field>
-              <Field label="Type DELETE to confirm">
-                <input className={input} value={eraseConfirmation} onChange={event => setEraseConfirmation(event.target.value)} autoComplete="off" placeholder="DELETE" />
-              </Field>
-              {eraseError && <p role="alert" className="rounded-lg bg-[#fff1ef] px-3 py-2 text-[10px] text-[#a24940]">{eraseError}</p>}
-              <button type="button" onClick={eraseCustomerData} disabled={eraseBusy || eraseConfirmation !== 'DELETE' || eraseReason.trim().length < 10} className="inline-flex items-center justify-center rounded-[9px] bg-[#a33e35] px-4 py-2.5 text-[11px] font-bold text-white disabled:opacity-50">{eraseBusy ? 'Erasing customer data…' : 'Permanently erase customer data'}</button>
+              <p className="text-[10px] leading-5 text-[#718588]">Permanent erasure is no longer available as a one-step action from the customer profile. Submit a request to the privacy review queue, check legal holds and retention obligations, and obtain approval from a different authorized administrator before any future erasure executor can run.</p>
+              <button type="button" onClick={openErasureReview} className={quietButton}>Open staged erasure review</button>
             </div>
           </Panel>
           <div id="member-access-controls" className="scroll-mt-3"><Panel title="Customer access controls" eyebrow="Independent from Private Vault">
@@ -826,6 +890,8 @@ function localDateTimeValue(dateValue: Date) {
 
 function RestrictionsPage({ memberId, compact = false }: { memberId?: string; compact?: boolean } = {}) {
   const client = useQueryClient();
+  const adminAccess = useGetAdminAccess();
+  const canWriteRestrictions = adminAccess.data?.permissions.includes('admin:restrictions:write') ?? false;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -927,7 +993,7 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
     {memberId && detail.data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(detail.data.user)} · {detail.data.user.customerId || detail.data.user.email}</span><StatusPill status={detail.data.user.accountStatus} /></div>}
     {notice && <p role="status" className="mb-4 rounded-lg bg-[#eef7f0] p-3 text-[10px] text-[#47755e]">{notice}</p>}
     {error && <p role="alert" className="mb-4 rounded-lg bg-[#fff2ed] p-3 text-[10px] text-[#a45247]">{error}</p>}
-    <Panel title="Create a restriction" eyebrow="Administrator confirmation" note="Restrictions are enforced by the server on financial requests and again before wallet balances are updated. Frozen wallets may still receive credits.">
+    {canWriteRestrictions && <Panel title="Create a restriction" eyebrow="Administrator confirmation" note="Restrictions are enforced by the server on financial requests and again before wallet balances are updated. Frozen wallets may still receive credits.">
       <form onSubmit={createRestriction} className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
         {!memberId && <><Field label="Find customer"><input className={input} value={memberSearch} onChange={event => { setMemberSearch(event.target.value); setUserId(''); setWalletId(''); }} placeholder="Name, email or Customer ID" /></Field>
         <Field label="Customer"><select required className={input} value={userId} onChange={event => { setUserId(event.target.value); setWalletId(''); }}><option value="">Select a customer</option>{members.data?.items.map(user => <option key={user.id} value={user.id}>{nameOf(user)} · {user.customerId || user.email}</option>)}</select></Field></>}
@@ -940,7 +1006,7 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
         <label className="flex items-start gap-2 rounded-lg bg-[#f6f7f1] p-3 text-[10px] leading-5 text-[#718386] sm:col-span-2 xl:col-span-3"><input type="checkbox" required className="mt-1 accent-[#438481]" />I confirm this restriction and understand it will be enforced and permanently recorded in the administrative history.</label>
          <button disabled={create.isPending || !selectedMember || pin.length !== 6 || (type === 'freeze_wallet' && !walletId)} className={`${button} sm:col-span-2 xl:col-span-3`}>{create.isPending ? 'Recording…' : 'Confirm restriction'}</button>
       </form>
-    </Panel>
+    </Panel>}
     <Panel title="Restriction history" eyebrow={`${restrictions.data?.total ?? 0} records`}>
       <div className={`grid gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-4 ${memberId ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
         {!memberId && <Field label="Search customer, reason or wallet"><input className={input} value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Name, email, ID or wallet" /></Field>}
@@ -948,11 +1014,11 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
         <Field label="Record state"><select className={input} value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All states</option>{['active', 'scheduled', 'expired', 'removed'].map(value => <option key={value} value={value}>{human(value)}</option>)}</select></Field>
       </div>
        {restrictions.isLoading || (memberId && detail.isLoading) ? <Skeleton /> : restrictions.isError ? <InlineError text="Restriction records could not be loaded." retry={() => restrictions.refetch()} /> : matchingRestrictions.length ? <>
-        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Restriction / scope', 'Effective window', 'State', 'Reason / history', ''] : ['Customer', 'Restriction / scope', 'Effective window', 'State', 'Reason / history', '']).map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{matchingRestrictions.map(record => <tr key={record.id} className="border-t border-[#edf1ee] text-[10px] align-top">{!memberId && <td className="px-4 py-3"><Link className="font-bold text-[#315c66] hover:underline" href={`/admin/users/${record.userId}`}>{record.userName}</Link><p className="mt-1 text-[9px] text-[#829292]">{record.email} · {record.customerId || 'No Customer ID'}</p></td>}<td className="px-4 py-3"><b>{restrictionLabels[record.type]}</b><p className="mt-1 font-mono text-[9px] text-[#829292]">{record.walletCurrency ? `${record.walletCurrency} wallet` : 'Account-wide'}</p></td><td className="px-4 py-3 whitespace-nowrap">{dateTime(record.effectiveAt)}<p className="mt-1 text-[#829292]">{record.expiresAt ? `Until ${dateTime(record.expiresAt)}` : 'No expiry'}</p></td><td className="px-4 py-3"><StatusPill status={record.status} /><p className="mt-1 text-[9px] text-[#829292]">By {record.createdByName}</p></td><td className="max-w-[300px] whitespace-pre-wrap px-4 py-3 text-[#61777c]">{record.reason}{record.internalNotes && <p className="mt-1 text-[9px] text-[#849394]">Notes: {record.internalNotes}</p>}{record.removalReason && <p className="mt-1 text-[9px] text-[#849394]">Removal: {record.removalReason}</p>}</td><td className="px-4 py-3">{record.status !== 'removed' && <button className={quietButton} onClick={() => { setRemoveTarget(record); setRemoveError(''); setRemovePin(''); }}>Remove</button>}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Restriction / scope', 'Effective window', 'State', 'Reason / history', ''] : ['Customer', 'Restriction / scope', 'Effective window', 'State', 'Reason / history', '']).map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{matchingRestrictions.map(record => <tr key={record.id} className="border-t border-[#edf1ee] text-[10px] align-top">{!memberId && <td className="px-4 py-3"><Link className="font-bold text-[#315c66] hover:underline" href={`/admin/users/${record.userId}`}>{record.userName}</Link><p className="mt-1 text-[9px] text-[#829292]">{record.email} · {record.customerId || 'No Customer ID'}</p></td>}<td className="px-4 py-3"><b>{restrictionLabels[record.type]}</b><p className="mt-1 font-mono text-[9px] text-[#829292]">{record.walletCurrency ? `${record.walletCurrency} wallet` : 'Account-wide'}</p></td><td className="px-4 py-3 whitespace-nowrap">{dateTime(record.effectiveAt)}<p className="mt-1 text-[#829292]">{record.expiresAt ? `Until ${dateTime(record.expiresAt)}` : 'No expiry'}</p></td><td className="px-4 py-3"><StatusPill status={record.status} /><p className="mt-1 text-[9px] text-[#829292]">By {record.createdByName}</p></td><td className="max-w-[300px] whitespace-pre-wrap px-4 py-3 text-[#61777c]">{record.reason}{record.internalNotes && <p className="mt-1 text-[9px] text-[#849394]">Notes: {record.internalNotes}</p>}{record.removalReason && <p className="mt-1 text-[9px] text-[#849394]">Removal: {record.removalReason}</p>}</td><td className="px-4 py-3">{canWriteRestrictions && record.status !== 'removed' && <button className={quietButton} onClick={() => { setRemoveTarget(record); setRemoveError(''); setRemovePin(''); }}>Remove</button>}</td></tr>)}</tbody></table></div>
         <Pager page={page} pages={Math.ceil(restrictions.data!.total / restrictions.data!.pageSize)} onChange={setPage} />
       </> : <Empty title="No restrictions found" text="No restriction records match the selected filters." />}
     </Panel>
-    {removeTarget && <Modal title="Remove one restriction" close={() => setRemoveTarget(null)}><form onSubmit={removeRestriction} className="space-y-3">
+    {removeTarget && canWriteRestrictions && <Modal title="Remove one restriction" close={() => setRemoveTarget(null)}><form onSubmit={removeRestriction} className="space-y-3">
       <p className="rounded-lg bg-[#f5f7f1] p-3 text-[10px] leading-5 text-[#718386]">This removes only “{restrictionLabels[removeTarget.type]}” for {removeTarget.userName}. Other active restrictions remain enforced.</p>
       <Field label="Administrator six-digit PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={removePin} onChange={event => setRemovePin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
       {removeError && <p role="alert" className="text-[10px] text-[#a45247]">{removeError}</p>}

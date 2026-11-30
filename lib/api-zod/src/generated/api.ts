@@ -2211,7 +2211,8 @@ export const CreateLedgerRequestResponse = zod.object({
  */
 export const GetAdminAccessResponse = zod.object({
   "allowed": zod.boolean(),
-  "roles": zod.array(zod.string())
+  "roles": zod.array(zod.string()),
+  "permissions": zod.array(zod.string())
 })
 
 

@@ -1804,6 +1804,7 @@ export interface AdminLedgerRequestReviewInput {
 export interface AdminAccess {
   allowed: boolean;
   roles: string[];
+  permissions: string[];
 }
 
 export interface AdminCurrencyTotal {
