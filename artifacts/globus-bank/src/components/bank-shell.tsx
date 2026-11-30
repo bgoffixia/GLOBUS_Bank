@@ -11,7 +11,6 @@ import {
   Menu,
   ShieldCheck,
   Settings,
-  UserRound,
   WalletCards,
   TrendingUp,
   X,
@@ -84,12 +83,17 @@ export function BankShell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <aside className={`bank-sidebar fixed inset-y-0 left-0 z-40 flex w-[min(252px,84vw)] flex-col transition-transform duration-200 lg:translate-x-0 ${mobileMenu ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex h-[78px] items-center justify-between gap-2 px-4 sm:px-7">
-          <Link href="/dashboard" aria-label="DUTSTAR BANK dashboard" className="bank-brand flex min-w-0 items-center gap-2 text-white sm:gap-3">
-            <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="" className="h-10 w-12 shrink-0 object-contain" />
+        <div className="flex h-[82px] items-center justify-between gap-2 border-b border-white/10 px-4 sm:px-6">
+          <Link href="/dashboard" aria-label="DUTSTAR BANK dashboard" className="bank-brand flex min-w-0 items-center gap-3 text-white">
+            <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="" className="h-11 w-11 shrink-0 object-contain" />
             <span className="flex min-w-0 flex-col leading-none">
-              <span className="text-[16px] font-extrabold tracking-tight">DUTSTAR</span>
-              <span className="mt-1 text-[8px] font-bold tracking-[0.3em] text-[#d1b05f]">BANK</span>
+              <span className="text-[17px] font-extrabold tracking-[0.055em] text-white">DUTSTAR</span>
+              <span className="mt-1.5 flex items-center gap-2 text-[9px] font-extrabold tracking-[0.32em] text-[#e8bd5a]">
+                <span className="h-px w-4 bg-[#22c5bd]" />
+                BANK
+                <span className="h-px w-4 bg-[#22c5bd]" />
+              </span>
+              <span className="mt-1 text-[8px] font-medium tracking-[0.08em] text-slate-400">BANKING MADE SMARTER</span>
             </span>
           </Link>
           <button aria-label={t('Close navigation')} data-testid="button-close-navigation" onClick={() => setMobileMenu(false)} className="rounded-lg p-2 text-slate-300 lg:hidden">

@@ -142,7 +142,7 @@ export function TransferReceiptModal({ transaction, onClose, title, notice, illu
     setExporting('pdf');
     try {
       if (!completed) throw new Error('PDF receipts are available for completed transactions only.');
-      await downloadTransactionReceiptPdf(exportData(), `${import.meta.env.BASE_URL}dutstar-mark.svg`);
+      await downloadTransactionReceiptPdf(exportData(), `${import.meta.env.BASE_URL}dutstar-wordmark.svg`);
     } catch (error) {
       toast({
         title: 'Receipt PDF could not be downloaded',
@@ -159,7 +159,7 @@ export function TransferReceiptModal({ transaction, onClose, title, notice, illu
     setExporting('png');
     try {
       if (!completed) throw new Error('PNG receipts are available for completed transactions only.');
-      await saveTransactionReceiptPng(exportData(), `${import.meta.env.BASE_URL}dutstar-mark.svg`);
+      await saveTransactionReceiptPng(exportData(), `${import.meta.env.BASE_URL}dutstar-wordmark.svg`);
     } catch (error) {
       toast({
         title: 'Receipt PNG could not be saved',
@@ -176,7 +176,7 @@ export function TransferReceiptModal({ transaction, onClose, title, notice, illu
     setExporting('share');
     try {
       if (!completed) throw new Error('PNG receipts are available for completed transactions only.');
-      await shareTransactionReceiptPng(exportData(), `${import.meta.env.BASE_URL}dutstar-mark.svg`);
+      await shareTransactionReceiptPng(exportData(), `${import.meta.env.BASE_URL}dutstar-wordmark.svg`);
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return;
       toast({
@@ -206,7 +206,7 @@ export function TransferReceiptModal({ transaction, onClose, title, notice, illu
             {template === 'bank_payment' && <>
             <header className={`px-5 pb-4 pt-4 sm:px-6 ${darkMasthead ? `text-white ${template === 'transfer_ledger' ? 'bg-[#173c4b]' : 'bg-[#173951]'}` : 'text-[#203a54]'}`}>
               <div className={`flex items-center justify-between border-b pb-3 ${darkMasthead ? 'border-white/15' : 'border-[#e8ecee]'}`}>
-                <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="DUTSTAR Bank" className={`h-auto w-[104px] ${darkMasthead ? 'brightness-0 invert' : ''}`} />
+                <img src={`${import.meta.env.BASE_URL}dutstar-wordmark.svg`} alt="DUTSTAR Bank" className={`h-auto w-[150px] ${darkMasthead ? 'brightness-0 invert' : ''}`} />
                 <button ref={closeRef} type="button" aria-label="Close receipt" data-testid="button-close-receipt" onClick={onClose} className={`receipt-screen-only grid h-8 w-8 place-items-center rounded-full border transition ${darkMasthead ? 'border-white/20 text-white/80 hover:bg-white/10' : 'border-[#e1e8eb] text-[#607589] hover:bg-[#f1f6f7]'}`}><X size={15} /></button>
               </div>
               <div className="mt-3 flex items-end justify-between gap-3">
@@ -302,7 +302,7 @@ export function TransferReceiptPreview({ transaction }: { transaction: ReceiptTr
     return (
       <article data-testid={`receipt-full-preview-${transaction.receiptTemplate}`} className="overflow-hidden rounded-[18px] bg-[#fffefa] text-[#203a54]">
         <header className="border-b border-[#e5ebed] px-5 py-5">
-          <div className="flex items-center justify-between gap-3"><img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="DUTSTAR Bank" className="h-auto w-[116px]" /><span data-testid="text-receipt-status" className={`rounded-full border px-2.5 py-1 text-[8px] font-bold ${completed ? 'border-[#d5e7dc] bg-[#eff7f2] text-[#47755f]' : pending ? 'border-[#eadfbf] bg-[#fbf7eb] text-[#8b7440]' : 'border-[#f1d8d5] bg-[#fbefed] text-[#9c4d46]'}`}>{humanizeStatus(transaction.status)}</span></div>
+          <div className="flex items-center justify-between gap-3"><img src={`${import.meta.env.BASE_URL}dutstar-wordmark.svg`} alt="DUTSTAR Bank" className="h-auto w-[150px]" /><span data-testid="text-receipt-status" className={`rounded-full border px-2.5 py-1 text-[8px] font-bold ${completed ? 'border-[#d5e7dc] bg-[#eff7f2] text-[#47755f]' : pending ? 'border-[#eadfbf] bg-[#fbf7eb] text-[#8b7440]' : 'border-[#f1d8d5] bg-[#fbefed] text-[#9c4d46]'}`}>{humanizeStatus(transaction.status)}</span></div>
           <p className="mt-6 text-[8px] font-bold uppercase tracking-[.16em] text-[#548783]">Bank transaction record</p>
           <h3 className="bank-display mt-1 text-[22px] font-semibold">{heading}</h3>
           <p className="mt-5 text-[8px] font-bold uppercase tracking-[.14em] text-[#81919a]">Amount recorded</p>
@@ -370,9 +370,9 @@ function ReceiptDocument({
   const occurredAt = formatDateTime(transaction.createdAt);
   const logo = (
     <img
-      src={`${import.meta.env.BASE_URL}dutstar-mark.svg`}
+      src={`${import.meta.env.BASE_URL}dutstar-wordmark.svg`}
       alt="DUTSTAR Bank"
-      className="h-auto w-[104px] brightness-0 invert"
+      className="h-auto w-[150px] brightness-0 invert"
     />
   );
   const closeButton = showClose ? (
@@ -598,7 +598,7 @@ function ReceiptDocument({
       <article className={`overflow-hidden ${variant.shell}`}>
         <header className={`${variant.masthead} px-5 py-5 text-white sm:px-8`}>
           <div className="flex items-center justify-between gap-3">
-            <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="DUTSTAR Bank" className="h-auto w-[104px] brightness-0 invert" />
+            <img src={`${import.meta.env.BASE_URL}dutstar-wordmark.svg`} alt="DUTSTAR Bank" className="h-auto w-[150px] brightness-0 invert" />
             {closeButton}
           </div>
           <p className="mt-6 text-[8px] font-bold uppercase tracking-[.2em] text-[#c3d5cb]">{variant.eyebrow}</p>
