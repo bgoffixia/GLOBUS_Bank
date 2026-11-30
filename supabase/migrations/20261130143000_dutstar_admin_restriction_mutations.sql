@@ -74,10 +74,10 @@ BEGIN
       RAISE EXCEPTION 'invalid restriction details' USING ERRCODE = '22023';
     END IF;
 
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_target_user_id, 0));
     SELECT id, customer_id, first_name, last_name, email INTO v_customer
       FROM public.bank_users
-     WHERE id = p_target_user_id
-     FOR UPDATE;
+     WHERE id = p_target_user_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'customer not found' USING ERRCODE = 'P0002'; END IF;
 
     IF p_wallet_id IS NOT NULL THEN
@@ -119,10 +119,10 @@ BEGIN
      WHERE id = p_restriction_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'restriction not found' USING ERRCODE = 'P0002'; END IF;
 
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_restriction.user_id, 0));
     SELECT id, customer_id, first_name, last_name, email INTO v_customer
       FROM public.bank_users
-     WHERE id = v_restriction.user_id
-     FOR UPDATE;
+     WHERE id = v_restriction.user_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'customer not found' USING ERRCODE = 'P0002'; END IF;
 
     SELECT id, user_id, wallet_id, restriction_type, status, reason, effective_at,
