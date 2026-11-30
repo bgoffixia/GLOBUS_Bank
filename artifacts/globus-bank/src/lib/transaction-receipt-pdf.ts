@@ -150,19 +150,19 @@ function drawReceipt(context: CanvasRenderingContext2D, logo: HTMLImageElement, 
   const right = PAGE_WIDTH - PAGE_MARGIN;
   const contentWidth = right - left;
   const theme = {
-    standard: { canvas: '#e8efed', ink: '#173951', accent: '#347c78', kicker: 'DUTSTAR TRANSACTION RECORD' },
-    bank_payment: { canvas: '#f3f6f7', ink: '#173858', accent: '#478783', kicker: 'DUTSTAR BANK · TRANSACTION RECORD' },
-    transfer_journey: { canvas: '#e8f0ec', ink: '#173951', accent: '#347c78', kicker: 'INTERNAL PAYMENT RECORD' },
-    transfer_ledger: { canvas: '#e9efea', ink: '#173c4b', accent: '#39786d', kicker: 'DUTSTAR · LEDGER RECORD' },
-    settlement_statement: { canvas: '#e8eeea', ink: '#173b4b', accent: '#39786d', kicker: 'INTERNAL TRANSACTION STATEMENT' },
-    editorial_ledger: { canvas: '#e9e5da', ink: '#344d5a', accent: '#907b4b', kicker: 'EDITORIAL LEDGER · DUTSTAR BANK' },
-    transfer_ledger_columnar: { canvas: '#e8efea', ink: '#173c4b', accent: '#4b796b', kicker: 'COLUMNAR TRANSFER LEDGER' },
-    settlement_ledger: { canvas: '#e7efea', ink: '#315b57', accent: '#4b8875', kicker: 'SETTLEMENT LEDGER · INTERNAL COPY' },
-    reconciliation_statement: { canvas: '#eeeae0', ink: '#34495a', accent: '#917f52', kicker: 'TRANSFER RECONCILIATION STATEMENT' },
-    settlement_timeline: { canvas: '#e6efea', ink: '#315b57', accent: '#578b77', kicker: 'SETTLEMENT TIMELINE · DUTSTAR BANK' },
-    archival_statement: { canvas: '#efede4', ink: '#283e4c', accent: '#897c58', kicker: 'ARCHIVAL STATEMENT · DUTSTAR BANK' },
+    standard: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'DUTSTAR TRANSACTION RECORD' },
+    bank_payment: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'DUTSTAR BANK · TRANSACTION RECORD' },
+    transfer_journey: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'INTERNAL PAYMENT RECORD' },
+    transfer_ledger: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'DUTSTAR · LEDGER RECORD' },
+    settlement_statement: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'INTERNAL TRANSACTION STATEMENT' },
+    editorial_ledger: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'EDITORIAL LEDGER · DUTSTAR BANK' },
+    transfer_ledger_columnar: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'COLUMNAR TRANSFER LEDGER' },
+    settlement_ledger: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'SETTLEMENT LEDGER · INTERNAL COPY' },
+    reconciliation_statement: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'TRANSFER RECONCILIATION STATEMENT' },
+    settlement_timeline: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'SETTLEMENT TIMELINE · DUTSTAR BANK' },
+    archival_statement: { canvas: '#edf3f5', ink: '#09264d', accent: '#078c9b', kicker: 'ARCHIVAL STATEMENT · DUTSTAR BANK' },
   }[template];
-  const paperBackground = template === 'settlement_statement' ? '#fcfcf7' : template === 'transfer_ledger' ? '#fbfcf7' : '#fffefa';
+  const paperBackground = '#ffffff';
   context.fillStyle = theme.canvas;
   context.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
 
@@ -217,7 +217,7 @@ function drawReceipt(context: CanvasRenderingContext2D, logo: HTMLImageElement, 
   const heroY = 370 + (Math.min(activityLines.length, 2) - 1) * 30;
   const heroHeight = receipt.sourceAmount && receipt.convertedAmount ? 310 : 215;
   drawRoundedRect(context, left, heroY, contentWidth, heroHeight, 24);
-  const darkHero = template === 'standard' || template === 'bank_payment';
+  const darkHero = true;
   context.fillStyle = darkHero
     ? theme.ink
     : template === 'transfer_journey'
