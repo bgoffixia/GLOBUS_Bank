@@ -89,7 +89,7 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
           transactionPin: pin,
         }),
       });
-      const result = await response.json() as { reference?: string; status?: string; error?: string; message?: string };
+      const result = await response.json() as { reference?: string; status?: 'pending_review' | 'approved' | 'rejected'; error?: string; message?: string };
       if (!response.ok) throw new Error(result.message || result.error || 'The deposit request could not be submitted.');
       clearIdempotencyKey();
       setAmount('');
@@ -100,7 +100,11 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
         client.invalidateQueries({ queryKey: getListBankWalletsQueryKey() }),
         client.invalidateQueries({ queryKey: getListBankTransactionsQueryKey() }),
       ]);
-      setMessage(`Deposit request ${result.reference ?? ''} is pending internal review. No wallet credit is posted until approved.`);
+      setMessage(result.status === 'approved'
+        ? `Deposit request ${result.reference ?? ''} has already been approved. Your wallet activity has been refreshed.`
+        : result.status === 'rejected'
+          ? `Deposit request ${result.reference ?? ''} was rejected. No wallet credit was posted.`
+          : `Deposit request ${result.reference ?? ''} is pending internal review. No wallet credit is posted until approved.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The funding request could not be submitted.');
     } finally { setSubmitting(false); }
