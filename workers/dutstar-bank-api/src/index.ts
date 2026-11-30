@@ -1318,7 +1318,7 @@ export default {
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       try {
         const authorization = await getAdminAuthorization(claims.sub, env);
-        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
+        if (!authorization || !adminHasPermission(authorization, "admin:settings:read")) {
           return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
         }
       } catch {
