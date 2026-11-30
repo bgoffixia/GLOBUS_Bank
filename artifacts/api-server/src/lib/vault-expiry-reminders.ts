@@ -53,7 +53,7 @@ function escapeHtml(value: string): string {
 function getAppOrigin(): string | null {
   const host =
     process.env.DUTSTAR_APP_ORIGIN?.trim() ||
-    process.env.GLOBUS_APP_ORIGIN?.trim() ||
+    process.env.DUTSTAR_APP_ORIGIN?.trim() ||
     process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
     process.env.REPLIT_DEV_DOMAIN?.trim();
   if (!host) return null;
@@ -95,14 +95,14 @@ export function buildVaultExpiryReminderEmail(
       `Open your Private Vault: ${vaultUrl}`,
       "For your security, never share your password, passcode, or verification codes by email.",
     ].join("\n\n"),
-    html: `<main style="margin:0;padding:32px 16px;background:#f1f6f7;font-family:Arial,sans-serif;color:#17314f"><section style="max-width:560px;margin:auto;background:#fff;border:1px solid #dce7ea;border-radius:18px;overflow:hidden"><header style="padding:22px 28px;background:#12385d;color:#fff"><div style="font-size:19px;font-weight:700;letter-spacing:1px">GLOBUS <span style="color:#d6b45e">BANK</span></div></header><div style="padding:28px"><p style="margin:0 0 10px;color:#397b80;font-size:12px;font-weight:700;letter-spacing:1.5px">PRIVATE VAULT</p><h1 style="margin:0 0 16px;font-size:23px">Your access expires soon</h1><p style="margin:0 0 14px;line-height:1.6;color:#536a7d">Your current access is scheduled to end on <strong>${escapeHtml(expiryLabel)} UTC</strong>.</p><p style="margin:0 0 24px;line-height:1.6;color:#536a7d">${escapeHtml(renewalDetails)}</p><a href="${escapeHtml(vaultUrl)}" style="display:inline-block;padding:13px 20px;border-radius:10px;background:#173d60;color:#fff;text-decoration:none;font-weight:700">Open Private Vault</a><p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#7a8b99">If you have already renewed, you can ignore this reminder. Never share your password, passcode, or verification codes by email.</p></div></section></main>`,
+    html: `<main style="margin:0;padding:32px 16px;background:#f1f6f7;font-family:Arial,sans-serif;color:#17314f"><section style="max-width:560px;margin:auto;background:#fff;border:1px solid #dce7ea;border-radius:18px;overflow:hidden"><header style="padding:22px 28px;background:#12385d;color:#fff"><div style="font-size:19px;font-weight:700;letter-spacing:1px">DUTSTAR <span style="color:#d6b45e">BANK</span></div></header><div style="padding:28px"><p style="margin:0 0 10px;color:#397b80;font-size:12px;font-weight:700;letter-spacing:1.5px">PRIVATE VAULT</p><h1 style="margin:0 0 16px;font-size:23px">Your access expires soon</h1><p style="margin:0 0 14px;line-height:1.6;color:#536a7d">Your current access is scheduled to end on <strong>${escapeHtml(expiryLabel)} UTC</strong>.</p><p style="margin:0 0 24px;line-height:1.6;color:#536a7d">${escapeHtml(renewalDetails)}</p><a href="${escapeHtml(vaultUrl)}" style="display:inline-block;padding:13px 20px;border-radius:10px;background:#173d60;color:#fff;text-decoration:none;font-weight:700">Open Private Vault</a><p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#7a8b99">If you have already renewed, you can ignore this reminder. Never share your password, passcode, or verification codes by email.</p></div></section></main>`,
   };
 }
 
 export async function sendVaultExpiryReminderEmail(
   input: ReminderEmailInput,
 ): Promise<boolean> {
-  const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim() || process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim();
+  const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim() || process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim();
   const origin = getAppOrigin();
   if (
     !senderAddress ||

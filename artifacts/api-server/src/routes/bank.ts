@@ -1811,7 +1811,7 @@ router.get(
           sourceCurrency,
           destinationCurrency,
           rate: "1.0000000000",
-          provider: "DUTSTAR",
+          provider: "Globus",
           checkedAt: new Date().toISOString(),
         }),
       );
