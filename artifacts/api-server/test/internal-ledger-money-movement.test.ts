@@ -107,6 +107,7 @@ test("admin deposit approval posts a balanced, audited credit and rejection post
   assert.ok(review.includes("'credit'"));
   assert.ok(review.includes("'debit'"));
   assert.ok(review.includes("dutstar_admin_financial_action_audit"));
+  assert.ok(review.includes("'deposit_rejected'"));
   assert.ok(review.includes("posting_type"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_review_deposit_v1"));
 });
