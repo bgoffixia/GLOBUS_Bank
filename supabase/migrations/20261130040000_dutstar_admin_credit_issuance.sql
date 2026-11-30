@@ -120,6 +120,9 @@ BEGIN
     RAISE EXCEPTION 'Admin funding limit is not configured safely' USING ERRCODE = '55000';
   END IF;
   v_limit := v_limit_text::numeric;
+  IF v_limit <= 0 THEN
+    RAISE EXCEPTION 'Admin funding limit is not positive' USING ERRCODE = '55000';
+  END IF;
   IF p_amount_minor::numeric > v_limit * 100 THEN
     RAISE EXCEPTION 'Admin funding limit exceeded' USING ERRCODE = '22003';
   END IF;
