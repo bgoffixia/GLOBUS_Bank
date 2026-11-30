@@ -40,7 +40,7 @@ test("wallet controls combine stored admin gates with active account and wallet 
   assert.ok(!route.includes("SET withdrawals_enabled"));
 });
 
-test("wallet-control status does not claim money movement is implemented", () => {
+test("wallet-control status is read-only while supported internal ledger routes enforce transactional guards", () => {
   const start = workerSource.indexOf(
     'if (url.pathname === "/api/bank/wallet-controls" && request.method === "GET")',
   );
@@ -49,6 +49,8 @@ test("wallet-control status does not claim money movement is implemented", () =>
     start,
   );
   const route = workerSource.slice(start, end);
-  assert.ok(workerSource.includes("not a substitute for transactional guards"));
+  assert.ok(workerSource.includes("internal transfer and deposit writes enforce"));
+  assert.ok(workerSource.includes("private.dutstar_customer_internal_transfer_v1"));
+  assert.ok(workerSource.includes("private.dutstar_customer_deposit_request_v1"));
   assert.ok(workerSource.includes('error: "BANKING_API_NOT_READY"'));
 });
