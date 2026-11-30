@@ -1,49 +1,36 @@
-# Globus Bank
+# DUTSTAR Bank
 
-Globus Bank is a simulation-only multi-currency wallet experience. It is software for exploring account and ledger workflows—not a licensed bank, custodian, payment institution, or source of real financial balances.
+DUTSTAR Bank is a simulation-only multi-currency wallet and internal-ledger application. It is software for exploring account and ledger workflows—not a licensed bank, custodian, payment institution, or source of real financial balances.
 
 ## Current capabilities
 
-- Clerk email sign-in and sign-up, with a server-side Globus profile.
+- Clerk email sign-in and sign-up, with a server-side DUTSTAR profile.
 - USD, EUR, GBP, NGN, CAD and AUD wallets backed by a double-entry ledger.
-- Simulated starting value and member-to-member or external-recipient transfers.
+- Simulated starting value and member-to-member or external-recipient transfer requests.
 - Admin-only simulated wallet funding with a recorded reason and audit entry.
-- Printable simulation receipts for completed transfers, available again from activity history.
+- Printable simulation receipts for completed ledger entries.
 - Transaction search, user profile settings, and recorded provider-setup requests.
 - Server-authorized operations summary, account status actions, and ledger review.
 - Public about, help, fees, privacy, terms and contact pages.
 
-Member, incoming and external-recipient transfers and admin funding update fictional ledger records only. External party names and countries are labels; no bank details are collected, and no outside account is credited. Receipts are internal ledger records, not proof of outside payment. Vault wallet funding creates a balanced internal Globus ledger credit after server-side Vault-access, account, wallet, restriction, amount, and transaction-PIN checks; the customer may add a description that appears in transaction history. It does not receive, hold, or move outside funds. Withdrawals and currency exchanges are not connected to a provider and remain internal request records.
+Member transfers and admin funding update internal ledger records only. External party names and countries are labels; no outside account is credited. Receipts are internal ledger records, not proof of an external payment. Vault wallet funding creates a balanced internal DUTSTAR ledger credit after server-side access, account, wallet, restriction, amount, and transaction-PIN checks. It does not receive, hold, or move outside funds. Withdrawals and currency exchanges are not connected to a provider and remain internal request records.
 
-## Run and configure
+## Deployment and configuration status
 
-The managed `artifacts/globus-bank: web` and `artifacts/api-server: API Server` workflows run the app and API. The app uses Supabase PostgreSQL through `SUPABASE_DATABASE_URL`; configure it separately in Replit development Secrets and Production app secrets.
+This repository is a source-code replacement snapshot, not a production-ready DUTSTAR deployment. The source application originally used a Replit/Vercel-oriented workspace setup. The production target for DUTSTAR is Cloudflare, with the public application domain `https://www.bank.dutstar.online`; Cloudflare Worker/API routing, build output, environment bindings, and custom-domain validation must be adapted and tested before deployment.
 
-```sh
-pnpm --filter @workspace/api-spec run codegen
-pnpm --filter @workspace/db run generate
-pnpm --filter @workspace/api-server run typecheck
-pnpm --filter @workspace/globus-bank run typecheck
-```
+The application uses Supabase PostgreSQL and Clerk. Configure production secrets only in the appropriate Cloudflare/Supabase/Clerk secret stores; never commit credentials or place private keys in `VITE_*` variables. Preserve the existing production Clerk application and its users. Do not run production migrations until they have been reviewed and validated against the target Supabase schema.
 
-The post-merge setup applies checked-in migrations to the development database. Production migrations are manual: set `SUPABASE_DATABASE_URL` to the production Supabase connection string in a trusted shell and run `pnpm --filter @workspace/db run migrate` before publishing code that needs the new schema. Do not run migrations from app startup or deployment build steps.
+## Financial product scope
 
-The app uses your external Clerk application. Configure `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` separately in Replit's development Secrets and Publishing → Production app secrets. Use the external app's development keys in development and its production keys in production. Do not copy values into source files, chat or `.env.example`; configure the app's allowed domains and redirect URLs in Clerk.
+The copied application currently documents simulation-only balances and transfers. Do not represent simulated ledger activity as deposits, withdrawals, bank settlement, or external transfers. Real-money services require an authorized regulated partner, applicable licensing, KYC/AML controls, verified payment integrations, reconciliation, security review, and operational safeguards.
 
-### Simulation behavior
+## Verification required before production
 
-Each new account receives a one-time USD 2,500.00 simulated ledger credit. It is fictional and has no cash value. The credit and simulated transfers use balanced ledger entries and idempotency keys.
-
-Simulated transfers are available in the published app and only alter fictional ledger entries. The app has no live financial provider adapter, and no simulated transaction contacts or credits an external account. Provider request records remain pending and never post to a real payment network.
-
-### Administrator access
-
-Set `GLOBUS_ADMIN_CLERK_IDS` and/or `GLOBUS_ADMIN_EMAILS` in the API server environment. Email entries are matched only against the signed-in Clerk user's verified primary email; never trust an email supplied by the browser. Leave both unset to keep the operations API unavailable. The current build has one allowlisted administrator role; privileged MFA and additional roles still need to be configured and verified before production use.
-
-See:
-
-- [API reference](docs/api.md)
-- [Security and production-readiness checklist](docs/security.md)
-- [Backup and recovery](docs/operations.md)
-- [Railway deployment](docs/railway.md)
-- [Environment example](.env.example)
+- Adapt the API and static frontend for Cloudflare deployment without introducing Railway or Vercel.
+- Confirm the frontend uses `https://www.bank.dutstar.online` and the API is same-origin under `/api`.
+- Validate Clerk production publishable/secret keys, allowed domains, redirects, and session behavior while preserving existing users.
+- Validate Supabase schema and migrations on a production-equivalent branch before production.
+- Verify the configured admin allowlist and role checks.
+- Run typecheck, unit tests, browser tests, and a complete preview smoke test.
+- Confirm TLS/SSL and Cloudflare DNS/custom-domain status before cutover.
