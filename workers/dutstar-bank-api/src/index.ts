@@ -2968,8 +2968,8 @@ export default {
 
     // Read-only customer wallet capabilities. Stored admin switches remain the
     // baseline; active account/wallet restrictions can only further disable them.
-    // This is a status/read API, not a substitute for transactional guards in
-    // future money-movement handlers (those routes currently fail closed).
+    // This is a status/read API; internal transfer and deposit writes enforce
+    // the same capabilities again inside fixed-purpose database transactions.
     if (url.pathname === "/api/bank/wallet-controls" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
