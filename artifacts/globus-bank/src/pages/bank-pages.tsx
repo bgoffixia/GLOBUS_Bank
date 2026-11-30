@@ -364,7 +364,7 @@ export function DashboardPage() {
           </div>
           <nav role="toolbar" aria-label="Dashboard actions" className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             <ActionTile href={currencyActionHref('/withdraw', actionCurrency)} icon={<ArrowUpRight size={16} />} label={t('Withdraw')} testId="dashboard-quick-withdraw" />
-            <ActionTile href={currencyActionHref('/transfer', actionCurrency)} icon={<ArrowLeftRight size={16} />} label={t('Transfer')} testId="dashboard-quick-transfer" />
+            <ActionTile href={currencyActionHref('/send', actionCurrency)} icon={<ArrowLeftRight size={16} />} label={t('Transfer')} testId="dashboard-quick-transfer" />
             <ActionTile href="/calculator" icon={<Calculator size={16} />} label={t('Convert')} testId="dashboard-quick-converter" />
             <ActionTile href="/transactions" icon={<History size={16} />} label={t('Activity')} testId="dashboard-quick-activity" />
           </nav>
