@@ -46,11 +46,17 @@ jobs:
         run: pnpm run build
 
       - name: Run authentication, admin and Paystack regression tests
+        env:
+          SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          DUTSTAR_ADMIN_EMAILS: agbodave807@gmail.com,offixiatoolz@gmail.com
         run: |
-          pnpm --filter @workspace/api-server test:bank-identity
           pnpm --filter @workspace/api-server test:signup-profile
           pnpm --filter @workspace/api-server test:admin-access-controls
           pnpm --filter @workspace/api-server test:paystack-vault
+          pnpm --filter @workspace/api-server test:bank-vault-access-unit
+          pnpm --filter @workspace/api-server test:sensitive-bank-details
+          pnpm --filter @workspace/api-server test:identity-documents
+          pnpm --filter @workspace/api-server test:financial-access
 
       - name: Validate Cloudflare Worker and container configuration
         run: |
