@@ -698,3 +698,25 @@ test("staged customer erasure requires independent approval and supports legal h
   assert.ok(!migration.includes("DELETE FROM public.bank_users"));
   assert.ok(!migration.includes("DELETE FROM auth.users"));
 });
+
+
+test("customer access-control mutations require customer-write permission and a verified admin PIN", () => {
+  const routeStart = workerSource.indexOf('url.pathname.startsWith("/api/bank/admin/customers/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH"');
+  const routeEnd = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "GET"', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = workerSource.slice(routeStart, routeEnd);
+  assert.ok(route.includes('"admin:customers:write"'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("body.transactionPin"));
+  assert.ok(route.includes("withAdminCustomerAccessUpdate"));
+  assert.ok(route.includes("targetUserId === claims.sub"));
+  assert.ok(workerSource.includes("private.dutstar_admin_customer_access_update_v1"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130140000_dutstar_admin_customer_access_controls.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("UPDATE (testing_mode_disabled, transfer_access_granted, support_access_granted, updated_at)"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_access_update_v1"));
+  assert.ok(migration.includes("update_customer_access_controls"));
+  assert.ok(!migration.includes("GRANT UPDATE ON public.bank_users"));
+});
