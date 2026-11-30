@@ -859,6 +859,8 @@ function transactionPayload(row: Record<string, unknown>, viewerId: string) {
   const type = rawType === "transfer"
     ? (row.to_user_id === viewerId ? "transfer_in" : "transfer_out")
     : rawType === "sandbox_credit" ? "simulation_credit"
+    : rawType === "deposit_request" ? "deposit"
+    : rawType === "withdrawal_request" ? "withdrawal"
     : rawType === "admin_funding" && row.from_user_id === viewerId ? "admin_debit"
     : rawType;
   const legacyExternal = rawType === "external_transfer" || rawType === "external_transfer_in";
