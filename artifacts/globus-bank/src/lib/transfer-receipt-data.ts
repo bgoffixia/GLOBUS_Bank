@@ -57,7 +57,7 @@ export function receiptFromRequest(
       destinationCurrency: request.destinationCurrency,
     },
     sender: {
-      name: request.senderName || 'Globus member',
+      name: request.senderName || 'DUTSTAR member',
       walletLast4: request.sourceWalletLast4,
     },
     recipient: {

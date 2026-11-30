@@ -45,7 +45,7 @@ export function destinationCurrencyForCountry(countryCode: string): string | und
   return countryCurrencies.get(countryCode.toUpperCase());
 }
 
-// Stable ISO catalogue rather than the five currencies in which Globus offers source wallets.
+// Stable ISO catalogue rather than the five currencies in which DUTSTAR offers source wallets.
 const standardDestinationCurrencies = `
 AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND
 BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU

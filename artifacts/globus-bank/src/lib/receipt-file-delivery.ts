@@ -18,7 +18,7 @@ export async function saveReceiptFileToDevice(
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const shareData: ShareData = {
     files: [file],
-    title: 'Globus transaction receipt',
+    title: 'DUTSTAR transaction receipt',
   };
   if (share && (!canShare || canShare(shareData))) {
     try {

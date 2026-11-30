@@ -48,7 +48,6 @@ jobs:
       - name: Run authentication, admin and Paystack regression tests
         env:
           SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-          DUTSTAR_ADMIN_EMAILS: agbodave807@gmail.com,offixiatoolz@gmail.com
         run: |
           pnpm --filter @workspace/api-server test:signup-profile
           pnpm --filter @workspace/api-server test:admin-access-controls
