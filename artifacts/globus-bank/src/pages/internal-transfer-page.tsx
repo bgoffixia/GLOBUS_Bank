@@ -15,7 +15,7 @@ const currencies = ['USD', 'EUR', 'GBP', 'CAD'] as const;
 export function InternalTransferPage() {
   const { getToken } = useAuth();
   const queryClient = useQueryClient();
-  const wallets = useListBankWallets();
+  const wallets = useListBankWallets({ query: { queryKey: getListBankWalletsQueryKey() } });
   const [walletId, setWalletId] = useState('');
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
