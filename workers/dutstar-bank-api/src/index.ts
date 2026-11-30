@@ -1148,7 +1148,7 @@ export default {
       const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
       if (!targetUserId || targetUserId.length > 128 ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(walletId) ||
-          !/^\\d{1,19}$/.test(amountMinor) || BigInt(amountMinor) <= 0n ||
+          !/^\d{1,19}$/.test(amountMinor) || BigInt(amountMinor) <= 0n ||
           !["USD","EUR","GBP","NGN","CAD","AUD"].includes(currency) ||
           reason.length < 8 || reason.length > 1000 ||
           idempotencyKey.length < 8 || idempotencyKey.length > 128) {
