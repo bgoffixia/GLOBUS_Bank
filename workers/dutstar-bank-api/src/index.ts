@@ -2833,7 +2833,7 @@ export default {
                   )) AS restriction_reason,
                   w.restricted_at, w.updated_at
              FROM public.bank_wallets w
-            WHERE w.user_id = $1
+            WHERE user_id = $1
             ORDER BY w.currency ASC`,
           [claims.sub],
         ));
