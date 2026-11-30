@@ -775,7 +775,7 @@ test("restriction mutation controls are hidden unless the admin access response 
     "utf8",
   );
   const pageStart = adminUi.indexOf("function RestrictionsPage(");
-  const pageEnd = adminUi.indexOf("\\nfunction FundingPage(", pageStart);
+  const pageEnd = adminUi.indexOf("\nfunction FundingPage(", pageStart);
   assert.ok(pageStart >= 0 && pageEnd > pageStart);
   const page = adminUi.slice(pageStart, pageEnd);
   assert.ok(page.includes("adminAccess.data?.permissions.includes('admin:restrictions:write')"));
