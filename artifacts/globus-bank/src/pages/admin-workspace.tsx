@@ -1050,7 +1050,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
   const memberWallets = useListAdminAccounts(walletParams, { query: { queryKey: getListAdminAccountsQueryKey(walletParams), enabled: !!member } });
   const review = useReviewAdminFunding();
   const requestReview = useReviewAdminLedgerRequest();
-  const [reviewId, setReviewId] = useState(''); const [reviewKind, setReviewKind] = useState<'funding' | 'ledger' | 'deposit'>('funding'); const [reviewDecision, setReviewDecision] = useState<'approve' | 'reject'>('approve'); const [reviewPin, setReviewPin] = useState(''); const [reviewReason, setReviewReason] = useState('');
+  const [reviewId, setReviewId] = useState(''); const [reviewKind, setReviewKind] = useState<'funding' | 'ledger' | 'deposit'>('funding'); const [reviewDecision, setReviewDecision] = useState<'approve' | 'reject'>('approve'); const [reviewPin, setReviewPin] = useState(''); const [reviewReason, setReviewReason] = useState(''); const [depositReviewConfirmed, setDepositReviewConfirmed] = useState(false);
   type DepositQueueItem = { id: string; transactionId: string; reference: string; userId: string; memberName: string; email: string; currency: CurrencyCode; amount: string; description: string; status: string; createdAt: string };
   const [depositQueue, setDepositQueue] = useState<DepositQueueItem[]>([]);
   const [depositQueueLoading, setDepositQueueLoading] = useState(true);
@@ -1111,7 +1111,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
         const response = await fetch('/api/bank/admin/deposit-requests/' + encodeURIComponent(reviewId) + '/review', {
           method: 'POST',
           headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-          body: JSON.stringify({ decision: reviewDecision, transactionPin: reviewPin, reason: reviewReason.trim(), confirmed: true }),
+          body: JSON.stringify({ decision: reviewDecision, transactionPin: reviewPin, reason: reviewReason.trim(), confirmed: depositReviewConfirmed }),
         });
         const payload = await response.json() as { error?: string };
         if (!response.ok) throw new Error(payload.error || 'Deposit review could not be recorded.');
@@ -1119,7 +1119,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
       } else {
         await review.mutateAsync({ transactionId: reviewId, data: { decision: reviewDecision, transactionPin: reviewPin } });
       }
-      setReviewId(''); setReviewPin(''); setReviewReason('');
+      setReviewId(''); setReviewPin(''); setReviewReason(''); setDepositReviewConfirmed(false);
       await Promise.all([client.invalidateQueries({ queryKey: getListAdminTransactionsQueryKey() }), client.invalidateQueries({ queryKey: getListAdminLedgerRequestsQueryKey() }), client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() }), client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }), client.invalidateQueries({ queryKey: getListAdminAccountsQueryKey() }), ...(memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(memberId) })] : []), ...(affectedUserId && affectedUserId !== memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(affectedUserId) })] : [])]);
     } catch (err) { setError(err instanceof Error ? err.message : 'The review could not be recorded.'); }
   };
@@ -1141,7 +1141,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
     </div>
         <Panel title="Deposit requests" eyebrow="Internal ledger review" note="Approved requests post a balanced credit against EQUITY_ADMIN_ADJUSTMENT. Rejected requests do not change wallet balances.">
           <div className="divide-y divide-[#edf0ed]">
-            {depositQueueLoading ? <Skeleton rows={2} /> : depositQueueError ? <InlineError text={depositQueueError} retry={() => { setDepositQueueLoading(true); setDepositQueueError(''); void getToken().then(token => fetch('/api/bank/admin/deposit-requests', { headers: token ? { authorization: 'Bearer ' + token } : {} })).then(async response => { const payload = await response.json() as { items?: DepositQueueItem[]; error?: string }; if (!response.ok) throw new Error(payload.error || 'Deposit queue unavailable'); setDepositQueue(payload.items ?? []); }).catch(cause => setDepositQueueError(cause instanceof Error ? cause.message : 'Deposit queue unavailable')).finally(() => setDepositQueueLoading(false)); }} /> : depositQueue.length ? depositQueue.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-[11px] font-bold">{item.memberName} · {item.email}</p><p className="mt-1 font-mono text-[9px] text-[#819092]">{item.reference} · {dateTime(item.createdAt)}</p><p className="mt-1 text-[9px] text-[#7a8c8e]">{item.description}</p></div><div className="flex items-center gap-2"><b className="text-[11px]">{money(item.amount, item.currency)}</b><button className={quietButton} onClick={() => { setReviewKind('deposit'); setReviewId(item.id); setReviewDecision('approve'); setReviewPin(''); setReviewReason(''); }}>Review</button></div></div>) : <Empty title="No deposit requests to review" text="Customer deposit requests will appear here while awaiting an administrator decision." />}
+            {depositQueueLoading ? <Skeleton rows={2} /> : depositQueueError ? <InlineError text={depositQueueError} retry={() => { setDepositQueueLoading(true); setDepositQueueError(''); void getToken().then(token => fetch('/api/bank/admin/deposit-requests', { headers: token ? { authorization: 'Bearer ' + token } : {} })).then(async response => { const payload = await response.json() as { items?: DepositQueueItem[]; error?: string }; if (!response.ok) throw new Error(payload.error || 'Deposit queue unavailable'); setDepositQueue(payload.items ?? []); }).catch(cause => setDepositQueueError(cause instanceof Error ? cause.message : 'Deposit queue unavailable')).finally(() => setDepositQueueLoading(false)); }} /> : depositQueue.length ? depositQueue.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-[11px] font-bold">{item.memberName} · {item.email}</p><p className="mt-1 font-mono text-[9px] text-[#819092]">{item.reference} · {dateTime(item.createdAt)}</p><p className="mt-1 text-[9px] text-[#7a8c8e]">{item.description}</p></div><div className="flex items-center gap-2"><b className="text-[11px]">{money(item.amount, item.currency)}</b><button className={quietButton} onClick={() => { setReviewKind('deposit'); setReviewId(item.id); setReviewDecision('approve'); setReviewPin(''); setReviewReason(''); setDepositReviewConfirmed(false); }}>Review</button></div></div>) : <Empty title="No deposit requests to review" text="Customer deposit requests will appear here while awaiting an administrator decision." />}
           </div>
         </Panel>
         <Panel title="Withdrawal requests" eyebrow="Customer requests" note="Approved withdrawals update the requested wallet; each decision is recorded automatically."><div className="divide-y divide-[#edf0ed]">{requests.isLoading ? <Skeleton rows={2} /> : requests.isError ? <InlineError text="Withdrawal queue unavailable." retry={() => requests.refetch()} /> : requests.data?.length ? requests.data.map(r => <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-[11px] font-bold">{r.memberName} · {human(r.type)}</p><p className="mt-1 font-mono text-[9px] text-[#819092]">{r.reference} · {dateTime(r.createdAt)}</p></div><div className="flex items-center gap-2"><b className="text-[11px]">{money(r.amount, r.currency)}</b><button className={quietButton} onClick={() => { setReviewKind('ledger'); setReviewId(r.id); setReviewDecision('approve'); setReviewPin(''); }} data-request-id={r.id}>Review</button></div></div>) : <Empty title="No withdrawals to review" text="New withdrawal requests will be listed here." />}</div></Panel>
@@ -1170,12 +1170,18 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
                 <input required minLength={8} maxLength={1000} className={input} value={reviewReason} onChange={e => setReviewReason(e.target.value)} placeholder="Record the reason for this decision" />
               </Field>
             )}
+            {reviewKind === 'deposit' && (
+              <label className="flex items-start gap-2 rounded-lg border border-[#e3ebe6] bg-[#f8faf6] p-3 text-[10px] leading-5 text-[#657b7d]">
+                <input type="checkbox" className="mt-1" checked={depositReviewConfirmed} onChange={e => setDepositReviewConfirmed(e.target.checked)} />
+                I confirm this internal-ledger deposit decision. Approval credits the member wallet from the internal adjustment account.
+              </label>
+            )}
             <Field label="Six-digit transaction PIN">
               <input required type="password" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" className={input} value={reviewPin} onChange={e => setReviewPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} />
             </Field>
             <div className="flex justify-end gap-2">
               <button type="button" className={quietButton} onClick={() => setReviewId('')}>Cancel</button>
-              <button disabled={review.isPending || requestReview.isPending || reviewPin.length !== 6 || (reviewKind === 'deposit' && reviewReason.trim().length < 8)} className={button}>Confirm decision</button>
+              <button disabled={review.isPending || requestReview.isPending || reviewPin.length !== 6 || (reviewKind === 'deposit' && (reviewReason.trim().length < 8 || !depositReviewConfirmed))} className={button}>Confirm decision</button>
             </div>
           </form>
         </Modal>
