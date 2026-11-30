@@ -18,7 +18,7 @@ test("Worker admin allowlist is based on Clerk's verified primary email", () => 
 
 test("admin summary and withdrawal queue use the restricted read-only capability", () => {
   const helperStart = workerSource.indexOf("async function withAdminOverviewRead");
-  const helperEnd = workerSource.indexOf("async function withCustomerRead", helperStart);
+  const helperEnd = workerSource.indexOf("async function withAdminSettingsRead", helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart);
   const helper = workerSource.slice(helperStart, helperEnd);
   assert.ok(helper.includes('BEGIN READ ONLY'));
@@ -452,7 +452,7 @@ test("receipt preferences require an active Vault session and current Vault enti
 
 test("admin customer detail is permission-gated, bounded, read-only, and excludes credential hashes", () => {
   const start = workerSource.indexOf("async function withAdminCustomerDetailRead");
-  const end = workerSource.indexOf("async function withCustomerRead", start);
+  const end = workerSource.indexOf("async function withAdminCreditIssue", start);
   assert.ok(start >= 0 && end > start);
   const helper = workerSource.slice(start, end);
   assert.ok(helper.includes("BEGIN READ ONLY"));
