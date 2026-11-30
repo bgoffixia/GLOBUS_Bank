@@ -2791,18 +2791,50 @@ export default {
       }
     }
 
-    // Read-only customer wallet controls: expose server-enforced restrictions,
-    // never allow customers to modify their own transfer/deposit/withdrawal gates.
+    // Read-only customer wallet capabilities. Stored admin switches remain the
+    // baseline; active account/wallet restrictions can only further disable them.
+    // This is a status/read API, not a substitute for transactional guards in
+    // future money-movement handlers (those routes currently fail closed).
     if (url.pathname === "/api/bank/wallet-controls" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       try {
         const result = await withCustomerRead(env, claims.sub, (client) => client.query(
-          `SELECT id, currency, status, transfers_enabled, deposits_enabled,
-                  withdrawals_enabled, restriction_reason, restricted_at, updated_at
-             FROM public.bank_wallets
-            WHERE user_id = $1
-            ORDER BY currency ASC`,
+          `SELECT w.id, w.currency, w.status,
+                  (w.transfers_enabled AND w.status = 'active' AND NOT EXISTS (
+                    SELECT 1 FROM public.bank_restrictions r
+                     WHERE r.user_id = w.user_id AND r.status = 'active'
+                       AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+                       AND (r.restriction_type IN ('suspend_user','read_only','restrict_outgoing_transfers')
+                         OR (r.restriction_type = 'freeze_wallet' AND r.wallet_id = w.id))
+                  )) AS transfers_enabled,
+                  (w.deposits_enabled AND w.status = 'active' AND NOT EXISTS (
+                    SELECT 1 FROM public.bank_restrictions r
+                     WHERE r.user_id = w.user_id AND r.status = 'active'
+                       AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+                       AND (r.restriction_type IN ('suspend_user','read_only','restrict_deposits')
+                         OR (r.restriction_type = 'freeze_wallet' AND r.wallet_id = w.id))
+                  )) AS deposits_enabled,
+                  (w.withdrawals_enabled AND w.status = 'active' AND NOT EXISTS (
+                    SELECT 1 FROM public.bank_restrictions r
+                     WHERE r.user_id = w.user_id AND r.status = 'active'
+                       AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+                       AND (r.restriction_type IN ('suspend_user','read_only','restrict_withdrawals')
+                         OR (r.restriction_type = 'freeze_wallet' AND r.wallet_id = w.id))
+                  )) AS withdrawals_enabled,
+                  COALESCE(w.restriction_reason, (
+                    SELECT r.reason FROM public.bank_restrictions r
+                     WHERE r.user_id = w.user_id AND r.status = 'active'
+                       AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+                       AND (r.restriction_type IN ('suspend_user','read_only','restrict_outgoing_transfers',
+                             'restrict_deposits','restrict_withdrawals')
+                         OR (r.restriction_type = 'freeze_wallet' AND r.wallet_id = w.id))
+                     ORDER BY r.effective_at DESC, r.created_at DESC LIMIT 1
+                  )) AS restriction_reason,
+                  w.restricted_at, w.updated_at
+             FROM public.bank_wallets w
+            WHERE w.user_id = $1
+            ORDER BY w.currency ASC`,
           [claims.sub],
         ));
         return json(result.rows.map((row) => ({
