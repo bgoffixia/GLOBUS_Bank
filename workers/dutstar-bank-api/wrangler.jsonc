@@ -74,5 +74,13 @@
       "binding": "PRIVATE_FILES",
       "bucket_name": "dutstar-bank-private"
     }
+  ],
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "DutstarApiContainer"
+      ]
+    }
   ]
 }

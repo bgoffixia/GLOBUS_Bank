@@ -70,6 +70,9 @@ jobs:
           if (!config.containers?.some((container) => container.name === 'dutstar-api' && container.scheduling_policy === 'durable_object' && !('max_instances' in container))) {
             throw new Error('DUTSTAR API Container is not configured for Durable Object scheduling');
           }
+          if (!config.migrations?.some((migration) => migration.tag === 'v1' && migration.new_sqlite_classes?.includes('DutstarApiContainer'))) {
+            throw new Error('DUTSTAR Container Durable Object migration is missing');
+          }
           if (!config.r2_buckets?.some((bucket) => bucket.binding === 'PRIVATE_FILES' && bucket.bucket_name === 'dutstar-bank-private')) {
             throw new Error('DUTSTAR private R2 bucket binding is missing');
           }
