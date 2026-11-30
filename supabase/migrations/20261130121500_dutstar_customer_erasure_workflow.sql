@@ -63,6 +63,41 @@ BEGIN
       left('Erasure request ' || v_request.id::text || ': ' || btrim(p_reason),500));
     RETURN jsonb_build_object('requestId',v_request.id,'targetUserId',v_request.target_user_id,
       'status',v_request.status,'legalHold',v_request.legal_hold,'requestedAt',v_request.created_at);
+  ELSIF p_action = 'list' THEN
+    RETURN jsonb_build_object('requests', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'requestId', r.id, 'targetUserId', r.target_user_id, 'reason', r.reason,
+        'status', r.status, 'legalHold', r.legal_hold,
+        'requestedByEmail', r.requested_by_email, 'requestedAt', r.created_at,
+        'approvedByEmail', r.approved_by_email, 'approvedAt', r.approved_at
+      ) ORDER BY r.created_at DESC)
+      FROM (
+        SELECT * FROM private.dutstar_customer_erasure_requests ORDER BY created_at DESC LIMIT 100
+      ) r
+    ), '[]'::jsonb));
+  ELSIF p_action = 'set_hold' OR p_action = 'release_hold' THEN
+    SELECT * INTO v_request FROM private.dutstar_customer_erasure_requests WHERE id = p_request_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'request not found' USING ERRCODE = 'P0002'; END IF;
+    IF v_request.status NOT IN ('pending_approval','approved','blocked_legal_hold') THEN
+      RAISE EXCEPTION 'request is not actionable' USING ERRCODE = '22023';
+    END IF;
+    IF p_reason IS NULL OR length(btrim(p_reason)) < 10 OR length(p_reason) > 500 THEN
+      RAISE EXCEPTION 'hold reason required' USING ERRCODE = '22023';
+    END IF;
+    IF p_action = 'set_hold' THEN
+      UPDATE private.dutstar_customer_erasure_requests SET legal_hold=true, status='blocked_legal_hold', updated_at=now()
+      WHERE id=v_request.id RETURNING * INTO v_request;
+    ELSE
+      IF NOT v_request.legal_hold THEN RAISE EXCEPTION 'no legal hold is active' USING ERRCODE = '22023'; END IF;
+      UPDATE private.dutstar_customer_erasure_requests SET legal_hold=false, status='pending_approval', updated_at=now()
+      WHERE id=v_request.id RETURNING * INTO v_request;
+    END IF;
+    INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+    VALUES (p_actor_user_id,v_request.target_user_id,
+      CASE WHEN p_action='set_hold' THEN 'customer_erasure_legal_hold_applied' ELSE 'customer_erasure_legal_hold_released' END,
+      left('Erasure request ' || v_request.id::text || ': ' || btrim(p_reason),500));
+    RETURN jsonb_build_object('requestId',v_request.id,'targetUserId',v_request.target_user_id,
+      'status',v_request.status,'legalHold',v_request.legal_hold,'updatedAt',v_request.updated_at);
   ELSIF p_action = 'approve' THEN
     SELECT * INTO v_request FROM private.dutstar_customer_erasure_requests
       WHERE id = p_request_id FOR UPDATE;
