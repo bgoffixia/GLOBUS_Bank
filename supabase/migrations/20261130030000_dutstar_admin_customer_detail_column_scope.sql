@@ -66,7 +66,7 @@ BEGIN
     'actorEmail',coalesce(actor.email,''),'targetName',coalesce(nullif(trim(concat_ws(' ',v_user.first_name,v_user.last_name)),''),'DUTSTAR member'),
     'targetEmail',v_user.email,'action',a.action,'reason',coalesce(a.reason,''),'createdAt',a.created_at
   ) ORDER BY a.created_at DESC),'[]'::jsonb) INTO v_audit
-  FROM (SELECT * FROM public.bank_audit_logs WHERE target_user_id=p_user_id ORDER BY created_at DESC LIMIT 50) a
+  FROM (SELECT id,actor_user_id,target_user_id,action,reason,created_at FROM public.bank_audit_logs WHERE target_user_id=p_user_id ORDER BY created_at DESC LIMIT 50) a
   JOIN public.bank_users actor ON actor.id=a.actor_user_id AND actor.email ~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$';
 
   RETURN jsonb_build_object(
