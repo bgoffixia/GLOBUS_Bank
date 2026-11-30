@@ -26,7 +26,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_row public.bank_users%ROWTYPE;
+  v_row record;
 BEGIN
   IF p_actor_user_id IS NULL OR length(p_actor_user_id) NOT BETWEEN 1 AND 128
      OR p_target_user_id IS NULL OR length(p_target_user_id) NOT BETWEEN 1 AND 128
@@ -46,7 +46,7 @@ BEGIN
     support_access_granted = p_support_access_granted,
     updated_at = now()
   WHERE id = p_target_user_id
-  RETURNING * INTO v_row;
+  RETURNING id, testing_mode_disabled, transfer_access_granted, support_access_granted INTO v_row;
   INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
   VALUES (p_actor_user_id,p_target_user_id,'update_customer_access_controls',
     left(btrim(p_reason) || ' Support access grants dedicated support-thread access only; it does not grant Private Vault access.',500));
