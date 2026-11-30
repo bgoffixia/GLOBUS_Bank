@@ -181,7 +181,7 @@ export function ReceiptTemplateMiniPreview({ template }: { template: ReceiptTemp
         'archival_statement',
       ] as ReceiptTemplateId[]).includes(template) && <>
         <div className={`px-2.5 py-2 text-white ${template === 'editorial_ledger' ? 'bg-[#344d5a]' : template === 'settlement_timeline' ? 'bg-[#315b57]' : 'bg-[#173b4b]'}`}>
-          <div className="flex items-center justify-between"><span className="text-[5px] font-black tracking-[.14em]">DUTSTAR BANK</span><span className="text-[4px] font-bold uppercase tracking-[.1em] text-[#d5c78f]">{template.replaceAll('_', ' ')}</span></div>
+          <div className="flex items-center justify-between"><MiniReceiptBrand /><span className="text-[4px] font-bold uppercase tracking-[.1em] text-[#d5c78f]">{template.replaceAll('_', ' ')}</span></div>
           <p className="mt-2 font-serif text-[12px] font-semibold">Transaction record</p>
           <div className="mt-1 flex items-center justify-between gap-2 text-[4px] text-white/75"><span>Amount on record</span><span>Current status</span></div>
         </div>
