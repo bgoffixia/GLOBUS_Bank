@@ -583,7 +583,7 @@ paths:
       tags: [bank]
       summary: List per-wallet private vault controls
       parameters:
-        - name: X-Globus-Vault-Session
+        - name: X-DUTSTAR-Vault-Session
           in: header
           required: false
           schema: { type: string, minLength: 32, maxLength: 128 }
@@ -607,7 +607,7 @@ paths:
           in: path
           required: true
           schema: { type: string, format: uuid }
-        - name: X-Globus-Vault-Session
+        - name: X-DUTSTAR-Vault-Session
           in: header
           required: false
           schema: { type: string, minLength: 32, maxLength: 128 }

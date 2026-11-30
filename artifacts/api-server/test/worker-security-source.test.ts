@@ -475,3 +475,35 @@ test("admin customer detail is permission-gated, bounded, read-only, and exclude
   assert.ok(!migration.includes("'vault_passcode_hash',"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_detail_v1(text) TO dutstar_admin_read"));
 });
+
+
+test("Private Vault wallet controls require an active entitled Vault session and cannot override wallet restrictions", () => {
+  const start = workerSource.indexOf("const vaultWalletControlMatch = url.pathname.match(");
+  const end = workerSource.indexOf("// Exchange-rate table is customer-readable", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("vaultSessionTokenHash(token)"));
+  assert.ok(route.includes("bank_vault_sessions"));
+  assert.ok(route.includes("vault_subscription_status = 'active'"));
+  assert.ok(route.includes("bank_vault_admin_entitlements"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("restriction_reason IS NULL"));
+  assert.ok(route.includes("restricted_at IS NULL"));
+  assert.ok(route.includes("restricted_by_user_id IS NULL"));
+  assert.ok(route.includes("INVALID_WALLET_CONTROL_INPUT"));
+  assert.ok(!route.includes("UPDATE public.bank_transactions"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130020000_dutstar_vault_wallet_controls_update.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("GRANT UPDATE ("));
+  for (const column of ["transfers_enabled", "deposits_enabled", "withdrawals_enabled", "future_transfer_mode", "updated_at"]) {
+    assert.ok(migration.includes(column));
+  }
+  assert.ok(migration.includes("CREATE POLICY dutstar_api_wallet_owner_update"));
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("restricted_by_user_id IS NULL"));
+});
