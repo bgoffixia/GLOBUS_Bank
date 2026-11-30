@@ -587,6 +587,40 @@ async function withAdminCreditIssue<T>(
   }
 }
 
+async function withAdminErasureAction<T>(
+  env: Env,
+  args: { action: "request" | "approve" | "set_hold" | "release_hold"; actorUserId: string; actorEmail: string; targetUserId?: string; requestId?: string; reason?: string },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 12_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_customer_erasure_action_v1($1,$2,$3,$4,$5,$6::uuid) AS payload",
+      [args.action,args.actorUserId,args.actorEmail,args.targetUserId ?? null,args.reason ?? null,args.requestId ?? null],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Customer erasure workflow result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withCustomerRead<T>(
   env: Env,
   clerkUserId: string,
@@ -1407,6 +1441,73 @@ export default {
           errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_FUNDING_UNAVAILABLE" }, 503);
+      }
+    }
+
+    // Customer erasure is staged: request and independent approval are recorded
+    // first. This endpoint never scrubs customer data or deletes a Clerk identity.
+    if (url.pathname === "/api/bank/admin/erasure-requests" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:customers:erase:request")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_ERASURE_REQUEST" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_ERASURE_REQUEST" }, 400); }
+      const targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!targetUserId || targetUserId.length > 128 || reason.length < 10 || reason.length > 500 || targetUserId === claims.sub) {
+        return json({ error: "INVALID_ERASURE_REQUEST" }, 400);
+      }
+      try {
+        if (await getAllowlistedAdminEmail(targetUserId, env)) {
+          return json({ error: "PROTECTED_ADMIN_ACCOUNT" }, 409);
+        }
+        const result = await withAdminErasureAction<Record<string, unknown>>(env, {
+          action: "request", actorUserId: claims.sub, actorEmail: authorization.email, targetUserId, reason,
+        });
+        return json(result, 201);
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "CUSTOMER_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "ERASURE_REQUEST_ALREADY_PENDING" }, 409);
+        if (code === "22023") return json({ error: "INVALID_ERASURE_REQUEST" }, 400);
+        console.error("DUTSTAR_ERASURE_REQUEST_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const erasureApprovalMatch = url.pathname.match(/^\/api\/bank\/admin\/erasure-requests\/([0-9a-f-]{36})\/approve$/i);
+    if (erasureApprovalMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:customers:erase:approve")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      try {
+        const result = await withAdminErasureAction<Record<string, unknown>>(env, {
+          action: "approve", actorUserId: claims.sub, actorEmail: authorization.email,
+          requestId: erasureApprovalMatch[1],
+        });
+        return json(result);
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "ERASURE_REQUEST_NOT_FOUND" }, 404);
+        if (code === "42501") return json({ error: "INDEPENDENT_APPROVAL_REQUIRED" }, 403);
+        if (code === "55000") return json({ error: "ERASURE_BLOCKED_BY_LEGAL_HOLD" }, 409);
+        if (code === "22023") return json({ error: "ERASURE_REQUEST_NOT_APPROVABLE" }, 409);
+        console.error("DUTSTAR_ERASURE_APPROVAL_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
       }
     }
 
