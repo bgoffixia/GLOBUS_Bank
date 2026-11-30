@@ -588,6 +588,43 @@ async function withAdminCreditIssue<T>(
 }
 
 
+
+async function withAdminRestrictionMutation<T>(
+  env: Env,
+  args: {
+    action: "create" | "remove";
+    actorUserId: string;
+    targetUserId: string | null;
+    restrictionId: string | null;
+    type: string | null;
+    walletId: string | null;
+    effectiveAt: string | null;
+    expiresAt: string | null;
+    reason: string;
+  },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 15_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_restriction_mutation_v1($1,$2,$3,$4::uuid,$5,$6::uuid,$7::timestamptz,$8::timestamptz,$9) AS payload",
+      [args.action,args.actorUserId,args.targetUserId,args.restrictionId,args.type,args.walletId,args.effectiveAt,args.expiresAt,args.reason],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Restriction mutation result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
 async function withAdminCustomerAccessUpdate<T>(
   env: Env,
   args: { actorUserId: string; targetUserId: string; testingModeDisabled: boolean; transferAccessGranted: boolean; supportAccessGranted: boolean; reason: string },
@@ -1319,6 +1356,111 @@ export default {
     // Bounded read-only audit log access. Only administrators with overview
     // read permission can query the immutable audit history; the DB role can
     // execute this fixed-purpose function and cannot read audit/customer tables.
+
+    if (url.pathname === "/api/bank/admin/restrictions" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:restrictions:write")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_RESTRICTION_REQUEST" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_RESTRICTION_REQUEST" }, 400); }
+      const allowedKeys = new Set(["userId","walletId","type","effectiveAt","expiresAt","transactionPin","confirmed"]);
+      if (Object.keys(body).some((key) => !allowedKeys.has(key)) ||
+          typeof body.userId !== "string" || !body.userId.trim() || body.userId.length > 128 ||
+          typeof body.type !== "string" ||
+          !["suspend_user","restrict_outgoing_transfers","restrict_withdrawals","restrict_deposits","freeze_wallet","under_review","read_only"].includes(body.type) ||
+          typeof body.effectiveAt !== "string" || !Number.isFinite(Date.parse(body.effectiveAt)) ||
+          (body.expiresAt !== undefined && body.expiresAt !== null && (typeof body.expiresAt !== "string" || !Number.isFinite(Date.parse(body.expiresAt)))) ||
+          (body.walletId !== undefined && body.walletId !== null && (typeof body.walletId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.walletId))) ||
+          (body.type === "freeze_wallet" && (typeof body.walletId !== "string" || !body.walletId)) ||
+          typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) ||
+          body.confirmed !== true) {
+        return json({ error: "INVALID_RESTRICTION_REQUEST" }, 400);
+      }
+      const effective = new Date(body.effectiveAt as string);
+      const expiry = body.expiresAt == null ? null : new Date(body.expiresAt as string);
+      if (expiry && expiry.getTime() <= effective.getTime()) return json({ error: "INVALID_RESTRICTION_EXPIRY" }, 400);
+      try {
+        const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+        if (pin !== "valid") {
+          const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+          return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
+        }
+        const type = body.type as string;
+        const walletId = typeof body.walletId === "string" ? body.walletId : null;
+        const effectiveAt = effective.toISOString();
+        const expiresAt = expiry?.toISOString() ?? null;
+        const auditReason = `Automatically generated audit reason for create restriction (type=${type}, walletId=${walletId ?? "account-wide"}, effectiveAt=${effectiveAt}, expiresAt=${expiresAt ?? "none"}).`;
+        const result = await withAdminRestrictionMutation<Record<string, unknown>>(env, {
+          action: "create", actorUserId: claims.sub, targetUserId: (body.userId as string).trim(),
+          restrictionId: null, type, walletId, effectiveAt, expiresAt, reason: auditReason,
+        });
+        return json(result, 201);
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code === "P0002") return json({ error: "CUSTOMER_OR_WALLET_NOT_FOUND" }, 404);
+        if (code === "23503") return json({ error: "WALLET_NOT_OWNED_BY_CUSTOMER" }, 409);
+        if (code === "22023") return json({ error: "INVALID_RESTRICTION_REQUEST" }, 400);
+        console.error("DUTSTAR_ADMIN_RESTRICTION_CREATE_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "RESTRICTION_CREATE_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const removeRestrictionMatch = url.pathname.match(/^\/api\/bank\/admin\/restrictions\/([0-9a-f-]{36})\/remove$/i);
+    if (removeRestrictionMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:restrictions:write")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_RESTRICTION_REMOVAL" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_RESTRICTION_REMOVAL" }, 400); }
+      if (Object.keys(body).some((key) => !["transactionPin","confirmed"].includes(key)) ||
+          typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) || body.confirmed !== true) {
+        return json({ error: "INVALID_RESTRICTION_REMOVAL" }, 400);
+      }
+      try {
+        const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+        if (pin !== "valid") {
+          const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+          return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
+        }
+        const restrictionId = removeRestrictionMatch[1];
+        const auditReason = `Automatically generated audit reason for remove restriction (restrictionId=${restrictionId}).`;
+        const result = await withAdminRestrictionMutation<Record<string, unknown>>(env, {
+          action: "remove", actorUserId: claims.sub, targetUserId: null,
+          restrictionId, type: null, walletId: null, effectiveAt: null, expiresAt: null, reason: auditReason,
+        });
+        return json(result);
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code === "P0002") return json({ error: "RESTRICTION_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "RESTRICTION_ALREADY_REMOVED" }, 409);
+        if (code === "22023") return json({ error: "INVALID_RESTRICTION_REMOVAL" }, 400);
+        console.error("DUTSTAR_ADMIN_RESTRICTION_REMOVE_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "RESTRICTION_REMOVE_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/admin/restrictions" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
