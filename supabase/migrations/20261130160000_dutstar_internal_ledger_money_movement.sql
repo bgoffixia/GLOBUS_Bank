@@ -354,6 +354,10 @@ BEGIN
    FOR UPDATE OF s,t;
   IF NOT FOUND THEN RAISE EXCEPTION 'Deposit request not found' USING ERRCODE='P0002'; END IF;
 
+  IF p_actor_user_id = v_request.user_id THEN
+    RAISE EXCEPTION 'An administrator cannot review their own deposit request' USING ERRCODE='55000';
+  END IF;
+
   IF v_request.status IN ('approved','rejected') THEN
     IF (v_request.status='approved' AND p_action='approve') OR
        (v_request.status='rejected' AND p_action='reject') THEN
