@@ -35,7 +35,7 @@ DECLARE
   v_reserved bigint;
   v_existing record;
 BEGIN
-  IF p_actor_user_id IS NULL OR p_actor_user_id <> private.dutstar_current_clerk_user_id()
+  IF p_actor_user_id IS NULL OR p_actor_user_id IS DISTINCT FROM private.dutstar_current_clerk_user_id()
      OR p_source_wallet_id IS NULL
      OR p_recipient IS NULL OR length(btrim(p_recipient)) NOT BETWEEN 3 AND 254
      OR p_amount_minor IS NULL OR p_amount_minor <= 0
