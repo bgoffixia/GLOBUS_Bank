@@ -82,4 +82,17 @@ Admin workspace navigation and action controls must be derived from `/api/bank/a
 
 ## Current implementation status
 
-This branch currently adds the granular permission vocabulary to the Worker role map. The route, database, UI and erasure state-machine work above remains to be implemented and tested before the feature can be called complete. No production migration, customer mutation, deletion, secret change or deployment is performed by this branch.
+Implemented on this branch:
+- Expanded granular permission identifiers for all six administrator roles.
+- POST /api/bank/admin/erasure-requests records a reasoned request, rejects self-targeting and protects allowlisted administrator identities.
+- GET /api/bank/admin/erasure-requests lists the most recent 100 requests for authorized erasure administrators.
+- POST /api/bank/admin/erasure-requests/:id/approve requires database-enforced independent approval.
+- POST /api/bank/admin/erasure-requests/:id/legal-hold applies or releases a reasoned legal hold for security administrators.
+- A pending Supabase migration defines the private workflow table, audit entries, RLS policy and narrowly scoped function privileges.
+
+Important limits:
+- The migration is committed but not applied to production. The new endpoints remain unavailable until the migration is reviewed, applied and tested.
+- Approval records authorization only; it does not scrub data, revoke Clerk sessions, delete a Clerk identity or mark a request completed.
+- Production data, balances, Clerk identities, Cloudflare configuration and deployments have not been changed by this branch.
+- Restriction create/remove, customer access-control mutations, remaining legacy admin APIs, full frontend role-aware controls, and the actual retryable erasure execution pipeline remain outstanding.
+- CI status checks have not yet reported results for the latest branch commit. Do not merge or deploy as complete feature parity until the route, migration, role-matrix, legal-hold, cleanup-retry and frontend tests pass.
