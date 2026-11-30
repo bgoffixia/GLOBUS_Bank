@@ -5592,10 +5592,9 @@ export const getCreateBankTransferUrl = () => {
 }
 
 /**
- * @deprecated
- * @summary Retired member-to-member transfer endpoint
+ * @summary Create an internal member-to-member ledger transfer
  */
-export const createBankTransfer = async (transferInput: TransferInput, options?: Parameters<typeof customFetch>[1]): Promise<unknown> => {
+export const createBankTransfer = async (transferInput: TransferInput, options?: Parameters<typeof customFetch>[1]): Promise<BankTransaction> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -5611,7 +5610,7 @@ export const createBankTransfer = async (transferInput: TransferInput, options?:
     }
     return headers;
   };
-return customFetch<unknown>(getCreateBankTransferUrl(),
+return customFetch<BankTransaction>(getCreateBankTransferUrl(),
   {
     ...options,
     method: 'POST',
@@ -5626,7 +5625,7 @@ return customFetch<unknown>(getCreateBankTransferUrl(),
 
 export const getCreateBankTransferMutationKey = () => ['createBankTransfer'] as const;
 
-export const getCreateBankTransferMutationOptions = <TError = ErrorType<UnauthorizedResponse | ConflictResponse | void>,
+export const getCreateBankTransferMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createBankTransfer>>, TError,CreateBankTransferMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createBankTransfer>>, TError,CreateBankTransferMutationVariables, TContext> => {
 
@@ -5655,14 +5654,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateBankTransferMutationResult = NonNullable<Awaited<ReturnType<typeof createBankTransfer>>>
     export type CreateBankTransferMutationBody = BodyType<TransferInput>
-    export type CreateBankTransferMutationError = ErrorType<UnauthorizedResponse | ConflictResponse | void>
+    export type CreateBankTransferMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse | void>
     export type CreateBankTransferMutationVariables = {data: BodyType<TransferInput>}
 
     /**
- * @deprecated
- * @summary Retired member-to-member transfer endpoint
+ * @summary Create an internal member-to-member ledger transfer
  */
-export const useCreateBankTransfer = <TError = ErrorType<UnauthorizedResponse | ConflictResponse | void>,
+export const useCreateBankTransfer = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse | TooManyRequestsResponse | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createBankTransfer>>, TError,CreateBankTransferMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createBankTransfer>>,
