@@ -938,30 +938,37 @@ type DutstarAdminRole =
 
 const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]> = {
   super_administrator: [
-    "admin:overview:read",
-    "admin:audit:read",
-    "admin:restrictions:read",
-    "admin:customers:read",
-    "admin:accounts:read",
-    "admin:transactions:read",
-    "admin:credits:issue",
+    "admin:overview:read", "admin:audit:read", "admin:restrictions:read",
+    "admin:restrictions:write", "admin:customers:read", "admin:customers:write",
+    "admin:customers:erase:request", "admin:customers:erase:approve",
+    "admin:accounts:read", "admin:accounts:write", "admin:transactions:read",
+    "admin:transactions:write", "admin:credits:issue", "admin:funding:review",
+    "admin:settings:read", "admin:settings:write", "admin:support:read",
+    "admin:support:write", "admin:vault:read", "admin:vault:write",
+    "admin:roles:read", "admin:roles:write", "admin:security:read",
+    "admin:security:write",
   ],
   operations_administrator: [
-    "admin:overview:read",
-    "admin:accounts:read",
+    "admin:overview:read", "admin:customers:read", "admin:accounts:read",
+    "admin:accounts:write", "admin:restrictions:read", "admin:restrictions:write",
+    "admin:support:read", "admin:support:write",
   ],
   finance_administrator: [
-    "admin:overview:read",
-    "admin:accounts:read",
-    "admin:transactions:read",
-    "admin:credits:issue",
+    "admin:overview:read", "admin:accounts:read", "admin:transactions:read",
+    "admin:transactions:write", "admin:credits:issue", "admin:funding:review",
   ],
-  customer_support_administrator: [],
-  security_administrator: [
-    "admin:audit:read",
+  customer_support_administrator: [
+    "admin:customers:read", "admin:support:read", "admin:support:write",
     "admin:restrictions:read",
   ],
-  vault_administrator: [],
+  security_administrator: [
+    "admin:audit:read", "admin:restrictions:read", "admin:restrictions:write",
+    "admin:security:read", "admin:security:write", "admin:customers:read",
+    "admin:customers:erase:request",
+  ],
+  vault_administrator: [
+    "admin:customers:read", "admin:vault:read", "admin:vault:write",
+  ],
 };
 
 async function getAdminAuthorization(
