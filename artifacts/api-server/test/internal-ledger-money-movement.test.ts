@@ -114,3 +114,18 @@ test("admin deposit approval posts a balanced, audited credit and rejection post
   assert.ok(review.includes("posting_type"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_review_deposit_v1"));
 });
+
+
+test("admin-issued internal wallet credits use the audited credit function and require a verified PIN", () => {
+  const start = worker.indexOf('url.pathname === "/api/bank/admin/funding"');
+  const end = worker.indexOf('url.pathname.startsWith("/api/bank/admin/")', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:credits:issue")'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin(env, claims.sub, transactionPin)"));
+  assert.ok(route.includes("withAdminCreditIssue"));
+  assert.ok(route.includes("ADMIN_FUNDING_LIMIT_EXCEEDED"));
+  const adminUi = readFileSync(new URL("../../globus-bank/src/pages/admin-workspace.tsx", import.meta.url), "utf8");
+  assert.ok(adminUi.includes("transactionPin: fundingPin"));
+  assert.ok(adminUi.includes("fundingPin.length === 6"));
+});
