@@ -139,7 +139,7 @@ export function VaultFundingForm({ vaultAccessActive }: { vaultAccessActive: boo
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
               <p className="inline-flex items-center gap-1.5 text-[9px] text-[#758797]"><ShieldCheck size={13} /> Securely checked by Globus ledger</p>
               <button type="submit" disabled={!vaultAccessActive || !fundableWallets.length || !fundableWallets.some(wallet => wallet.currency === currency) || submitting} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#173858] px-4 text-[10px] font-bold text-white hover:bg-[#214b70] disabled:cursor-not-allowed disabled:opacity-50" data-testid="button-submit-funding">
-                {createRequest.isPending ? 'Submitting…' : 'Add funds'}
+                {submitting ? 'Submitting…' : 'Request deposit'}
               </button>
             </div>
             {!vaultAccessActive && <p className="text-[9px] text-[#8a784c] sm:col-span-2">A valid Vault subscription or admin grant is required before wallet funding.</p>}
