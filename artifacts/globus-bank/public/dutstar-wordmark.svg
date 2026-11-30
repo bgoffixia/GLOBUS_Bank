@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 300" role="img" aria-labelledby="title desc">
   <title id="title">DUTSTAR BANK</title>
   <desc id="desc">DUTSTAR BANK — Banking Made Smarter.</desc>
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#123d78"/><stop offset="1" stop-color="#071b3d"/></linearGradient><linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#32d5ca"/><stop offset="1" stop-color="#078c9b"/></linearGradient></defs>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#123d78"/><stop offset="1" stop-color="#071b3d"/></linearGradient></defs>
   <rect x="18" y="18" width="264" height="264" rx="64" fill="url(#bg)"/>
-  <path d="M53 155 150 96l97 59H53Z" fill="#fff"/><path d="M65 164h170" stroke="url(#teal)" stroke-width="10" stroke-linecap="round"/>
-  <g fill="#fff"><path d="M76 179h24v67H76z"/><path d="M116 179h24v67h-24z"/><path d="M156 179h24v67h-24z"/><path d="M196 179h24v67h-24z"/></g>
-  <path d="M60 255h180" stroke="url(#teal)" stroke-width="12" stroke-linecap="round"/>
-  <path d="m230 45 9 19 21 3-15 14 4 21-19-10-19 10 4-21-15-14 21-3z" fill="#e8bd5a"/>
+  <text x="150" y="225" text-anchor="middle" font-size="190" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🏦</text>
   <text x="324" y="154" font-family="Inter,Arial,Helvetica,sans-serif" font-size="116" font-weight="800" letter-spacing="-5" fill="#09264d">DUTSTAR</text>
   <text x="332" y="232" font-family="Inter,Arial,Helvetica,sans-serif" font-size="48" font-weight="800" letter-spacing="18" fill="#078c9b">BANK</text>
   <path d="M514 210h88" stroke="#e8bd5a" stroke-width="5" stroke-linecap="round"/>
