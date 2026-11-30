@@ -48,9 +48,9 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
-  v_restriction public.bank_restrictions%ROWTYPE;
-  v_customer public.bank_users%ROWTYPE;
-  v_wallet public.bank_wallets%ROWTYPE;
+  v_restriction record;
+  v_customer record;
+  v_wallet record;
   v_now timestamptz := now();
   v_result jsonb;
 BEGIN
@@ -72,14 +72,15 @@ BEGIN
       RAISE EXCEPTION 'invalid restriction details' USING ERRCODE = '22023';
     END IF;
 
-    SELECT * INTO v_customer
+    SELECT id, customer_id, first_name, last_name, email INTO v_customer
       FROM public.bank_users
      WHERE id = p_target_user_id
      FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'customer not found' USING ERRCODE = 'P0002'; END IF;
 
     IF p_wallet_id IS NOT NULL THEN
-      SELECT * INTO v_wallet
+      SELECT id, user_id, currency, status, restriction_reason, restriction_notes,
+             restricted_by_user_id, restricted_at INTO v_wallet
         FROM public.bank_wallets
        WHERE id = p_wallet_id AND user_id = p_target_user_id
        FOR UPDATE;
@@ -94,7 +95,9 @@ BEGIN
     ) VALUES (
       p_target_user_id, p_wallet_id, p_type::public.bank_restriction_type, 'active',
       left(btrim(p_reason),500), p_effective_at, p_expires_at, NULL, p_actor_user_id
-    ) RETURNING * INTO v_restriction;
+    ) RETURNING id, user_id, wallet_id, restriction_type, status, reason, effective_at,
+                expires_at, internal_notes, created_by_user_id, removed_by_user_id,
+                removed_at, removal_reason, created_at INTO v_restriction;
 
     INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
     VALUES (p_actor_user_id,p_target_user_id,'create_account_restriction',
@@ -107,7 +110,9 @@ BEGIN
       RAISE EXCEPTION 'restriction id is required' USING ERRCODE = '22023';
     END IF;
 
-    SELECT * INTO v_restriction
+    SELECT id, user_id, wallet_id, restriction_type, status, reason, effective_at,
+           expires_at, internal_notes, created_by_user_id, removed_by_user_id,
+           removed_at, removal_reason, created_at INTO v_restriction
       FROM public.bank_restrictions
      WHERE id = p_restriction_id
      FOR UPDATE;
@@ -116,7 +121,7 @@ BEGIN
       RAISE EXCEPTION 'restriction has already been removed' USING ERRCODE = '23505';
     END IF;
 
-    SELECT * INTO v_customer
+    SELECT id, customer_id, first_name, last_name, email INTO v_customer
       FROM public.bank_users
      WHERE id = v_restriction.user_id
      FOR UPDATE;
@@ -128,10 +133,13 @@ BEGIN
            removed_by_user_id = p_actor_user_id,
            removal_reason = left(btrim(p_reason),500)
      WHERE id = v_restriction.id
-     RETURNING * INTO v_restriction;
+     RETURNING id, user_id, wallet_id, restriction_type, status, reason, effective_at,
+               expires_at, internal_notes, created_by_user_id, removed_by_user_id,
+               removed_at, removal_reason, created_at INTO v_restriction;
 
     IF v_restriction.wallet_id IS NOT NULL THEN
-      SELECT * INTO v_wallet
+      SELECT id, user_id, currency, status, restriction_reason, restriction_notes,
+             restricted_by_user_id, restricted_at INTO v_wallet
         FROM public.bank_wallets
        WHERE id = v_restriction.wallet_id
        FOR UPDATE;
@@ -159,7 +167,8 @@ BEGIN
                  restricted_at = NULL,
                  updated_at = v_now
            WHERE id = v_wallet.id
-           RETURNING * INTO v_wallet;
+           RETURNING id, user_id, currency, status, restriction_reason, restriction_notes,
+                     restricted_by_user_id, restricted_at INTO v_wallet;
         END IF;
       END IF;
     END IF;
