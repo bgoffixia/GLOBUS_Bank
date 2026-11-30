@@ -54,6 +54,8 @@ test("customer deposit endpoint is PIN-protected and does not directly credit a 
   assert.ok(fn.includes("bank_vault_admin_entitlements"));
   assert.ok(fn.includes("deposits_enabled"));
   assert.ok(fn.includes("pending_review"));
+  assert.ok(fn.includes("request_status"));
+  assert.ok(fn.includes("LEFT JOIN public.bank_sandbox_requests"));
   assert.ok(fn.includes("INSERT INTO public.bank_sandbox_requests"));
   assert.ok(!fn.includes("INSERT INTO public.bank_ledger_entries"));
   assert.ok(fn.includes("no wallet credit has been posted"));
