@@ -480,6 +480,8 @@ test("admin customer detail is permission-gated, bounded, read-only, and exclude
   );
   assert.ok(columnScopeFix.includes("t.id,t.reference,t.initiated_by_user_id"));
   assert.ok(!columnScopeFix.includes("SELECT t.* FROM public.bank_transactions"));
+  assert.ok(columnScopeFix.includes("SELECT id,actor_user_id,target_user_id,action,reason,created_at FROM public.bank_audit_logs"));
+  assert.ok(!columnScopeFix.includes("SELECT * FROM public.bank_audit_logs"));
 });
 
 
