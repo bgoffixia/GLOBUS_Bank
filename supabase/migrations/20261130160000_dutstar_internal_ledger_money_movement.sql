@@ -263,4 +263,169 @@ REVOKE ALL ON FUNCTION private.dutstar_customer_deposit_request_v1(text,uuid,big
 GRANT EXECUTE ON FUNCTION private.dutstar_customer_internal_transfer_v1(text,uuid,text,bigint,text,text) TO dutstar_api;
 GRANT EXECUTE ON FUNCTION private.dutstar_customer_deposit_request_v1(text,uuid,bigint,text,text) TO dutstar_api;
 
+
+-- Read-only deposit review queue for administrators with funding-review scope.
+CREATE OR REPLACE FUNCTION private.dutstar_admin_deposit_queue_read_v1()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT jsonb_build_object(
+    'items', coalesce(jsonb_agg(jsonb_build_object(
+      'id',s.id,'transactionId',t.id,'reference',s.reference,'userId',s.user_id,
+      'memberName',coalesce(nullif(btrim(concat_ws(' ',u.first_name,u.last_name)),''),'DUTSTAR member'),
+      'email',u.email,'currency',s.currency::text,
+      'amount',to_char(s.amount_minor / 100.0,'FM999999999999990.00'),
+      'description',coalesce(t.description,''),'status',s.status,'createdAt',s.created_at
+    ) ORDER BY s.created_at DESC),'[]'::jsonb)
+  )
+  FROM public.bank_sandbox_requests s
+  JOIN public.bank_transactions t ON t.id=s.transaction_id
+  JOIN public.bank_users u ON u.id=s.user_id
+  WHERE s.type='deposit' AND s.status='pending_review'
+  LIMIT 100;
+$function$;
+
+ALTER FUNCTION private.dutstar_admin_deposit_queue_read_v1() OWNER TO dutstar_admin_fn;
+REVOKE ALL ON FUNCTION private.dutstar_admin_deposit_queue_read_v1()
+  FROM PUBLIC,anon,authenticated,dutstar_api,dutstar_admin_fn,dutstar_admin_write;
+GRANT EXECUTE ON FUNCTION private.dutstar_admin_deposit_queue_read_v1() TO dutstar_admin_read;
+
+-- Deposit approval posts the customer-requested credit only after a finance
+-- administrator or super administrator approves it. Rejection posts no ledger.
+CREATE OR REPLACE FUNCTION private.dutstar_admin_review_deposit_v1(
+  p_action text,
+  p_actor_user_id text,
+  p_actor_email text,
+  p_actor_role text,
+  p_request_id uuid,
+  p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_request record;
+  v_user_status text;
+  v_wallet_status text;
+  v_currency public.bank_currency_code;
+  v_deposits_enabled boolean;
+  v_balance_before bigint;
+  v_balance_after bigint;
+  v_batch_id uuid;
+  v_batch_key text;
+  v_account_code text := 'EQUITY_ADMIN_ADJUSTMENT';
+BEGIN
+  IF p_action NOT IN ('approve','reject')
+     OR p_actor_user_id IS NULL OR length(btrim(p_actor_user_id)) NOT BETWEEN 1 AND 128
+     OR p_actor_email IS NULL OR length(btrim(p_actor_email)) NOT BETWEEN 3 AND 254
+     OR p_actor_role NOT IN ('super_administrator','finance_administrator')
+     OR p_request_id IS NULL
+     OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 8 AND 1000
+  THEN RAISE EXCEPTION 'Invalid deposit review request' USING ERRCODE='22023'; END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.bank_users u WHERE u.id=p_actor_user_id) THEN
+    RAISE EXCEPTION 'Administrator profile not found' USING ERRCODE='23503';
+  END IF;
+
+  SELECT s.id,s.user_id,s.transaction_id,s.reference,s.idempotency_key,s.currency,s.amount_minor,s.status,
+         t.to_wallet_id,t.status AS transaction_status
+    INTO v_request
+    FROM public.bank_sandbox_requests s
+    JOIN public.bank_transactions t ON t.id=s.transaction_id
+   WHERE s.id=p_request_id AND s.type='deposit'
+   FOR UPDATE OF s,t;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Deposit request not found' USING ERRCODE='P0002'; END IF;
+
+  IF v_request.status IN ('approved','rejected') THEN
+    IF (v_request.status='approved' AND p_action='approve') OR
+       (v_request.status='rejected' AND p_action='reject') THEN
+      RETURN jsonb_build_object('success',true,'duplicate',true,'requestId',v_request.id,
+        'transactionId',v_request.transaction_id,'reference',v_request.reference,'status',v_request.status);
+    END IF;
+    RAISE EXCEPTION 'Deposit request has already been decided' USING ERRCODE='23505';
+  END IF;
+  IF v_request.status <> 'pending_review' THEN
+    RAISE EXCEPTION 'Deposit request is not awaiting review' USING ERRCODE='55000';
+  END IF;
+
+  IF p_action='reject' THEN
+    UPDATE public.bank_sandbox_requests SET status='rejected' WHERE id=v_request.id;
+    UPDATE public.bank_transactions SET status='rejected' WHERE id=v_request.transaction_id;
+    RETURN jsonb_build_object('success',true,'duplicate',false,'requestId',v_request.id,
+      'transactionId',v_request.transaction_id,'reference',v_request.reference,'status','rejected');
+  END IF;
+
+  SELECT u.account_status INTO v_user_status FROM public.bank_users u
+   WHERE u.id=v_request.user_id FOR UPDATE;
+  IF NOT FOUND OR v_user_status <> 'active' THEN
+    RAISE EXCEPTION 'Customer account is not active' USING ERRCODE='55000';
+  END IF;
+  SELECT w.status,w.currency,w.deposits_enabled INTO v_wallet_status,v_currency,v_deposits_enabled
+    FROM public.bank_wallets w WHERE w.id=v_request.to_wallet_id AND w.user_id=v_request.user_id FOR UPDATE;
+  IF NOT FOUND OR v_wallet_status <> 'active' OR NOT coalesce(v_deposits_enabled,false)
+     OR v_currency <> v_request.currency THEN
+    RAISE EXCEPTION 'Customer wallet is no longer eligible for deposit credit' USING ERRCODE='55000';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_request.user_id
+      AND (r.wallet_id=v_request.to_wallet_id OR r.wallet_id IS NULL)
+      AND r.status='active' AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+      AND r.restriction_type IN ('suspend_user','read_only','restrict_deposits','freeze_wallet')
+  ) THEN RAISE EXCEPTION 'Active restriction blocks deposit credit' USING ERRCODE='55000'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM private.dutstar_ledger_accounts a WHERE a.account_code=v_account_code AND a.is_active) THEN
+    RAISE EXCEPTION 'Deposit credit balancing account is unavailable' USING ERRCODE='55000';
+  END IF;
+
+  SELECT coalesce(sum(CASE WHEN le.side='credit' THEN le.amount_minor ELSE -le.amount_minor END),0)::bigint
+    INTO v_balance_before FROM public.bank_ledger_entries le WHERE le.wallet_id=v_request.to_wallet_id;
+  v_batch_key := left('DUTSTAR-DEP-APPROVAL:' || v_request.idempotency_key,128);
+  INSERT INTO private.dutstar_ledger_posting_batches (
+    transaction_id,idempotency_key,posting_type,status,actor_user_id,actor_email,actor_role,
+    target_user_id,reason,metadata,posted_at
+  ) VALUES (
+    v_request.transaction_id,v_batch_key,'admin_adjustment','draft',p_actor_user_id,
+    lower(btrim(p_actor_email)),p_actor_role,v_request.user_id,btrim(p_reason),
+    jsonb_build_object('depositRequestId',v_request.id,'sourceAccount',v_account_code,
+      'amountMinor',v_request.amount_minor::text),NULL
+  ) RETURNING id INTO v_batch_id;
+
+  INSERT INTO public.bank_ledger_entries (
+    transaction_id,wallet_id,account_code,currency,side,amount_minor,posting_batch_id
+  ) VALUES
+    (v_request.transaction_id,v_request.to_wallet_id,'LIABILITY_CUSTOMER_WALLET',v_currency,'credit',v_request.amount_minor,v_batch_id),
+    (v_request.transaction_id,NULL,v_account_code,v_currency,'debit',v_request.amount_minor,v_batch_id);
+
+  UPDATE private.dutstar_ledger_posting_batches SET status='posted',posted_at=now() WHERE id=v_batch_id;
+  UPDATE public.bank_sandbox_requests SET status='approved' WHERE id=v_request.id;
+  UPDATE public.bank_transactions SET status='completed' WHERE id=v_request.transaction_id;
+  v_balance_after := v_balance_before + v_request.amount_minor;
+
+  INSERT INTO private.dutstar_admin_financial_action_audit (
+    actor_user_id,actor_email,actor_role,action,target_user_id,target_wallet_id,
+    transaction_id,posting_batch_id,reason,before_state,after_state,correlation_id
+  ) VALUES (
+    p_actor_user_id,lower(btrim(p_actor_email)),p_actor_role,'admin_credit_issued',
+    v_request.user_id,v_request.to_wallet_id,v_request.transaction_id,v_batch_id,btrim(p_reason),
+    jsonb_build_object('walletBalanceMinor',v_balance_before::text,'depositRequestStatus','pending_review'),
+    jsonb_build_object('walletBalanceMinor',v_balance_after::text,'depositRequestStatus','approved',
+      'sourceAccount',v_account_code,'amountMinor',v_request.amount_minor::text),v_batch_key
+  );
+
+  RETURN jsonb_build_object('success',true,'duplicate',false,'requestId',v_request.id,
+    'transactionId',v_request.transaction_id,'reference',v_request.reference,'status','approved',
+    'walletBalanceMinor',v_balance_after::text,'postingBatchId',v_batch_id);
+END;
+$function$;
+
+ALTER FUNCTION private.dutstar_admin_review_deposit_v1(text,text,text,text,uuid,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.dutstar_admin_review_deposit_v1(text,text,text,text,uuid,text)
+  FROM PUBLIC,anon,authenticated,dutstar_api,dutstar_admin_read,dutstar_admin_fn;
+GRANT EXECUTE ON FUNCTION private.dutstar_admin_review_deposit_v1(text,text,text,text,uuid,text)
+  TO dutstar_admin_write;
+
 COMMIT;
