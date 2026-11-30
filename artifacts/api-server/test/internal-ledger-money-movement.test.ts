@@ -99,6 +99,7 @@ test("admin deposit approval posts a balanced, audited credit and rejection post
   const review = migration.slice(reviewStart, reviewEnd);
   assert.ok(review.includes("p_actor_role NOT IN ('super_administrator','finance_administrator')"));
   assert.ok(review.includes("FOR UPDATE OF s,t"));
+  assert.ok(review.includes("An administrator cannot review their own deposit request"));
   assert.ok(review.includes("pending_review"));
   assert.ok(review.includes("UPDATE public.bank_sandbox_requests SET status='rejected'"));
   assert.ok(review.includes("UPDATE public.bank_transactions SET status='rejected'"));
