@@ -547,11 +547,6 @@ test("admin audit log endpoint is Clerk-allowlisted, permission-gated and read-o
   assert.ok(workerSource.slice(securityRoleStart, securityRoleEnd).includes('"admin:audit:read"'));
 });
 
-  assert.ok(workerSource.includes('"admin:audit:read"'));
-  const securityRoleStart = workerSource.indexOf('security_administrator: [');
-  const securityRoleEnd = workerSource.indexOf('vault_administrator:', securityRoleStart);
-  assert.ok(securityRoleStart >= 0 && securityRoleEnd > securityRoleStart);
-  assert.ok(workerSource.slice(securityRoleStart, securityRoleEnd).includes('"admin:audit:read"'));
 test("admin audit log SQL exposes a bounded fixed-purpose read capability only", () => {
   const migration = readFileSync(
     new URL("../../../supabase/migrations/20261130120000_dutstar_admin_audit_logs_read.sql", import.meta.url),
