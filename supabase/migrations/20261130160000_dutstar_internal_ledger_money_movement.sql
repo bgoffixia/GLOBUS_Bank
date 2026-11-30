@@ -191,14 +191,18 @@ BEGIN
   THEN RAISE EXCEPTION 'Invalid internal deposit request' USING ERRCODE='22023'; END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_actor_user_id || ':' || p_idempotency_key, 0));
-  SELECT t.id,t.reference,t.amount_minor,t.currency,t.to_wallet_id,t.type
-    INTO v_existing FROM public.bank_transactions t WHERE t.idempotency_key=p_idempotency_key;
+  SELECT t.id,t.reference,t.amount_minor,t.currency,t.to_wallet_id,t.type,
+         coalesce(s.status,'pending_review') AS request_status
+    INTO v_existing
+    FROM public.bank_transactions t
+    LEFT JOIN public.bank_sandbox_requests s ON s.transaction_id=t.id
+   WHERE t.idempotency_key=p_idempotency_key;
   IF FOUND THEN
     IF v_existing.type <> 'deposit_request'::public.bank_transaction_type
        OR v_existing.to_wallet_id <> p_wallet_id OR v_existing.amount_minor <> p_amount_minor
     THEN RAISE EXCEPTION 'Idempotency key already used for a different request' USING ERRCODE='23505'; END IF;
     RETURN jsonb_build_object('success',true,'duplicate',true,'transactionId',v_existing.id,
-      'reference',v_existing.reference,'status','pending_review','currency',v_existing.currency);
+      'reference',v_existing.reference,'status',v_existing.request_status,'currency',v_existing.currency);
   END IF;
 
   SELECT u.email,u.account_status,u.vault_subscription_status,u.vault_subscription_expires_at,
