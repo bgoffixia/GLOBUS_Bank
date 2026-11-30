@@ -19,7 +19,6 @@ import {
   useListBankWallets,
 } from '@workspace/api-client-react';
 import type { InternationalTransferRequestInput } from '@workspace/api-client-react';
-import { BankSelect } from '@/components/bank-select';
 import { CountrySelect } from '@/components/country-select';
 import { countries } from '@/lib/countries';
 import { currencyLabel, destinationCurrencies, destinationCurrencyForCountry } from '@/lib/destination-currency';
@@ -66,11 +65,11 @@ export function InternationalTransferPage() {
     const requested = params.get('currency');
     return sourceCurrencies.find(currency => currency === requested) ?? 'USD';
   });
-  const [destinationCountry, setDestinationCountry] = useState('');
+  const [destinationCountry, setDestinationCountry] = useState(() => params.get('country') ?? (params.get('type') === 'international_wire' ? '' : 'Nigeria'));
   const [recipientBank, setRecipientBank] = useState('');
   const [destinationCurrency, setDestinationCurrency] = useState(() => {
     const requested = (params.get('destinationCurrency') ?? '').toUpperCase();
-    return destinationCurrencies.includes(requested) ? requested : '';
+    return destinationCurrencies.includes(requested) ? requested : params.get('type') === 'international_wire' ? '' : destinationCurrencyForCountry('NG') ?? 'NGN';
   });
   const [recipientAccountName, setRecipientAccountName] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
@@ -307,7 +306,7 @@ export function InternationalTransferPage() {
                     </select>
                   </F>
                   <F label="Destination country"><CountrySelect value={destinationCountry} onChange={selectCountry} compact /></F>
-                  <F label="Recipient bank"><BankSelect key={countryCode || 'none'} countryCode={countryCode} value={recipientBank} onChange={setRecipientBank} compact /></F>
+                  <F label="Destination bank (enter manually)" hint="Enter the bank name exactly as supplied by the recipient. The name is not automatically verified."><input data-testid="input-recipient-bank" maxLength={120} autoComplete="off" value={recipientBank} onChange={e => setRecipientBank(e.target.value)} placeholder="e.g. Access Bank" className={inputCls} /></F>
                   <F label="Account holder"><input data-testid="input-recipient-account-name" maxLength={120} autoComplete="off" value={recipientAccountName} onChange={e => setRecipientAccountName(e.target.value)} placeholder="Name on the account" className={inputCls} /></F>
                   <F label={transferType === 'local_routing' ? 'Account number' : 'Account number / IBAN'}><input data-testid="input-recipient-account-number" maxLength={34} autoComplete="off" value={recipientAccountNumber} onChange={e => setRecipientAccountNumber(e.target.value.replace(/[^A-Za-z0-9 ]/g, ''))} placeholder="Recipient account number" className={`${inputCls} font-mono`} /></F>
                   {transferType === 'local_routing'
@@ -334,7 +333,8 @@ export function InternationalTransferPage() {
                     {quote.isLoading && !quote.data ? <div className="mt-1.5 h-6 w-32 animate-pulse rounded bg-[#e2ecee]" /> : liveRate ? <>
                       <p data-testid="text-converted-total" className="bank-display mt-0.5 break-words text-[19px] font-semibold text-[#1b3654]">{reviewTotal ? formatAmount(reviewTotal, destinationCurrency) : `— ${destinationCurrency}`}</p>
                       <p data-testid="text-conversion-rate" className="mt-0.5 break-words font-mono text-[9px] text-[#5d7488]">1 {sourceCurrency} = {formatRate(rateSnapshot ?? liveRate)} {destinationCurrency}</p>
-                      <p className="mt-0.5 text-[8px] text-[#8996a3]">{quote.data?.provider !== 'Globus' ? `${quote.data?.provider} quote` : 'Same-currency rate · 1:1'}</p>
+                      <p className="mt-0.5 text-[8px] text-[#8996a3]">Indicative {quote.data?.provider !== 'Globus' ? `${quote.data?.provider} market quote` : 'same-currency rate · 1:1'}{quote.data?.checkedAt ? ` · checked ${new Date(quote.data.checkedAt).toLocaleString()}` : ''}</p>
+                      <p className="mt-1 text-[8px] leading-3 text-[#8996a3]">Estimate only. Final payout may differ after provider fees and settlement checks.</p>
                     </> : <p data-testid="status-rate-unavailable" className="mt-1 flex items-start gap-1.5 text-[9px] leading-4 text-[#8a6430]"><AlertTriangle size={12} className="mt-0.5 shrink-0" />No rate available for this currency pair.</p>}
                   </div>
                 </div>
