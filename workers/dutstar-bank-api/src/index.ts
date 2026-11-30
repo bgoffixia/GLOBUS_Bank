@@ -1239,7 +1239,7 @@ export default {
       const parsePositiveInt = (key: string, fallback: number, maximum: number) => {
         const raw = url.searchParams.get(key);
         if (raw === null) return fallback;
-        if (!/^\\d{1,7}$/.test(raw)) return null;
+        if (!/^\d{1,7}$/.test(raw)) return null;
         const value = Number(raw);
         return Number.isSafeInteger(value) && value >= 1 && value <= maximum ? value : null;
       };
