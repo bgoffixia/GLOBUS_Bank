@@ -1502,14 +1502,14 @@ export default {
     }
 
 
-    if (url.pathname.startsWith("/api/bank/admin/customers/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH") {
+    if (url.pathname.startsWith("/api/bank/admin/users/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
       try { authorization = await getAdminAuthorization(claims.sub, env); }
       catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
       if (!authorization || !adminHasPermission(authorization, "admin:customers:write")) return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
-      const match = url.pathname.match(/^\/api\/bank\/admin\/customers\/([^/]+)\/access-controls$/);
+      const match = url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/access-controls$/);
       if (!match) return json({ error: "INVALID_CUSTOMER_ID" }, 400);
       const targetUserId = decodeURIComponent(match[1]);
       if (!targetUserId || targetUserId.length > 128 || targetUserId === claims.sub) return json({ error: "INVALID_CUSTOMER_ID" }, 400);
