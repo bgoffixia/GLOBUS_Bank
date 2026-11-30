@@ -1,6 +1,6 @@
 -- Fixed-purpose administrator customer access-control mutation.
 -- The function updates only the three legacy access flags and writes an audit record.
-GRANT SELECT (id) ON public.bank_users TO dutstar_admin_fn;
+GRANT SELECT (id, testing_mode_disabled, transfer_access_granted, support_access_granted) ON public.bank_users TO dutstar_admin_fn;
 GRANT UPDATE (testing_mode_disabled, transfer_access_granted, support_access_granted, updated_at)
   ON public.bank_users TO dutstar_admin_fn;
 GRANT INSERT (actor_user_id, target_user_id, action, reason)
