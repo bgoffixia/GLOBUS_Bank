@@ -1,68 +1,38 @@
-# Deploy Globus on Vercel
+# DUTSTAR Bank deployment status
 
-Globus is configured as a **Vercel multi-service project** from the repository root.
+## Intended production target
 
-## Services and public routing
+- Public application: `https://www.bank.dutstar.online`
+- Hosting platform: Cloudflare only
+- API path: same-origin `/api/*`
+- Database: existing DUTSTAR Supabase production project
+- Authentication: existing DUTSTAR production Clerk application
 
-| Service | Root | Framework | Public route |
-|---|---|---|---|
-| `api-server` | `artifacts/api-server` | Express | `/api` and `/api/*` |
-| `globus-bank` | `artifacts/globus-bank` | Vite | All remaining paths (`/*`) |
-| `mockup-sandbox` | — | — | Excluded from this Vercel project |
+No Railway or Vercel deployment is part of the DUTSTAR target.
 
-The API rewrites are listed before the frontend catch-all. Both services receive the original path; the API app already mounts its router at `/api`.
+## Important: this source snapshot is not yet Cloudflare-ready
 
-## Vercel import
+The copied source currently contains a Node.js Express API server, a Vite React frontend, and workspace tooling originally designed for a managed Node/Replit/Vercel environment. Cloudflare Workers do not run this Express server as a drop-in deployment. A Worker-compatible API entry point and asset-serving configuration must be implemented before publishing this code to Cloudflare.
 
-1. Import GitHub repository `bgoffixia/Globus`.
-2. Use the repository root as the project configuration directory so Vercel reads the root `vercel.json`.
-3. Select the multi-service project import option. Do not import only `artifacts/globus-bank` as a standalone project.
-4. The root `vercel.json` defines each service root and build command. The mockup sandbox is intentionally omitted.
+Do not connect this branch to the production custom domain or deploy it as a Worker until the adaptation and tests below are complete.
 
-The repository is a pnpm workspace. Ensure Vercel installs dependencies from the workspace lockfile at the repository root and uses a Node.js version compatible with the repository (Node 24 is the intended version). If the import UI asks for a single root directory or a single framework, return to the multi-service import flow rather than choosing one service.
+## Required implementation work
 
-## Environment variables
+1. Build the Vite frontend as static assets and configure Cloudflare Workers Static Assets (or the selected Cloudflare Pages/Workers asset pattern) to serve it.
+2. Port or wrap the Express API routes and middleware for the Cloudflare Workers runtime. Check Node compatibility for every dependency; do not assume Express, filesystem access, timers, or Node server startup are supported unchanged.
+3. Move recurring vault expiry/reminder work out of in-process `setInterval` jobs and into authenticated Cloudflare Cron Triggers or another supported scheduled mechanism.
+4. Configure same-origin routing so `https://www.bank.dutstar.online/api/*` reaches the API Worker and all other paths serve the frontend with SPA fallback.
+5. Configure Cloudflare secrets/bindings for Supabase, Clerk, Resend, Paystack and encryption material. Keep private keys out of browser-exposed `VITE_*` variables.
+6. Preserve the existing production Clerk application and users. Validate production publishable/secret keys, allowed domains, sign-in/sign-up redirects, and session behavior.
+7. Validate the Supabase schema and migration history on a production-equivalent branch before any production migration. Do not run migrations automatically at Worker startup.
+8. Restore DUTSTAR-specific admin authorization using the approved allowlist and verify authorization server-side.
+9. Run workspace typechecks, unit tests, browser tests, security checks, and a preview smoke test before the production cutover.
+10. Validate Cloudflare DNS, custom hostname, and TLS/SSL for `www.bank.dutstar.online`. Do not route the bare `bank.dutstar.online` hostname unless explicitly requested.
 
-Configure the required variables for the services that use them. Shared project variables may be available to both services; keep secrets server-side.
+## Financial safety boundary
 
-- `DATABASE_URL`: PostgreSQL connection string.
-- `CLERK_SECRET_KEY`: Clerk server secret.
-- `CLERK_PUBLISHABLE_KEY`: Clerk publishable key used by the API.
-- `VITE_CLERK_PUBLISHABLE_KEY`: Clerk publishable key exposed to the Vite client.
-- `BANK_DETAILS_ENCRYPTION_KEY`: 32-byte encryption key in the exact encoding expected by the application's key decoder.
-- `GLOBUS_ADMIN_CLERK_IDS`: authorized administrator Clerk user IDs, if configured by the application.
-- `GLOBUS_ADMIN_EMAILS`: authorized administrator email addresses, if configured by the application.
+The copied application's simulation and internal-ledger behavior must not be represented as external bank settlement or real-money transfer capability. Deposits, withdrawals, and external transfers must remain request/approval or simulated flows unless an authorized regulated partner, required licensing, KYC/AML controls, provider verification, reconciliation, and operational controls are implemented and reviewed.
 
-Use separate Preview and Production database credentials where possible. Never put private credentials in variables prefixed with `VITE_`. Add any additional provider credentials required by enabled integrations.
+## Current state
 
-## Database and authentication
-
-1. Provision PostgreSQL and set `DATABASE_URL` for Preview and Production.
-2. Apply the repository's Drizzle migrations using the project's migration workflow before sending production traffic.
-3. Configure Clerk's allowed application domains, sign-in/sign-up URLs, and redirect URLs for the Vercel preview and production domains.
-4. Back up the encryption key securely. Losing it may make previously encrypted bank-detail data unreadable.
-5. Verify connection pooling and database connection limits for serverless/elastic compute.
-
-## Service communication and bindings
-
-The browser frontend currently calls the API through same-origin relative `/api` paths. The public Vercel rewrites route those requests to `api-server`, so no service binding is currently necessary. No API-to-frontend or sandbox-to-other-service call was identified in the inspected source. If server-side service-to-service calls are added later, declare a binding on the calling service and read the injected environment variable at runtime.
-
-## Runtime considerations
-
-- The Express entrypoint currently performs customer-ID backfill on startup and starts interval-based Private Vault expiration and expiry-reminder jobs. Serverless/elastic service instances are not guaranteed to remain alive, so interval jobs will not run reliably. Move scheduled work to Vercel Cron or a dedicated persistent worker and protect scheduled endpoints.
-- Confirm the customer-ID backfill is idempotent and safe if more than one instance starts concurrently.
-- Review Replit-specific object storage and connector integrations. They may need a Vercel-compatible object-storage service or another replacement.
-- The mockup sandbox is excluded and will not be deployed as part of this project.
-
-## Post-deployment checks
-
-- Open `/api/healthz` and confirm it reports healthy.
-- Load the frontend and refresh nested client-side routes.
-- Test Clerk sign-in/sign-out and session persistence.
-- Test database-backed and simulated wallet/transfer flows.
-- Verify administrator authorization.
-- Review service-specific Vercel logs for startup, database, and authentication errors.
-
-## Financial product scope
-
-The repository's current product documentation describes Globus as **simulation-only**: balances and transfers are fictional, and no real money is moved. Deploying the application does not authorize real-money banking or payment activity. Real-money services require appropriate licensing or an authorized partner, regulated payment integrations, KYC/AML controls, webhook verification, reconciliation, security review, and operational safeguards.
+This document records the required Cloudflare migration work. It does not assert that the Worker, domain, SSL, production database, or Clerk configuration has been validated by this copy operation.
