@@ -116,7 +116,7 @@ BEGIN
 
   SELECT s.funding_limit INTO v_limit_text
     FROM public.bank_admin_settings s WHERE s.id = 'operations';
-  IF v_limit_text IS NULL OR v_limit_text !~ '^[0-9]+([.][0-9]{1,2})?
+  IF v_limit_text IS NULL OR v_limit_text !~ '^[0-9]+([.][0-9]{1,2})?$' THEN
     RAISE EXCEPTION 'Admin funding limit is not configured safely' USING ERRCODE = '55000';
   END IF;
   v_limit := v_limit_text::numeric;
