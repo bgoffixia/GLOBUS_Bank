@@ -78,6 +78,12 @@ jobs:
           console.log('DUTSTAR Cloudflare configuration checks passed.');
           NODE
 
+      - name: Bundle Cloudflare Worker without deploying
+        env:
+          CLOUDFLARE_ACCOUNT_ID: "334a20d5ead9d330d85ab713876e1faf"
+          WRANGLER_SEND_METRICS: "false"
+        run: pnpm dlx wrangler@4 deploy --dry-run --config workers/dutstar-bank-api/wrangler.jsonc
+
       - name: Upload frontend build for review
         uses: actions/upload-artifact@v4
         with:
