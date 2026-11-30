@@ -414,6 +414,104 @@ async function withAdminWorkspaceRead<T>(
   }
 }
 
+async function withAdminRestrictionsRead<T>(
+  env: Env,
+  args: { page: number; pageSize: number; type: string | null; status: string | null; search: string | null },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_restrictions_read_v1($1,$2,$3,$4,$5) AS payload",
+      [args.page, args.pageSize, args.type, args.status, args.search],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin restrictions payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
+async function withAdminSettingsRead<T>(env: Env): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_settings_read_v1() AS payload",
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin settings payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
+async function withAdminAuditLogsRead<T>(
+  env: Env,
+  args: { page: number; pageSize: number; action: string | null; search: string | null },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_audit_logs_v1($1,$2,$3,$4) AS payload",
+      [args.page,args.pageSize,args.action,args.search],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin audit log payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withAdminCustomerDetailRead<T>(env: Env, userId: string): Promise<T | null> {
   if (!env.DB) throw new Error("Database is not configured");
   const client = new Client({
@@ -841,6 +939,8 @@ type DutstarAdminRole =
 const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]> = {
   super_administrator: [
     "admin:overview:read",
+    "admin:audit:read",
+    "admin:restrictions:read",
     "admin:customers:read",
     "admin:accounts:read",
     "admin:transactions:read",
@@ -857,7 +957,10 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
     "admin:credits:issue",
   ],
   customer_support_administrator: [],
-  security_administrator: [],
+  security_administrator: [
+    "admin:audit:read",
+    "admin:restrictions:read",
+  ],
   vault_administrator: [],
 };
 
@@ -1112,6 +1215,124 @@ export default {
           kind, errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_WORKSPACE_READ_UNAVAILABLE" },503);
+      }
+    }
+
+    // Bounded read-only audit log access. Only administrators with overview
+    // read permission can query the immutable audit history; the DB role can
+    // execute this fixed-purpose function and cannot read audit/customer tables.
+    if (url.pathname === "/api/bank/admin/restrictions" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:restrictions:read")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      const allowedParams = new Set(["page", "pageSize", "type", "status", "search"]);
+      for (const key of url.searchParams.keys()) {
+        if (!allowedParams.has(key)) return json({ error: "INVALID_RESTRICTION_FILTER" }, 400);
+      }
+      const parsePositiveInt = (key: string, fallback: number, maximum: number) => {
+        const raw = url.searchParams.get(key);
+        if (raw === null) return fallback;
+        if (!/^\d{1,7}$/.test(raw)) return null;
+        const value = Number(raw);
+        return Number.isSafeInteger(value) && value >= 1 && value <= maximum ? value : null;
+      };
+      const page = parsePositiveInt("page", 1, 100_000);
+      const pageSize = parsePositiveInt("pageSize", 25, 100);
+      const type = url.searchParams.get("type")?.trim() ?? "";
+      const status = url.searchParams.get("status")?.trim() ?? "";
+      const search = url.searchParams.get("search")?.trim() ?? "";
+      const allowedTypes = new Set([
+        "suspend_user", "restrict_outgoing_transfers", "restrict_withdrawals",
+        "restrict_deposits", "freeze_wallet", "under_review", "read_only",
+      ]);
+      const allowedStatuses = new Set(["active", "scheduled", "expired", "removed"]);
+      if (
+        page === null || pageSize === null ||
+        (type && !allowedTypes.has(type)) ||
+        (status && !allowedStatuses.has(status)) ||
+        search.length > 100
+      ) return json({ error: "INVALID_RESTRICTION_FILTER" }, 400);
+      try {
+        const payload = await withAdminRestrictionsRead<Record<string, unknown>>(env, {
+          page, pageSize, type: type || null, status: status || null, search: search || null,
+        });
+        return json(payload);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_RESTRICTIONS_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_RESTRICTIONS_UNAVAILABLE" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/admin/settings" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      try {
+        const payload = await withAdminSettingsRead<Record<string, unknown>>(env);
+        return json(payload);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_SETTINGS_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_SETTINGS_UNAVAILABLE" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/admin/audit-logs" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:audit:read")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      const allowedParams = new Set(["page", "pageSize", "action", "search"]);
+      for (const key of url.searchParams.keys()) {
+        if (!allowedParams.has(key)) return json({ error: "INVALID_AUDIT_LOG_FILTER" }, 400);
+      }
+      const parsePositiveInt = (key: string, fallback: number, maximum: number) => {
+        const raw = url.searchParams.get(key);
+        if (raw === null) return fallback;
+        if (!/^\d{1,7}$/.test(raw)) return null;
+        const value = Number(raw);
+        return Number.isSafeInteger(value) && value >= 1 && value <= maximum ? value : null;
+      };
+      const page = parsePositiveInt("page", 1, 100_000);
+      const pageSize = parsePositiveInt("pageSize", 25, 100);
+      const action = url.searchParams.get("action")?.trim() ?? "";
+      const search = url.searchParams.get("search")?.trim() ?? "";
+      if (page === null || pageSize === null || action.length > 80 || search.length > 100) {
+        return json({ error: "INVALID_AUDIT_LOG_FILTER" }, 400);
+      }
+      try {
+        const payload = await withAdminAuditLogsRead<Record<string, unknown>>(env, {
+          page, pageSize, action: action || null, search: search || null,
+        });
+        return json(payload);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_AUDIT_LOG_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_AUDIT_LOGS_UNAVAILABLE" }, 503);
       }
     }
 
