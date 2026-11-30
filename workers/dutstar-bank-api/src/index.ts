@@ -587,6 +587,63 @@ async function withAdminCreditIssue<T>(
   }
 }
 
+
+async function withAdminCustomerAccessUpdate<T>(
+  env: Env,
+  args: { actorUserId: string; targetUserId: string; testingModeDisabled: boolean; transferAccessGranted: boolean; supportAccessGranted: boolean; reason: string },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 12_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_customer_access_update_v1($1,$2,$3,$4,$5,$6) AS payload",
+      [args.actorUserId,args.targetUserId,args.testingModeDisabled,args.transferAccessGranted,args.supportAccessGranted,args.reason],
+    );
+    await client.query("COMMIT"); inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Customer access-control update result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
+async function verifyAdminActorTransactionPin(
+  env: Env, actorUserId: string, pin: string,
+): Promise<"valid" | "invalid" | "locked" | "not_configured" | "missing_user"> {
+  return withCustomerWrite(env, actorUserId, async (client) => {
+    const selected = await client.query(
+      `SELECT transaction_pin_hash, transaction_pin_failed_attempts, transaction_pin_locked_until
+         FROM public.bank_users WHERE id = $1 FOR UPDATE`, [actorUserId],
+    );
+    const row = selected.rows[0];
+    if (!row) return "missing_user";
+    if (!row.transaction_pin_hash) return "not_configured";
+    if (row.transaction_pin_locked_until && new Date(row.transaction_pin_locked_until).getTime() > Date.now()) return "locked";
+    const valid = await matchesTransactionPin(pin, String(row.transaction_pin_hash));
+    if (!valid) {
+      const attempts = Number(row.transaction_pin_failed_attempts ?? 0) + 1;
+      const locked = attempts >= TRANSACTION_PIN_MAX_FAILURES;
+      await client.query(
+        `UPDATE public.bank_users SET transaction_pin_failed_attempts=$2,
+          transaction_pin_locked_until=$3, updated_at=now() WHERE id=$1`,
+        [actorUserId, locked ? 0 : attempts, locked ? new Date(Date.now() + TRANSACTION_PIN_LOCK_MS) : null],
+      );
+      return locked ? "locked" : "invalid";
+    }
+    await client.query(
+      `UPDATE public.bank_users SET transaction_pin_failed_attempts=0,
+        transaction_pin_locked_until=NULL, updated_at=now() WHERE id=$1`, [actorUserId],
+    );
+    return "valid";
+  });
+}
+
 async function withAdminErasureAction<T>(
   env: Env,
   args: { action: "request" | "approve" | "set_hold" | "release_hold" | "list"; actorUserId: string; actorEmail: string; targetUserId?: string; requestId?: string; reason?: string },
@@ -1441,6 +1498,53 @@ export default {
           errorType: error instanceof Error ? error.name : "unknown",
         });
         return json({ error: "ADMIN_FUNDING_UNAVAILABLE" }, 503);
+      }
+    }
+
+
+    if (url.pathname.startsWith("/api/bank/admin/customers/") && url.pathname.endsWith("/access-controls") && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:customers:write")) return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      const match = url.pathname.match(/^\/api\/bank\/admin\/customers\/([^/]+)\/access-controls$/);
+      if (!match) return json({ error: "INVALID_CUSTOMER_ID" }, 400);
+      const targetUserId = decodeURIComponent(match[1]);
+      if (!targetUserId || targetUserId.length > 128 || targetUserId === claims.sub) return json({ error: "INVALID_CUSTOMER_ID" }, 400);
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_ACCESS_CONTROL_REQUEST" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_ACCESS_CONTROL_REQUEST" }, 400); }
+      if (typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) ||
+          typeof body.testingModeDisabled !== "boolean" || typeof body.transferAccessGranted !== "boolean" ||
+          typeof body.supportAccessGranted !== "boolean" || typeof body.reason !== "string" ||
+          body.reason.trim().length < 10 || body.reason.trim().length > 500) {
+        return json({ error: "INVALID_ACCESS_CONTROL_REQUEST" }, 400);
+      }
+      try {
+        const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+        if (pin !== "valid") {
+          const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+          return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
+        }
+        const result = await withAdminCustomerAccessUpdate<Record<string, unknown>>(env, {
+          actorUserId: claims.sub, targetUserId,
+          testingModeDisabled: body.testingModeDisabled,
+          transferAccessGranted: body.transferAccessGranted,
+          supportAccessGranted: body.supportAccessGranted,
+          reason: body.reason.trim(),
+        });
+        return json(result);
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code === "P0002") return json({ error: "CUSTOMER_NOT_FOUND" }, 404);
+        if (code === "42501") return json({ error: "ADMIN_ACTION_NOT_PERMITTED" }, 403);
+        console.error("DUTSTAR_ADMIN_CUSTOMER_ACCESS_UPDATE_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
+        return json({ error: "CUSTOMER_ACCESS_UPDATE_UNAVAILABLE" }, 503);
       }
     }
 
