@@ -1659,7 +1659,7 @@ export default {
           !/^\d{1,19}$/.test(amountMinor) || BigInt(amountMinor) <= 0n ||
           !["USD","EUR","GBP","NGN","CAD","AUD"].includes(currency) ||
           reason.length < 8 || reason.length > 1000 ||
-          idempotencyKey.length < 8 || idempotencyKey.length > 128 || !/^\\d{6}$/.test(transactionPin)) {
+          idempotencyKey.length < 8 || idempotencyKey.length > 128 || !/^\d{6}$/.test(transactionPin)) {
         return json({ error: "INVALID_ADMIN_FUNDING_REQUEST" }, 400);
       }
       const pin = await verifyAdminActorTransactionPin(env, claims.sub, transactionPin);
@@ -1888,7 +1888,7 @@ export default {
       } catch { return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400); }
       if (Object.keys(body).some(key => !["decision","transactionPin","reason","confirmed"].includes(key)) ||
           (body.decision !== "approve" && body.decision !== "reject") ||
-          typeof body.transactionPin !== "string" || !/^\\d{6}$/.test(body.transactionPin) ||
+          typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) ||
           typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.trim().length > 1000 ||
           body.confirmed !== true) {
         return json({ error: "INVALID_DEPOSIT_REVIEW" }, 400);
@@ -2919,13 +2919,13 @@ export default {
       } catch { return json({ error: "INVALID_JSON" }, 400); }
 
       const pin = typeof body.transactionPin === "string" ? body.transactionPin : "";
-      if (!/^\\d{6}$/.test(pin)) return json({ error: "TRANSACTION_PIN_REQUIRED" }, 400);
+      if (!/^\d{6}$/.test(pin)) return json({ error: "TRANSACTION_PIN_REQUIRED" }, 400);
       const walletId = typeof body.walletId === "string" ? body.walletId : "";
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(walletId)) {
         return json({ error: "INVALID_WALLET" }, 400);
       }
       const amountText = typeof body.amount === "string" ? body.amount : String(body.amount ?? "");
-      if (!/^\\d{1,14}(?:\\.\\d{1,2})?$/.test(amountText) || !/[1-9]/.test(amountText)) {
+      if (!/^\d{1,14}(?:\\.\d{1,2})?$/.test(amountText) || !/[1-9]/.test(amountText)) {
         return json({ error: "INVALID_AMOUNT" }, 400);
       }
       const [whole, fraction = ""] = amountText.split(".");
