@@ -2665,12 +2665,7 @@ router.post(
         void sendPushToUser(notification.userId, notification);
       }
     }
-    res.status(result.replayed ? 200 : 201).json({
-      transaction: toBankTransaction(result.transaction),
-      reference: result.transaction.reference,
-      status: result.transaction.status,
-      replayed: result.replayed,
-    });
+    res.status(result.replayed ? 200 : 201).json(toBankTransaction(result.transaction));
   },
 );
 
