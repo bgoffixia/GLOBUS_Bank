@@ -157,7 +157,7 @@ export function ReceiptTemplateMiniPreview({ template }: { template: ReceiptTemp
       </>}
       {template === 'settlement_statement' && <>
         <div className="flex items-center justify-between border-b-[2px] border-[#9dbbab] bg-[#173b4b] px-2.5 py-2 text-white">
-          <span className="text-[5px] font-black tracking-[.14em]">DUTSTAR BANK</span>
+          <MiniReceiptBrand />
           <span className="border border-[#b8d6c2]/40 px-1.5 py-1 text-[4px] font-bold uppercase tracking-[.1em] text-[#d6eadc]">Internal copy</span>
         </div>
         <div className="px-2.5 py-2">
