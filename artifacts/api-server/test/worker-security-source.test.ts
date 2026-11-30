@@ -558,3 +558,47 @@ test("admin audit log SQL exposes a bounded fixed-purpose read capability only",
   assert.ok(!migration.includes("GRANT UPDATE"));
   assert.ok(!migration.includes("GRANT DELETE"));
 });
+
+
+test("admin settings read exposes only the safe settings projection", () => {
+  const helperStart = workerSource.indexOf("async function withAdminSettingsRead");
+  const helperEnd = workerSource.indexOf("async function withAdminAuditLogsRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_settings_read_v1()"));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const routeStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/settings"');
+  const auditRoute = workerSource.indexOf('if (url.pathname === "/api/bank/admin/audit-logs"', routeStart);
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(routeStart >= 0 && auditRoute > routeStart && catchAll > auditRoute);
+  const route = workerSource.slice(routeStart, auditRoute);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(route.includes("withAdminSettingsRead"));
+  assert.ok(route.includes("ADMIN_SETTINGS_UNAVAILABLE"));
+  assert.ok(!route.includes("withCustomerRead("));
+  assert.ok(!route.includes("withCustomerWrite("));
+});
+
+test("admin settings SQL never exposes manual Vault payment account details", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130121500_dutstar_admin_settings_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("private.dutstar_admin_settings_read_v1"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_settings_read_v1()"));
+  assert.ok(migration.includes("GRANT SELECT ("));
+  assert.ok(!migration.includes("vault_payment_account_number"));
+  assert.ok(!migration.includes("vault_payment_account_name"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
+  assert.ok(!migration.includes("GRANT INSERT"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
+  assert.ok(!migration.includes("GRANT DELETE"));
+});
