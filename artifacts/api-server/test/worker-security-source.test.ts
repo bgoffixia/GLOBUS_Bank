@@ -341,10 +341,14 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   const matrix = workerSource.slice(mapStart, mapEnd);
   assert.ok(matrix.includes("operations_administrator"));
   assert.ok(matrix.includes("finance_administrator"));
-  assert.ok(matrix.includes("customer_support_administrator: []"));
+  assert.ok(matrix.includes("customer_support_administrator: ["));
+  assert.ok(matrix.includes('"admin:support:read"'));
+  assert.ok(matrix.includes('"admin:support:write"'));
   assert.ok(matrix.includes("security_administrator: ["));
   assert.ok(matrix.includes('"admin:audit:read"'));
-  assert.ok(matrix.includes("vault_administrator: []"));
+  assert.ok(matrix.includes("vault_administrator: ["));
+  assert.ok(matrix.includes('"admin:vault:read"'));
+  assert.ok(matrix.includes('"admin:vault:write"'));
   const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
   const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
   const access = workerSource.slice(accessStart, accessEnd);
@@ -662,4 +666,35 @@ test("admin restrictions SQL is bounded and grants only the fixed-purpose read f
   assert.ok(!migration.includes("GRANT INSERT"));
   assert.ok(!migration.includes("GRANT UPDATE"));
   assert.ok(!migration.includes("GRANT DELETE"));
+});
+
+
+test("staged customer erasure requires independent approval and supports legal holds", () => {
+  assert.ok(workerSource.includes("async function withAdminErasureAction"));
+  assert.ok(workerSource.includes("private.dutstar_customer_erasure_action_v1"));
+  const requestStart = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "POST"');
+  const requestEnd = workerSource.indexOf("const erasureHoldMatch", requestStart);
+  assert.ok(requestStart >= 0 && requestEnd > requestStart);
+  const requestRoute = workerSource.slice(requestStart, requestEnd);
+  assert.ok(requestRoute.includes('"admin:customers:erase:request"'));
+  assert.ok(requestRoute.includes("getAllowlistedAdminEmail(targetUserId, env)"));
+  assert.ok(requestRoute.includes("targetUserId === claims.sub"));
+  const listStart = workerSource.indexOf('url.pathname === "/api/bank/admin/erasure-requests" && request.method === "GET"');
+  const approvalStart = workerSource.indexOf("const erasureApprovalMatch");
+  assert.ok(listStart >= 0 && approvalStart > listStart);
+  assert.ok(workerSource.slice(listStart, approvalStart).includes('"admin:customers:erase:read"'));
+  assert.ok(workerSource.slice(approvalStart).includes('"admin:customers:erase:approve"'));
+  assert.ok(workerSource.slice(approvalStart).includes('"admin:security:write"'));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130121500_dutstar_customer_erasure_workflow.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("CREATE TABLE IF NOT EXISTS private.dutstar_customer_erasure_requests"));
+  assert.ok(migration.includes("ENABLE ROW LEVEL SECURITY"));
+  assert.ok(migration.includes("independent approval required"));
+  assert.ok(migration.includes("blocked_legal_hold"));
+  assert.ok(migration.includes("approved_by_user_id <> requested_by_user_id"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_customer_erasure_action_v1"));
+  assert.ok(!migration.includes("DELETE FROM public.bank_users"));
+  assert.ok(!migration.includes("DELETE FROM auth.users"));
 });
