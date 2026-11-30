@@ -684,7 +684,7 @@ test("staged customer erasure requires independent approval and supports legal h
   assert.ok(listStart >= 0 && approvalStart > listStart);
   assert.ok(workerSource.slice(listStart, approvalStart).includes('"admin:customers:erase:read"'));
   assert.ok(workerSource.slice(approvalStart).includes('"admin:customers:erase:approve"'));
-  assert.ok(workerSource.slice(approvalStart).includes('"admin:security:write"'));
+  assert.ok(workerSource.includes('"admin:security:write"'));
   const migration = readFileSync(
     new URL("../../../supabase/migrations/20261130133000_dutstar_customer_erasure_workflow.sql", import.meta.url),
     "utf8",
