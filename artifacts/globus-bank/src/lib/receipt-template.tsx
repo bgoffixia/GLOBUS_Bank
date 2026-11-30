@@ -4,7 +4,7 @@ import type { ReceiptTemplateId } from './receipt-layouts';
 function MiniReceiptBrand() {
   return <span className="inline-flex items-center gap-1.5" aria-label="DUTSTAR BANK">
     <span className="grid h-5 w-5 place-items-center rounded-[5px] bg-gradient-to-br from-[#123d78] to-[#071b3d] text-[12px] leading-none">🏦</span>
-    <span className="text-[5px] font-black tracking-[.13em]">DUTSTAR <span className="text-[#078c9b]">BANK</span></span>
+    <span className="leading-none"><span className="block text-[5px] font-black tracking-[.13em]">DUTSTAR <span className="text-[#078c9b]">BANK</span></span><span className="mt-0.5 block text-[3px] font-semibold tracking-[.06em] text-[#71818a]">BANKING MADE SMARTER</span></span>
   </span>;
 }
 
