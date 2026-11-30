@@ -518,7 +518,7 @@ function ReceiptDocument({
       <div className="overflow-hidden rounded-[21px] bg-[#fbfcf7] text-[#183e4a]">
         <header className="bg-[#173c4b] px-5 py-5 text-[#f1f4e9] sm:px-6">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#bfcec4]">◉ &nbsp; DUTSTAR · LEDGER RECORD</p>{closeButton}
+            <ReceiptBrand dark />{closeButton}
           </div>
           <p className="mt-5 text-[8px] font-bold uppercase tracking-[.18em] text-[#a8cbb7]">{humanizeStatus(transaction.type)}</p>
           <h2 id="receipt-title" className="bank-display mt-1 text-[24px] font-medium">{heading}</h2>
