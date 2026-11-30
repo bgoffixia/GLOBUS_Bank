@@ -31,8 +31,7 @@
           "dockerfile": "../../Dockerfile",
           "build_context": "../.."
         }
-      },
-      "max_instances": 1
+      }
     }
   ],
   "durable_objects": {
@@ -69,5 +68,11 @@
   },
   "observability": {
     "enabled": true
-  }
+  },
+  "r2_buckets": [
+    {
+      "binding": "PRIVATE_FILES",
+      "bucket_name": "dutstar-bank-private"
+    }
+  ]
 }
