@@ -1420,8 +1420,13 @@ paths:
     post:
       operationId: createBankTransfer
       tags: [bank]
-      summary: Retired member-to-member transfer endpoint
-      deprecated: true
+      summary: Create an authenticated internal member-to-member ledger transfer
+      description: >
+        Transfers between active DUTSTAR member wallets only. Both ledger entries
+        are committed atomically; no external bank or payment rail is contacted.
+        Requires an active sender account, enabled outgoing transfer access,
+        available ledger funds, and a valid transaction PIN. Account and wallet
+        restrictions remain authoritative.
       requestBody:
         required: true
         content:
@@ -1429,12 +1434,28 @@ paths:
             schema:
               $ref: "#/components/schemas/TransferInput"
       responses:
-        "410":
-          description: Member-to-member transfers are no longer available
+        "201":
+          description: Transfer recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankTransaction"
+        "200":
+          description: Idempotent replay of an existing transfer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankTransaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          description: Transfer submission rate limit reached
   /bank/external-transfers:
     post:
       operationId: createExternalTransfer
