@@ -41,7 +41,7 @@ Cloudflare Containers require outbound Internet access for the existing Supabase
 - `DUTSTAR_MAINTENANCE_SECRET`: long random secret used only by the scheduled maintenance request.
 - `RESEND_API_KEY`: Resend API key.
 - `PAYSTACK_SECRET_KEY`: Paystack secret key.
-- `SUPABASE_DATABASE_URL`: optional direct Supabase PostgreSQL URL; the configured Hyperdrive binding is preferred when available.
+- `SUPABASE_DATABASE_URL`: required direct Supabase PostgreSQL or session-pooler URL, with SSL required. This value is never exposed to the browser.
 
 The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository variable. `VITE_CLERK_PROXY_URL` is set to `https://www.bank.dutstar.online/api/__clerk`. Never put Clerk secret, database, encryption, Resend or Paystack secrets in a `VITE_*` variable.
 

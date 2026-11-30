@@ -334,7 +334,7 @@ export function InternationalTransferPage() {
                     {quote.isLoading && !quote.data ? <div className="mt-1.5 h-6 w-32 animate-pulse rounded bg-[#e2ecee]" /> : liveRate ? <>
                       <p data-testid="text-converted-total" className="bank-display mt-0.5 break-words text-[19px] font-semibold text-[#1b3654]">{reviewTotal ? formatAmount(reviewTotal, destinationCurrency) : `— ${destinationCurrency}`}</p>
                       <p data-testid="text-conversion-rate" className="mt-0.5 break-words font-mono text-[9px] text-[#5d7488]">1 {sourceCurrency} = {formatRate(rateSnapshot ?? liveRate)} {destinationCurrency}</p>
-                      <p className="mt-0.5 text-[8px] text-[#8996a3]">{quote.data?.provider !== 'DUTSTAR' ? `${quote.data?.provider} quote` : 'Same-currency rate · 1:1'}</p>
+                      <p className="mt-0.5 text-[8px] text-[#8996a3]">{quote.data?.provider !== 'Globus' ? `${quote.data?.provider} quote` : 'Same-currency rate · 1:1'}</p>
                     </> : <p data-testid="status-rate-unavailable" className="mt-1 flex items-start gap-1.5 text-[9px] leading-4 text-[#8a6430]"><AlertTriangle size={12} className="mt-0.5 shrink-0" />No rate available for this currency pair.</p>}
                   </div>
                 </div>
