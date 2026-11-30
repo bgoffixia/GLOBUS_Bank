@@ -1,16 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">DUTSTAR BANK icon</title>
-  <desc id="desc">A modern bank building with columns and a gold star on a navy and teal shield.</desc>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#123d78"/><stop offset="1" stop-color="#071b3d"/></linearGradient>
-    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#32d5ca"/><stop offset="1" stop-color="#078c9b"/></linearGradient>
-  </defs>
+  <title id="title">DUTSTAR BANK</title>
+  <desc id="desc">Bank building emoji on a navy background.</desc>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#123d78"/><stop offset="1" stop-color="#071b3d"/></linearGradient></defs>
   <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bg)"/>
-  <path d="M70 410h372" stroke="url(#teal)" stroke-width="22" stroke-linecap="round"/>
-  <path d="M100 190 256 100l156 90H100Z" fill="#fff"/>
-  <path d="M119 204h274" stroke="url(#teal)" stroke-width="16" stroke-linecap="round"/>
-  <g fill="#fff"><path d="M135 226h42v143h-42z"/><path d="M205 226h42v143h-42z"/><path d="M275 226h42v143h-42z"/><path d="M345 226h42v143h-42z"/></g>
-  <path d="M105 383h302" stroke="#fff" stroke-width="24" stroke-linecap="round"/>
-  <path d="m390 62 15 31 35 5-25 24 6 35-31-17-31 17 6-35-25-24 35-5z" fill="#e8bd5a"/>
-  <circle cx="256" cy="190" r="9" fill="#e8bd5a"/>
+  <text x="256" y="360" text-anchor="middle" font-size="300" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🏦</text>
 </svg>
