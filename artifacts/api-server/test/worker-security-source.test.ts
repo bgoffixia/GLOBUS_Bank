@@ -609,3 +609,57 @@ test("admin settings SQL never exposes manual Vault payment account details", ()
   assert.ok(!migration.includes("GRANT UPDATE"));
   assert.ok(!migration.includes("GRANT DELETE"));
 });
+
+
+test("admin restrictions endpoint is Clerk-allowlisted, permission-gated and read-only", () => {
+  const helperStart = workerSource.indexOf("async function withAdminRestrictionsRead");
+  const helperEnd = workerSource.indexOf("async function withAdminSettingsRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_restrictions_read_v1($1,$2,$3,$4,$5)"));
+  assert.ok(!helper.includes("withCustomerRead("));
+  assert.ok(!helper.includes("withCustomerWrite("));
+
+  const routeStart = workerSource.indexOf('if (url.pathname === "/api/bank/admin/restrictions"');
+  const settingsRoute = workerSource.indexOf('if (url.pathname === "/api/bank/admin/settings"', routeStart);
+  const catchAll = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))');
+  assert.ok(routeStart >= 0 && settingsRoute > routeStart && catchAll > settingsRoute);
+  const route = workerSource.slice(routeStart, settingsRoute);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('adminHasPermission(authorization, "admin:restrictions:read")'));
+  assert.ok(route.includes("INVALID_RESTRICTION_FILTER"));
+  assert.ok(route.includes("withAdminRestrictionsRead"));
+  assert.ok(route.includes("ADMIN_RESTRICTIONS_UNAVAILABLE"));
+  assert.ok(route.includes('new Set(["page", "pageSize", "type", "status", "search"])'));
+  assert.ok(!route.includes("withCustomerRead("));
+  assert.ok(!route.includes("withCustomerWrite("));
+
+  const securityRoleStart = workerSource.indexOf('security_administrator: [');
+  const securityRoleEnd = workerSource.indexOf('vault_administrator:', securityRoleStart);
+  assert.ok(workerSource.includes('"admin:restrictions:read"'));
+  assert.ok(securityRoleStart >= 0 && securityRoleEnd > securityRoleStart);
+  assert.ok(workerSource.slice(securityRoleStart, securityRoleEnd).includes('"admin:restrictions:read"'));
+});
+
+test("admin restrictions SQL is bounded and grants only the fixed-purpose read function", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261130123000_dutstar_admin_restrictions_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("private.dutstar_admin_restrictions_read_v1"));
+  assert.ok(migration.includes("LIMIT v_size OFFSET"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_restrictions_read_v1"));
+  assert.ok(migration.includes("FROM PUBLIC, anon, authenticated, dutstar_api"));
+  assert.ok(migration.includes("CREATE POLICY dutstar_admin_fn_restrictions_read"));
+  assert.ok(migration.includes("CREATE POLICY dutstar_admin_fn_restriction_users_read"));
+  assert.ok(migration.includes("CREATE POLICY dutstar_admin_fn_restriction_wallets_read"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
+  assert.ok(!migration.includes("GRANT INSERT"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
+  assert.ok(!migration.includes("GRANT DELETE"));
+});
