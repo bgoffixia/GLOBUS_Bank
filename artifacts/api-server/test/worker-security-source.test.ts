@@ -767,3 +767,27 @@ test("admin restriction create and remove routes require permission, confirmatio
   assert.ok(!/SELECT \*|RETURNING \*/i.test(migration));
   assert.ok(!migration.includes("GRANT UPDATE ON public.bank_restrictions"));
 });
+
+
+test("restriction mutation controls are hidden unless the admin access response grants write permission", () => {
+  const adminUi = readFileSync(
+    new URL("../../../artifacts/globus-bank/src/pages/admin-workspace.tsx", import.meta.url),
+    "utf8",
+  );
+  const pageStart = adminUi.indexOf("function RestrictionsPage(");
+  const pageEnd = adminUi.indexOf("\\nfunction FundingPage(", pageStart);
+  assert.ok(pageStart >= 0 && pageEnd > pageStart);
+  const page = adminUi.slice(pageStart, pageEnd);
+  assert.ok(page.includes("adminAccess.data?.permissions.includes('admin:restrictions:write')"));
+  assert.ok(page.includes("{canWriteRestrictions && <Panel title=\"Create a restriction\""));
+  assert.ok(page.includes("canWriteRestrictions && record.status !== 'removed'"));
+  assert.ok(page.includes("{removeTarget && canWriteRestrictions && <Modal"));
+  const contract = readFileSync(
+    new URL("../../../lib/api-zod/src/generated/api.ts", import.meta.url),
+    "utf8",
+  );
+  const accessStart = contract.indexOf("export const GetAdminAccessResponse");
+  const accessEnd = contract.indexOf("export const GetAdminSummaryResponse", accessStart);
+  assert.ok(accessStart >= 0 && accessEnd > accessStart);
+  assert.ok(contract.slice(accessStart, accessEnd).includes('"permissions": zod.array(zod.string())'));
+});
