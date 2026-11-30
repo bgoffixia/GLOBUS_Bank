@@ -1521,8 +1521,8 @@ export default {
       } catch { return json({ error: "INVALID_ACCESS_CONTROL_REQUEST" }, 400); }
       if (typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) ||
           typeof body.testingModeDisabled !== "boolean" || typeof body.transferAccessGranted !== "boolean" ||
-          typeof body.supportAccessGranted !== "boolean" || typeof body.reason !== "string" ||
-          body.reason.trim().length < 10 || body.reason.trim().length > 500) {
+          typeof body.supportAccessGranted !== "boolean" || body.confirmed !== true ||
+          (body.reason !== undefined && (typeof body.reason !== "string" || body.reason.trim().length < 10 || body.reason.trim().length > 500))) {
         return json({ error: "INVALID_ACCESS_CONTROL_REQUEST" }, 400);
       }
       try {
@@ -1536,7 +1536,7 @@ export default {
           testingModeDisabled: body.testingModeDisabled,
           transferAccessGranted: body.transferAccessGranted,
           supportAccessGranted: body.supportAccessGranted,
-          reason: body.reason.trim(),
+          reason: typeof body.reason === "string" ? body.reason.trim() : "Administrator confirmed customer-specific access-control changes in the DUTSTAR admin workspace.",
         });
         return json(result);
       } catch (error) {
