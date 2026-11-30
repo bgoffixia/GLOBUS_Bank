@@ -297,6 +297,15 @@ REVOKE ALL ON FUNCTION private.dutstar_admin_deposit_queue_read_v1()
   FROM PUBLIC,anon,authenticated,dutstar_api,dutstar_admin_fn,dutstar_admin_write;
 GRANT EXECUTE ON FUNCTION private.dutstar_admin_deposit_queue_read_v1() TO dutstar_admin_read;
 
+ALTER TABLE private.dutstar_admin_financial_action_audit
+  DROP CONSTRAINT IF EXISTS dutstar_admin_financial_action_audit_action_check;
+ALTER TABLE private.dutstar_admin_financial_action_audit
+  ADD CONSTRAINT dutstar_admin_financial_action_audit_action_check
+  CHECK (action IN (
+    'withdrawal_processed','transfer_executed','account_adjusted',
+    'ledger_reversed','opening_balance_imported','admin_credit_issued','deposit_rejected'
+  ));
+
 -- Deposit approval posts the customer-requested credit only after a finance
 -- administrator or super administrator approves it. Rejection posts no ledger.
 CREATE OR REPLACE FUNCTION private.dutstar_admin_review_deposit_v1(
@@ -360,6 +369,15 @@ BEGIN
   IF p_action='reject' THEN
     UPDATE public.bank_sandbox_requests SET status='rejected' WHERE id=v_request.id;
     UPDATE public.bank_transactions SET status='rejected' WHERE id=v_request.transaction_id;
+    INSERT INTO private.dutstar_admin_financial_action_audit (
+      actor_user_id,actor_email,actor_role,action,target_user_id,target_wallet_id,
+      transaction_id,posting_batch_id,reason,before_state,after_state,correlation_id
+    ) VALUES (
+      p_actor_user_id,lower(btrim(p_actor_email)),p_actor_role,'deposit_rejected',
+      v_request.user_id,v_request.to_wallet_id,v_request.transaction_id,NULL,btrim(p_reason),
+      jsonb_build_object('depositRequestStatus','pending_review'),
+      jsonb_build_object('depositRequestStatus','rejected'),v_request.idempotency_key
+    );
     RETURN jsonb_build_object('success',true,'duplicate',false,'requestId',v_request.id,
       'transactionId',v_request.transaction_id,'reference',v_request.reference,'status','rejected');
   END IF;
