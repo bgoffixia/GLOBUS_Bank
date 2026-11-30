@@ -2,7 +2,10 @@ import React from 'react';
 import type { ReceiptTemplateId } from './receipt-layouts';
 
 function MiniReceiptBrand() {
-  return <span className="inline-flex items-center gap-1.5"><img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="" className="h-3 w-3 rounded-[3px]" /><span className="text-[5px] font-black tracking-[.13em]">DUTSTAR <span className="text-[#078c9b]">BANK</span></span></span>;
+  return <span className="inline-flex items-center gap-1.5" aria-label="DUTSTAR BANK">
+    <span className="grid h-5 w-5 place-items-center rounded-[5px] bg-gradient-to-br from-[#123d78] to-[#071b3d] text-[12px] leading-none">🏦</span>
+    <span className="text-[5px] font-black tracking-[.13em]">DUTSTAR <span className="text-[#078c9b]">BANK</span></span>
+  </span>;
 }
 
 const baseReceiptTemplateOptions = [
