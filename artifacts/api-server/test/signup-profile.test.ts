@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SaveSignupProfileBody, UpdateBankProfileBody } from "@workspace/api-zod";
+import { generateCustomerId } from "../src/lib/bank";
 import {
   normalizeRequiredProfileName,
   sanitizeBankProfileUpdateDetails,
@@ -144,4 +145,10 @@ test("required profile names are trimmed and blank or overlong names are rejecte
   assert.equal(normalizeRequiredProfileName("  "), undefined);
   assert.equal(normalizeRequiredProfileName("A".repeat(81)), undefined);
   assert.equal(normalizeRequiredProfileName("Ada\u0000"), undefined);
+});
+
+test("new customer IDs carry the DUTSTAR prefix and preserve the seven-character format", () => {
+  for (let index = 0; index < 20; index += 1) {
+    assert.match(generateCustomerId(), /^DUT[A-Z0-9]{4}$/);
+  }
 });

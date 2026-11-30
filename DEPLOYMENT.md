@@ -57,6 +57,7 @@ The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository vari
 - No production migration is run by Worker startup or this branch.
 - Startup customer-ID backfill is disabled for the Cloudflare container.
 - Existing Supabase data and Clerk users are not recreated or deleted.
+- New verified-email accounts receive a seven-character customer ID beginning with `DUT`; existing customer IDs are left unchanged. Wallet reference labels use the DUTSTAR `DUT-` prefix.
 - Validate the copied Globus schema against the existing DUTSTAR production schema on a production-equivalent Supabase branch before any cutover.
 - Preserve the existing encryption key. Changing the key without a separately tested re-encryption plan can make previously encrypted customer details unreadable.
 - Validate the allowlist against verified primary Clerk email addresses and server-side authorization.

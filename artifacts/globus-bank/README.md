@@ -4,7 +4,7 @@ DUTSTAR Bank is a multi-currency account and internal-ledger application. It is 
 
 ## Application
 
-- Clerk email sign-in and sign-up with server-side DUTSTAR profiles.
+- Clerk email sign-in and sign-up with server-side DUTSTAR profiles. Verified-email account creation does not depend on optional profile fields; new customers receive a seven-character `DUT`-prefixed DUTSTAR ID, while existing customer IDs remain unchanged.
 - Supabase PostgreSQL-backed wallets and double-entry ledger records.
 - Customer dashboard, wallet history, profile, support, Private Vault and admin workspaces.
 - Admin allowlist enforced server-side using verified primary Clerk email addresses or explicitly configured Clerk IDs.
