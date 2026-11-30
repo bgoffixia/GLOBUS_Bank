@@ -1135,7 +1135,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
       <Field label="Currency wallet"><select required className={input} value={currency} onChange={e => setCurrency(e.target.value as CurrencyCode | '')} disabled={!member || memberWallets.isLoading}><option value="">{!member ? 'Select a member first' : memberWallets.isLoading ? 'Loading wallets…' : 'Select a currency wallet'}</option>{matchedWallets.map(w => <option key={w.id} value={w.currency}>{w.currency} · {currencyLabel[w.currency]} · {money(w.balance, w.currency)} · {human(w.status)}</option>)}</select></Field>
       <Field label={`Amount (maximum ${fundingCap.toLocaleString()} ${currency || ''})`}><input required className={input} inputMode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" min="0.01" max={fundingCap} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" /></Field>
       <Field label="Reason for admin-issued credit"><input required minLength={8} maxLength={240} className={input} value={description} onChange={e => setDescription(e.target.value)} placeholder="Visible in member activity" /></Field>
-      <Field label="Administrator six-digit transaction PIN"><input required type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} pattern="[0-9]{6}" className={input} value={fundingPin} onChange={e => setFundingPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} /></Field>
+      <Field label="Administrator six-digit transaction PIN"><input required type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} pattern="[0-9]{6}" className={input} value={fundingPin} onChange={e => setFundingPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
       <button disabled={!ready || submitting} className={`${button} sm:col-span-2`}>Review funding details <ArrowRight size={14} /></button>
     </form></Panel>
        <Panel title="Second administrator review" eyebrow="Pending funding & corrections" note="High-value adjustments require a different administrator to approve or reject."><div className="divide-y divide-[#edf0ed]">{pending.length ? pending.map(t => <PendingFunding key={t.id} transaction={t} currentEmail={user?.primaryEmailAddress?.emailAddress || ''} onReview={(id, decision) => { setReviewKind('funding'); setReviewId(id); setReviewDecision(decision); setReviewPin(''); }} />) : <Empty title="No adjustments awaiting approval" text="Entries requiring a second approval will appear here until reviewed." />}</div></Panel>
@@ -1178,7 +1178,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
               </label>
             )}
             <Field label="Six-digit transaction PIN">
-              <input required type="password" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" className={input} value={reviewPin} onChange={e => setReviewPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} />
+              <input required type="password" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" className={input} value={reviewPin} onChange={e => setReviewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
             </Field>
             <div className="flex justify-end gap-2">
               <button type="button" className={quietButton} onClick={() => setReviewId('')}>Cancel</button>
