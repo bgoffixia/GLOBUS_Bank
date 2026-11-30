@@ -1,0 +1,255 @@
+-- DUTSTAR internal-ledger money movement.
+-- Customer transfers post two balanced wallet ledger lines in one transaction.
+-- Customer deposit requests remain pending and never credit a wallet until
+-- a separately authorized funding action posts a balanced ledger batch.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION private.dutstar_customer_internal_transfer_v1(
+  p_actor_user_id text,
+  p_source_wallet_id uuid,
+  p_recipient text,
+  p_amount_minor bigint,
+  p_idempotency_key text,
+  p_description text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_actor_email text;
+  v_actor_status text;
+  v_transfer_access boolean;
+  v_source_currency public.bank_currency_code;
+  v_source_status text;
+  v_source_enabled boolean;
+  v_target_user_id text;
+  v_target_status text;
+  v_target_wallet_id uuid;
+  v_target_enabled boolean;
+  v_reference text;
+  v_transaction_id uuid;
+  v_batch_id uuid;
+  v_balance bigint;
+  v_existing record;
+BEGIN
+  IF p_actor_user_id IS NULL OR p_actor_user_id <> private.dutstar_current_clerk_user_id()
+     OR p_source_wallet_id IS NULL
+     OR p_recipient IS NULL OR length(btrim(p_recipient)) NOT BETWEEN 3 AND 254
+     OR p_amount_minor IS NULL OR p_amount_minor <= 0
+     OR p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) NOT BETWEEN 8 AND 128
+     OR length(coalesce(p_description,'')) > 140
+  THEN
+    RAISE EXCEPTION 'Invalid internal transfer request' USING ERRCODE='22023';
+  END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_actor_user_id || ':' || p_idempotency_key, 0));
+
+  SELECT t.id,t.reference,t.amount_minor,t.currency,t.from_wallet_id,t.to_user_id,t.to_wallet_id,t.type
+    INTO v_existing
+    FROM public.bank_transactions t WHERE t.idempotency_key=p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.type <> 'transfer'::public.bank_transaction_type
+       OR v_existing.from_wallet_id <> p_source_wallet_id
+       OR v_existing.amount_minor <> p_amount_minor
+    THEN
+      RAISE EXCEPTION 'Idempotency key already used for a different transaction' USING ERRCODE='23505';
+    END IF;
+    RETURN jsonb_build_object('success',true,'duplicate',true,'transactionId',v_existing.id,
+      'reference',v_existing.reference,'status','completed','currency',v_existing.currency);
+  END IF;
+
+  SELECT u.email,u.account_status,u.transfer_access_granted
+    INTO v_actor_email,v_actor_status,v_transfer_access
+    FROM public.bank_users u WHERE u.id=p_actor_user_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Customer profile not found' USING ERRCODE='P0002'; END IF;
+  IF v_actor_status <> 'active' OR NOT coalesce(v_transfer_access,false) THEN
+    RAISE EXCEPTION 'Account is not eligible for internal transfers' USING ERRCODE='55000';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=p_actor_user_id AND r.status='active'
+      AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+      AND r.restriction_type IN ('suspend_user','read_only','restrict_outgoing_transfers')
+      AND r.wallet_id IS NULL
+  ) THEN RAISE EXCEPTION 'Account restriction blocks outgoing transfers' USING ERRCODE='55000'; END IF;
+
+  SELECT w.currency,w.status,w.transfers_enabled INTO v_source_currency,v_source_status,v_source_enabled
+    FROM public.bank_wallets w WHERE w.id=p_source_wallet_id AND w.user_id=p_actor_user_id FOR UPDATE;
+  IF NOT FOUND OR v_source_status <> 'active' OR NOT coalesce(v_source_enabled,false) THEN
+    RAISE EXCEPTION 'Source wallet is unavailable for transfers' USING ERRCODE='55000';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=p_actor_user_id
+      AND (r.wallet_id=p_source_wallet_id OR r.wallet_id IS NULL)
+      AND r.status='active' AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+      AND r.restriction_type IN ('suspend_user','read_only','restrict_outgoing_transfers','freeze_wallet')
+  ) THEN RAISE EXCEPTION 'Source wallet restriction blocks transfers' USING ERRCODE='55000'; END IF;
+
+  SELECT u.id,u.account_status INTO v_target_user_id,v_target_status
+    FROM public.bank_users u
+   WHERE (lower(u.email)=lower(btrim(p_recipient)) OR lower(u.customer_id)=lower(btrim(p_recipient)))
+     AND u.id <> p_actor_user_id
+   LIMIT 1 FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'DUTSTAR recipient was not found' USING ERRCODE='P0002'; END IF;
+  IF v_target_status <> 'active' THEN RAISE EXCEPTION 'Recipient account is not active' USING ERRCODE='55000'; END IF;
+
+  SELECT w.id,w.deposits_enabled INTO v_target_wallet_id,v_target_enabled
+    FROM public.bank_wallets w
+   WHERE w.user_id=v_target_user_id AND w.currency=v_source_currency AND w.status='active'
+   LIMIT 1 FOR UPDATE;
+  IF NOT FOUND OR NOT coalesce(v_target_enabled,false) THEN
+    RAISE EXCEPTION 'Recipient has no eligible wallet in the source currency' USING ERRCODE='55000';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_target_user_id
+      AND (r.wallet_id=v_target_wallet_id OR r.wallet_id IS NULL)
+      AND r.status='active' AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+      AND r.restriction_type IN ('suspend_user','read_only','restrict_deposits','freeze_wallet')
+  ) THEN RAISE EXCEPTION 'Recipient wallet cannot receive this transfer' USING ERRCODE='55000'; END IF;
+
+  SELECT coalesce(sum(CASE WHEN le.side='credit' THEN le.amount_minor ELSE -le.amount_minor END),0)::bigint
+    INTO v_balance FROM public.bank_ledger_entries le WHERE le.wallet_id=p_source_wallet_id;
+  IF v_balance < p_amount_minor THEN RAISE EXCEPTION 'Insufficient available balance' USING ERRCODE='22003'; END IF;
+
+  v_transaction_id := gen_random_uuid();
+  v_reference := 'DUT-TRF-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,16));
+  INSERT INTO public.bank_transactions (
+    id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,
+    from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,
+    counterparty,description,mode,receipt_template,transaction_date
+  ) VALUES (
+    v_transaction_id,v_reference,p_idempotency_key,p_actor_user_id,p_actor_user_id,v_target_user_id,
+    p_source_wallet_id,v_target_wallet_id,'transfer','completed',v_source_currency,p_amount_minor,0,
+    'DUTSTAR member transfer',coalesce(nullif(btrim(p_description),''),'Internal member-to-member transfer'),
+    'internal_ledger','standard',current_date
+  );
+
+  INSERT INTO private.dutstar_ledger_posting_batches (
+    transaction_id,idempotency_key,posting_type,status,actor_user_id,actor_email,
+    actor_role,target_user_id,reason,metadata,posted_at
+  ) VALUES (
+    v_transaction_id,p_idempotency_key,'transfer','draft',p_actor_user_id,
+    lower(coalesce(v_actor_email,'')),'customer',v_target_user_id,
+    'Internal member-to-member wallet transfer',
+    jsonb_build_object('currency',v_source_currency,'amountMinor',p_amount_minor::text),NULL
+  ) RETURNING id INTO v_batch_id;
+
+  INSERT INTO public.bank_ledger_entries (
+    transaction_id,wallet_id,account_code,currency,side,amount_minor,posting_batch_id
+  ) VALUES
+    (v_transaction_id,p_source_wallet_id,'LIABILITY_CUSTOMER_WALLET',v_source_currency,'debit',p_amount_minor,v_batch_id),
+    (v_transaction_id,v_target_wallet_id,'LIABILITY_CUSTOMER_WALLET',v_source_currency,'credit',p_amount_minor,v_batch_id);
+
+  UPDATE private.dutstar_ledger_posting_batches SET status='posted',posted_at=now() WHERE id=v_batch_id;
+  RETURN jsonb_build_object('success',true,'duplicate',false,'transactionId',v_transaction_id,
+    'reference',v_reference,'status','completed','currency',v_source_currency,
+    'amountMinor',p_amount_minor::text,'postingBatchId',v_batch_id);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.dutstar_customer_deposit_request_v1(
+  p_actor_user_id text,
+  p_wallet_id uuid,
+  p_amount_minor bigint,
+  p_idempotency_key text,
+  p_description text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_email text;
+  v_account_status text;
+  v_vault_status text;
+  v_vault_expires timestamptz;
+  v_admin_grant boolean;
+  v_currency public.bank_currency_code;
+  v_wallet_status text;
+  v_deposits_enabled boolean;
+  v_reference text;
+  v_transaction_id uuid;
+  v_existing record;
+BEGIN
+  IF p_actor_user_id IS NULL OR p_actor_user_id <> private.dutstar_current_clerk_user_id()
+     OR p_wallet_id IS NULL OR p_amount_minor IS NULL OR p_amount_minor <= 0
+     OR p_idempotency_key IS NULL OR length(btrim(p_idempotency_key)) NOT BETWEEN 8 AND 128
+     OR length(coalesce(p_description,'')) > 140
+  THEN RAISE EXCEPTION 'Invalid internal deposit request' USING ERRCODE='22023'; END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_actor_user_id || ':' || p_idempotency_key, 0));
+  SELECT t.id,t.reference,t.amount_minor,t.currency,t.to_wallet_id,t.type
+    INTO v_existing FROM public.bank_transactions t WHERE t.idempotency_key=p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.type <> 'deposit_request'::public.bank_transaction_type
+       OR v_existing.to_wallet_id <> p_wallet_id OR v_existing.amount_minor <> p_amount_minor
+    THEN RAISE EXCEPTION 'Idempotency key already used for a different request' USING ERRCODE='23505'; END IF;
+    RETURN jsonb_build_object('success',true,'duplicate',true,'transactionId',v_existing.id,
+      'reference',v_existing.reference,'status','pending_review','currency',v_existing.currency);
+  END IF;
+
+  SELECT u.email,u.account_status,u.vault_subscription_status,u.vault_subscription_expires_at,
+    EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+      WHERE e.user_id=u.id AND (e.expires_at IS NULL OR e.expires_at > now()))
+    INTO v_email,v_account_status,v_vault_status,v_vault_expires,v_admin_grant
+    FROM public.bank_users u WHERE u.id=p_actor_user_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Customer profile not found' USING ERRCODE='P0002'; END IF;
+  IF v_account_status <> 'active' THEN RAISE EXCEPTION 'Account is not active' USING ERRCODE='55000'; END IF;
+  IF NOT (v_admin_grant OR (v_vault_status='active' AND (v_vault_expires IS NULL OR v_vault_expires > now()))) THEN
+    RAISE EXCEPTION 'Active Private Vault access is required' USING ERRCODE='55000';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=p_actor_user_id AND r.status='active'
+      AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+      AND r.restriction_type IN ('suspend_user','read_only','restrict_deposits')
+      AND r.wallet_id IS NULL
+  ) THEN RAISE EXCEPTION 'Account restriction blocks deposits' USING ERRCODE='55000'; END IF;
+
+  SELECT w.currency,w.status,w.deposits_enabled INTO v_currency,v_wallet_status,v_deposits_enabled
+    FROM public.bank_wallets w WHERE w.id=p_wallet_id AND w.user_id=p_actor_user_id FOR UPDATE;
+  IF NOT FOUND OR v_wallet_status <> 'active' OR NOT coalesce(v_deposits_enabled,false) THEN
+    RAISE EXCEPTION 'Wallet is unavailable for deposits' USING ERRCODE='55000';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=p_actor_user_id
+      AND (r.wallet_id=p_wallet_id OR r.wallet_id IS NULL)
+      AND r.status='active' AND r.effective_at <= now() AND (r.expires_at IS NULL OR r.expires_at > now())
+      AND r.restriction_type IN ('suspend_user','read_only','restrict_deposits','freeze_wallet')
+  ) THEN RAISE EXCEPTION 'Wallet restriction blocks deposits' USING ERRCODE='55000'; END IF;
+
+  v_transaction_id := gen_random_uuid();
+  v_reference := 'DUT-DEP-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,16));
+  INSERT INTO public.bank_transactions (
+    id,reference,idempotency_key,initiated_by_user_id,to_user_id,to_wallet_id,
+    type,status,currency,amount_minor,fee_minor,counterparty,description,mode,receipt_template,transaction_date
+  ) VALUES (
+    v_transaction_id,v_reference,p_idempotency_key,p_actor_user_id,p_actor_user_id,p_wallet_id,
+    'deposit_request','pending',v_currency,p_amount_minor,0,'DUTSTAR Internal Deposit Request',
+    coalesce(nullif(btrim(p_description),''),'Internal ledger deposit request'),
+    'internal_ledger','standard',current_date
+  );
+  INSERT INTO public.bank_sandbox_requests (
+    user_id,transaction_id,reference,idempotency_key,type,currency,amount_minor,status
+  ) VALUES (
+    p_actor_user_id,v_transaction_id,v_reference,p_idempotency_key,'deposit',v_currency,
+    p_amount_minor,'pending_review'
+  );
+  RETURN jsonb_build_object('success',true,'duplicate',false,'transactionId',v_transaction_id,
+    'reference',v_reference,'status','pending_review','currency',v_currency,'amountMinor',p_amount_minor::text,
+    'message','Deposit request submitted for internal review; no wallet credit has been posted.');
+END;
+$function$;
+
+ALTER FUNCTION private.dutstar_customer_internal_transfer_v1(text,uuid,text,bigint,text,text) OWNER TO postgres;
+ALTER FUNCTION private.dutstar_customer_deposit_request_v1(text,uuid,bigint,text,text) OWNER TO postgres;
+
+REVOKE ALL ON FUNCTION private.dutstar_customer_internal_transfer_v1(text,uuid,text,bigint,text,text)
+  FROM PUBLIC,anon,authenticated,dutstar_admin_read,dutstar_admin_fn,dutstar_admin_write;
+REVOKE ALL ON FUNCTION private.dutstar_customer_deposit_request_v1(text,uuid,bigint,text,text)
+  FROM PUBLIC,anon,authenticated,dutstar_admin_read,dutstar_admin_fn,dutstar_admin_write;
+GRANT EXECUTE ON FUNCTION private.dutstar_customer_internal_transfer_v1(text,uuid,text,bigint,text,text) TO dutstar_api;
+GRANT EXECUTE ON FUNCTION private.dutstar_customer_deposit_request_v1(text,uuid,bigint,text,text) TO dutstar_api;
+
+COMMIT;
