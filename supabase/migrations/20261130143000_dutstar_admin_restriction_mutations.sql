@@ -3,15 +3,6 @@
 -- this SECURITY DEFINER function. Financial history is not modified.
 BEGIN;
 
--- The write role is non-login and has no table privileges. Provision it when
--- applying to a fresh development database; production already has this role.
-DO $
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'dutstar_admin_write') THEN
-    CREATE ROLE dutstar_admin_write NOLOGIN NOINHERIT;
-  END IF;
-END
-$;
 GRANT USAGE ON SCHEMA private TO dutstar_admin_write;
 
 GRANT SELECT (id, customer_id, first_name, last_name, email)
