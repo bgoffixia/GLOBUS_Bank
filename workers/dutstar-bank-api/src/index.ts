@@ -905,6 +905,7 @@ type DutstarAdminRole =
 const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]> = {
   super_administrator: [
     "admin:overview:read",
+    "admin:audit:read",
     "admin:customers:read",
     "admin:accounts:read",
     "admin:transactions:read",
@@ -921,7 +922,9 @@ const DUTSTAR_ADMIN_ROLE_PERMISSIONS: Record<DutstarAdminRole, readonly string[]
     "admin:credits:issue",
   ],
   customer_support_administrator: [],
-  security_administrator: [],
+  security_administrator: [
+    "admin:audit:read",
+  ],
   vault_administrator: [],
 };
 
@@ -1209,7 +1212,7 @@ export default {
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
       try {
         const authorization = await getAdminAuthorization(claims.sub, env);
-        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
+        if (!authorization || !adminHasPermission(authorization, "admin:audit:read")) {
           return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
         }
       } catch {
