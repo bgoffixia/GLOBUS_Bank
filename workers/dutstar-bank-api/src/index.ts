@@ -414,6 +414,36 @@ async function withAdminWorkspaceRead<T>(
   }
 }
 
+async function withAdminSettingsRead<T>(env: Env): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_settings_read_v1() AS payload",
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin settings payload is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
 async function withAdminAuditLogsRead<T>(
   env: Env,
   args: { page: number; pageSize: number; action: string | null; search: string | null },
@@ -1152,6 +1182,28 @@ export default {
     // Bounded read-only audit log access. Only administrators with overview
     // read permission can query the immutable audit history; the DB role can
     // execute this fixed-purpose function and cannot read audit/customer tables.
+    if (url.pathname === "/api/bank/admin/settings" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const authorization = await getAdminAuthorization(claims.sub, env);
+        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
+          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        }
+      } catch {
+        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      }
+      try {
+        const payload = await withAdminSettingsRead<Record<string, unknown>>(env);
+        return json(payload);
+      } catch (error) {
+        console.error("DUTSTAR_ADMIN_SETTINGS_READ_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "ADMIN_SETTINGS_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname === "/api/bank/admin/audit-logs" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
