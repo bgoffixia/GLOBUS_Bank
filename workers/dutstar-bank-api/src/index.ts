@@ -1913,6 +1913,61 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/admin/funding" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization: Awaited<ReturnType<typeof getAdminAuthorization>>;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:credits:issue")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "INVALID_ADMIN_FUNDING" }, 400);
+        body = parsed as Record<string, unknown>;
+      } catch { return json({ error: "INVALID_ADMIN_FUNDING" }, 400); }
+      const allowed = new Set(["targetUserId","walletId","amountMinor","currency","reason","idempotencyKey","transactionPin"]);
+      if (Object.keys(body).some(key => !allowed.has(key)) ||
+          typeof body.targetUserId !== "string" || body.targetUserId.trim().length < 1 || body.targetUserId.length > 128 ||
+          typeof body.walletId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.walletId) ||
+          typeof body.amountMinor !== "string" || !/^\\d{1,17}$/.test(body.amountMinor) || BigInt(body.amountMinor) <= 0n ||
+          typeof body.currency !== "string" || !["USD","EUR","GBP","CAD"].includes(body.currency) ||
+          typeof body.reason !== "string" || body.reason.trim().length < 8 || body.reason.trim().length > 240 ||
+          typeof body.idempotencyKey !== "string" || body.idempotencyKey.trim().length < 8 || body.idempotencyKey.trim().length > 128 ||
+          typeof body.transactionPin !== "string" || !/^\\d{6}$/.test(body.transactionPin)) {
+        return json({ error: "INVALID_ADMIN_FUNDING" }, 400);
+      }
+      const pin = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+      if (pin !== "valid") {
+        const status = pin === "locked" ? 423 : pin === "not_configured" ? 409 : pin === "missing_user" ? 404 : 401;
+        return json({ error: pin === "locked" ? "TRANSACTION_PIN_LOCKED" : pin === "not_configured" ? "TRANSACTION_PIN_NOT_CONFIGURED" : pin === "missing_user" ? "ADMIN_ACCOUNT_NOT_FOUND" : "INVALID_TRANSACTION_PIN" }, status);
+      }
+      try {
+        const result = await withAdminCreditIssue<Record<string, unknown>>(env, {
+          actorUserId: claims.sub,
+          actorEmail: authorization.email,
+          actorRole: authorization.role,
+          targetUserId: body.targetUserId.trim(),
+          walletId: body.walletId,
+          amountMinor: body.amountMinor,
+          currency: body.currency,
+          reason: body.reason.trim(),
+          idempotencyKey: body.idempotencyKey.trim(),
+        });
+        return json(result, 201);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "CUSTOMER_OR_WALLET_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "ADMIN_FUNDING_IDEMPOTENCY_CONFLICT" }, 409);
+        if (code === "22023") return json({ error: "INVALID_ADMIN_FUNDING" }, 400);
+        if (code === "55000") return json({ error: "ADMIN_FUNDING_BLOCKED" }, 409);
+        console.error("DUTSTAR_ADMIN_FUNDING_FAILED", { code: code || "unknown" });
+        return json({ error: "ADMIN_FUNDING_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname.startsWith("/api/bank/admin/")) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
