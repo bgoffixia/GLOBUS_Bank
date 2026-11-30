@@ -31,6 +31,10 @@ CREATE POLICY dutstar_admin_fn_erasure_workflow_access
 -- Grant only the customer identifier lookup and the audit columns this
 -- fixed-purpose SECURITY DEFINER function needs.
 GRANT SELECT (id) ON public.bank_users TO dutstar_admin_fn;
+CREATE POLICY dutstar_admin_fn_erasure_customer_lookup
+  ON public.bank_users
+  FOR SELECT TO dutstar_admin_fn
+  USING (true);
 GRANT INSERT (actor_user_id, target_user_id, action, reason)
   ON public.bank_audit_logs TO dutstar_admin_fn;
 CREATE POLICY dutstar_admin_fn_erasure_audit_insert
