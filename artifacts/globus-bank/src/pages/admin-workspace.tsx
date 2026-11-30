@@ -1031,7 +1031,7 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
 function FundingPage({ memberId, compact = false }: { memberId?: string; compact?: boolean } = {}) {
   const client = useQueryClient(); const { user } = useUser(); const { getToken } = useAuth();
   const [search, setSearch] = useState(''); const [selected, setSelected] = useState(''); const [currency, setCurrency] = useState<CurrencyCode | ''>('');
-  const [amount, setAmount] = useState(''); const [description, setDescription] = useState(''); const [confirm, setConfirm] = useState(false); const [submitting, setSubmitting] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
+  const [amount, setAmount] = useState(''); const [description, setDescription] = useState(''); const [fundingPin, setFundingPin] = useState(''); const [confirm, setConfirm] = useState(false); const [submitting, setSubmitting] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
   const fixedMember = useGetAdminUserDetail(memberId || '', { query: { queryKey: getGetAdminUserDetailQueryKey(memberId || ''), enabled: !!memberId } });
   const usersParams = useMemo(() => ({ ...(search.trim() ? { search: search.trim() } : {}), accountStatus: 'active' as const, limit: 30 }), [search]);
   const users = useListAdminUsers(usersParams, { query: { queryKey: getListAdminUsersQueryKey(usersParams), enabled: !memberId } });
@@ -1075,7 +1075,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
   const matchedWallets = (memberWallets.data?.items || []).filter(wallet => !memberId || wallet.userId === memberId);
   const selectedWallet = matchedWallets.find(w => w.currency === currency);
   const fundingCap = Math.min(100000000, Number(settings.data?.fundingLimit || 100000000));
-  const ready = !!member && member.accountStatus === 'active' && !!selectedWallet && selectedWallet.status === 'active' && Number(amount) > 0 && Number(amount) <= fundingCap && description.trim().length >= 8;
+  const ready = !!member && member.accountStatus === 'active' && !!selectedWallet && selectedWallet.status === 'active' && Number(amount) > 0 && Number(amount) <= fundingCap && description.trim().length >= 8 && fundingPin.length === 6;
   const submit = async () => {
     if (!member || !selectedWallet || !currency) return;
     setError(''); setSubmitting(true);
@@ -1088,12 +1088,12 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
       const response = await fetch('/api/bank/admin/funding', {
         method: 'POST',
         headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-        body: JSON.stringify({ targetUserId: member.id, walletId: selectedWallet.id, amountMinor, currency, reason: description.trim(), idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ targetUserId: member.id, walletId: selectedWallet.id, amountMinor, currency, reason: description.trim(), idempotencyKey: crypto.randomUUID(), transactionPin: fundingPin }),
       });
       const payload = await response.json() as { error?: string; reference?: string; duplicate?: boolean };
       if (!response.ok) throw new Error(payload.error || 'Admin credit could not be issued.');
       setSuccess('Admin credit ' + (payload.reference || '') + ' recorded for ' + nameOf(member) + '.');
-      setConfirm(false); setAmount(''); setDescription('');
+      setConfirm(false); setAmount(''); setDescription(''); setFundingPin('');
       await Promise.all([client.invalidateQueries({ queryKey: getListAdminTransactionsQueryKey() }), client.invalidateQueries({ queryKey: getListAdminLedgerRequestsQueryKey() }), client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() }), client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }), client.invalidateQueries({ queryKey: getListAdminAccountsQueryKey() }), ...(memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(memberId) })] : [])]);
     } catch (err) { setError(err instanceof Error ? err.message : 'Admin credit could not be issued.'); }
     finally { setSubmitting(false); }
@@ -1135,6 +1135,7 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
       <Field label="Currency wallet"><select required className={input} value={currency} onChange={e => setCurrency(e.target.value as CurrencyCode | '')} disabled={!member || memberWallets.isLoading}><option value="">{!member ? 'Select a member first' : memberWallets.isLoading ? 'Loading wallets…' : 'Select a currency wallet'}</option>{matchedWallets.map(w => <option key={w.id} value={w.currency}>{w.currency} · {currencyLabel[w.currency]} · {money(w.balance, w.currency)} · {human(w.status)}</option>)}</select></Field>
       <Field label={`Amount (maximum ${fundingCap.toLocaleString()} ${currency || ''})`}><input required className={input} inputMode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" min="0.01" max={fundingCap} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" /></Field>
       <Field label="Reason for admin-issued credit"><input required minLength={8} maxLength={240} className={input} value={description} onChange={e => setDescription(e.target.value)} placeholder="Visible in member activity" /></Field>
+      <Field label="Administrator six-digit transaction PIN"><input required type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} pattern="[0-9]{6}" className={input} value={fundingPin} onChange={e => setFundingPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} /></Field>
       <button disabled={!ready || submitting} className={`${button} sm:col-span-2`}>Review funding details <ArrowRight size={14} /></button>
     </form></Panel>
        <Panel title="Second administrator review" eyebrow="Pending funding & corrections" note="High-value adjustments require a different administrator to approve or reject."><div className="divide-y divide-[#edf0ed]">{pending.length ? pending.map(t => <PendingFunding key={t.id} transaction={t} currentEmail={user?.primaryEmailAddress?.emailAddress || ''} onReview={(id, decision) => { setReviewKind('funding'); setReviewId(id); setReviewDecision(decision); setReviewPin(''); }} />) : <Empty title="No adjustments awaiting approval" text="Entries requiring a second approval will appear here until reviewed." />}</div></Panel>
