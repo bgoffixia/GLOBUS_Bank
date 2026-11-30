@@ -50,3 +50,23 @@ test("admin credit issuance SQL posts balanced, immutable, idempotent ledger ent
   assert.ok(!migration.includes("UPDATE public.bank_wallets"));
   assert.ok(!migration.includes("GRANT INSERT ON TABLE public.bank_transactions"));
 });
+
+
+test("admin funding workspace submits credits only through the authenticated Worker API", () => {
+  const ui = readFileSync(
+    new URL("../../../artifacts/globus-bank/src/pages/admin-workspace.tsx", import.meta.url),
+    "utf8",
+  );
+  const start = ui.indexOf("function FundingPage(");
+  const end = ui.indexOf("\nfunction ", start + 10);
+  assert.ok(start >= 0 && end > start);
+  const fundingPage = ui.slice(start, end);
+  assert.ok(fundingPage.includes("useAuth()"));
+  assert.ok(fundingPage.includes("getToken()"));
+  assert.ok(fundingPage.includes("fetch('/api/bank/admin/funding'"));
+  assert.ok(fundingPage.includes("walletId: selectedWallet.id"));
+  assert.ok(fundingPage.includes("amountMinor"));
+  assert.ok(!fundingPage.includes("direction"));
+  assert.ok(!fundingPage.includes("useCreateAdminFunding"));
+  assert.ok(!fundingPage.includes("transactionPin"));
+});
