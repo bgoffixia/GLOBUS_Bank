@@ -74,5 +74,6 @@
       "binding": "PRIVATE_FILES",
       "bucket_name": "dutstar-bank-private"
     }
-  ]
+  ],
+  "previews": {}
 }
