@@ -1,18 +1,12 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "dutstar-bank-api",
+  "name": "dutstar-bank-api-preview",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-30",
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "workers_dev": false,
-  "routes": [
-    {
-      "pattern": "www.bank.dutstar.online/*",
-      "zone_name": "dutstar.online"
-    }
-  ],
+  "workers_dev": true,
   "assets": {
     "directory": "../../artifacts/globus-bank/dist/public",
     "binding": "ASSETS",
@@ -24,7 +18,7 @@
   },
   "containers": [
     {
-      "name": "dutstar-api",
+      "name": "dutstar-api-preview",
       "scheduling_policy": "durable_object",
       "images": {
         "base": {
@@ -46,34 +40,20 @@
     "DutstarApiContainer": {
       "type": "durable-object",
       "storage": "sqlite",
-      "container": "dutstar-api"
+      "container": "dutstar-api-preview"
     }
   },
-  "triggers": {
-    "crons": [
-      "0 * * * *"
-    ]
-  },
   "vars": {
-    "APP_NAME": "DUTSTAR BANK",
-    "APP_ORIGIN": "https://www.bank.dutstar.online",
-    "APP_ENV": "production",
+    "APP_NAME": "DUTSTAR BANK PREVIEW",
+    "APP_ORIGIN": "https://dutstar-fresh-globus-copy-dutstar-bank-api.ceo-334.workers.dev",
+    "APP_ENV": "preview",
     "AUTH_PROVIDER": "clerk",
     "DATABASE_PROVIDER": "supabase-postgres",
-    "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsud3d3LmJhbmsuZHV0c3Rhci5vbmxpbmUk",
-    "DUTSTAR_APP_ORIGIN": "https://www.bank.dutstar.online",
-    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com",
-    "DUTSTAR_SECURITY_EMAIL_FROM": "no-reply@globus.website",
-    "DUTSTAR_CUSTOMER_EMAIL_SENDER_DOMAIN": "globus.website"
+    "DUTSTAR_APP_ORIGIN": "https://dutstar-fresh-globus-copy-dutstar-bank-api.ceo-334.workers.dev",
+    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com"
   },
   "observability": {
     "enabled": true
   },
-  "r2_buckets": [
-    {
-      "binding": "PRIVATE_FILES",
-      "bucket_name": "dutstar-bank-private"
-    }
-  ],
   "previews": {}
 }
