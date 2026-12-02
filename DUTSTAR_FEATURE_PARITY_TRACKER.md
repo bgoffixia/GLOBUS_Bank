@@ -79,9 +79,19 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Added additive migration `20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql`; not applied to production.
 - Fixed the push-subscription regression assertion that caused the latest CI failure.
 
+### Admin finance and recovery parity — 2026-12-02
+
+- Added Worker endpoints for pending internal-transfer processing, independent second-admin funding review, admin funding adjustment requests, transaction metadata correction, customer transaction-PIN reset, and a Clerk password-recovery handoff.
+- Internal transfer processing posts balanced wallet/clearing ledger entries only after account/wallet status, transfer permissions, restrictions and available balance checks. It is idempotently blocked from reposting existing ledger entries.
+- Funding adjustment requests are created pending review; the initiating administrator cannot approve their own request. Approval/rejection writes ledger entries only on approval and records an audit event.
+- Completed/reversed transactions are immutable through the metadata correction route. Posted history must be corrected through a compensating reversal workflow; no unsafe overwrite was added.
+- Added server-side FX preview and confirmation for legacy non-USD wallet conversion to USD. Preview requires a live exchange-rate quote, positive balance, active customer/wallet, no pending transactions or active restrictions. Confirmation re-fetches the rate, checks the quoted balance/rate, requires admin PIN and posts balanced source/target currency clearing entries. Source wallet is left open with zero ledger balance.
+- Admin PIN reset clears the stored hash and lockout counters. Admin password reset is a Clerk handoff: verified primary email required, recovery-required metadata is set and active sessions are revoked. No administrator-generated or directly assigned customer password is used.
+- Added migration `20261202180000_dutstar_admin_finance_and_recovery_workflows.sql` and source-level regression coverage. Migration remains unapplied; current-head CI and database migration execution are pending.
+
 ### Not yet complete or verified
 - The branch's additive Supabase migrations have **not** been applied to the production database.
-- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI for the admin customer/wallet/transaction mutation batch is running; do not treat the branch as release-validated until it finishes green.
+- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI for the admin finance and recovery mutation batch is running; do not treat the branch as release-validated until it finishes green.
 - Remaining customer/admin parity: admin transaction internal-processing and correction workflows; wallet currency migration and funding adjustment/review; customer transaction-PIN reset and account password-reset handoff; customer account/profile fields not included in this slice; notification event fan-out/retries and delivery telemetry; remaining Vault receipt/private-file lifecycle and support attachment/staff workflows; personal-finance and loan operations. Some external/international payout routes remain intentionally disabled rather than re-enabled.
 - No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
 
