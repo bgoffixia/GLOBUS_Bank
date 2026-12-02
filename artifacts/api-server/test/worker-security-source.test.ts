@@ -1153,7 +1153,7 @@ test("DUTSTAR Vault email branding settings are Vault-session gated and owner sc
   const migration=readFileSync(new URL("../../../supabase/migrations/20261202150000_dutstar_vault_email_branding_settings.sql",import.meta.url),"utf8");
   assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
   assert.ok(migration.includes("GRANT SELECT"));
-  assert.ok(migration.includes("GRANT UPDATE"));
+  assert.ok(migration.includes("UPDATE (sender_name,brand_color,receipt_footer,include_reference,include_wallet_label,updated_at)"));
   assert.ok(migration.includes("length(receipt_footer) <= 300"));
 });
 
