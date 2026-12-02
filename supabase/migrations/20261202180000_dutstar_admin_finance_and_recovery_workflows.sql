@@ -92,8 +92,8 @@ BEGIN
    SELECT * INTO v_tx FROM public.bank_transactions WHERE idempotency_key=p_payload->>'idempotencyKey' FOR UPDATE;
    IF FOUND THEN
      IF v_tx.type='admin_funding' AND v_tx.initiated_by_user_id=p_actor
-       AND v_tx.from_user_id IS NOT DISTINCT FROM CASE WHEN v_decision='debit' THEN v_user_id ELSE NULL END
-       AND v_tx.to_user_id IS NOT DISTINCT FROM CASE WHEN v_decision='credit' THEN v_user_id ELSE NULL END
+       AND ((v_decision='debit' AND v_tx.from_user_id=v_user_id AND v_tx.to_user_id IS NULL)
+         OR (v_decision='credit' AND v_tx.to_user_id=v_user_id AND v_tx.from_user_id IS NULL))
        AND v_tx.currency::text=(p_payload->>'currency') AND v_tx.amount_minor=v_amount THEN
        RETURN jsonb_build_object('transactionId',v_tx.id,'reference',v_tx.reference,'status',v_tx.status,'duplicate',true);
      END IF;
