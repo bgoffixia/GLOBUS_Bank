@@ -975,3 +975,41 @@ test("Paystack renewal management sends only the provider email request after a 
   assert.ok(route.includes("PAYSTACK_RENEWAL_NOT_LINKED"));
   assert.ok(!route.includes("request.json"));
 });
+
+
+test("Vault email and receipt preference parity requires a live entitled session and narrow owner-scoped writes", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/transfer-email-alert"');
+  const end = workerSource.indexOf("// Customer receipt preferences", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("hasActiveVaultSession"));
+  assert.ok(route.includes("vault_email_alerts_enabled"));
+  assert.ok(route.includes("preferred_receipt_template"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("supportedTemplates"));
+  const helperStart = workerSource.indexOf("async function hasActiveVaultSession");
+  const helperEnd = workerSource.indexOf("async function customerProfile", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.ok(workerSource.slice(helperStart, helperEnd).includes("bank_vault_sessions"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202120000_dutstar_customer_notification_preferences.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("GRANT UPDATE ("));
+  assert.ok(migration.includes("vault_email_alerts_enabled"));
+  assert.ok(migration.includes("preferred_receipt_template"));
+  assert.ok(migration.includes("push_transfer_alerts_enabled"));
+  assert.ok(!migration.includes("GRANT UPDATE ON TABLE"));
+});
+
+test("push preference updates keep security alerts mandatory and report push provider as unconfigured", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/push/preferences"');
+  const end = workerSource.indexOf("// Customer receipt preferences", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("push_security_alerts_enabled=true"));
+  assert.ok(route.includes("body.securityEnabled === false"));
+  assert.ok(route.includes('securityEnabled: true'));
+  assert.ok(route.includes('configured: false'));
+  assert.ok(!route.includes("bank_push_subscriptions"));
+});
