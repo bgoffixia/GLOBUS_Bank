@@ -4,13 +4,13 @@ Status: implementation tracker for the staged migration branch. This is not a pr
 
 Source repository: `bgoffixia/GLOBUS_Bank`
 Migration branch: `dutstar/express-route-parity`
-Current verified commit: `f6c6e1286a99da36ebfa41571dd25b17e9deab72` (CI run 900 passed)
+Current verified commit: `ffda7f7c597820bfa879f998e33f5a745eece0ea` (CI run 902 passed)
 Target: `https://www.bank.dutstar.online`
 Legacy production: GLOBUS remains unchanged.
 
 ## Verified migration baseline
 
-- Latest branch CI run: passed (run 900; commit `f6c6e1286a99da36ebfa41571dd25b17e9deab72`).
+- Latest branch CI run: passed (run 902; commit `ffda7f7c597820bfa879f998e33f5a745eece0ea`).
 - Latest DUTSTAR verification run: passed (run 46052209263).
 - Typecheck, frontend production build, Worker/static-asset dry-run, and existing CI regression suite passed on the current branch head.
 - Worker source implements authenticated, read-only routes: `GET /api/session`, `GET /api/bank/me`, `GET /api/bank/dashboard`, `GET /api/bank/wallets`, and `GET /api/bank/transactions`.
@@ -91,7 +91,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ### Not yet complete or verified
 - The branch's additive Supabase migrations have **not** been applied to the production database.
-- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI run 900 completed successfully, including build, Worker dry-run, security regressions, and Playwright mobile viewport/overflow checks. This confirms CI status only; it does not replace database integration, financial workflow, or production acceptance testing.
+- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI run 902 completed successfully. The Supabase Preview check was skipped because this PR branch is not associated with a Supabase preview branch; database migration execution and integration validation remain pending. This confirms CI status only; it does not replace database integration, financial workflow, or production acceptance testing.
 - Remaining customer/admin parity: admin transaction internal-processing and correction workflows; wallet currency migration and funding adjustment/review; customer transaction-PIN reset and account password-reset handoff; customer account/profile fields not included in this slice; notification event fan-out/retries and delivery telemetry; remaining Vault receipt/private-file lifecycle and support attachment/staff workflows; personal-finance and loan operations. Some external/international payout routes remain intentionally disabled rather than re-enabled.
 - No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
 
@@ -138,4 +138,4 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ## Current release decision
 
-The latest branch build and verification workflows pass, but the feature-parity work is incomplete. DUTSTAR is a staged read-only customer-data experience, not a complete replacement for GLOBUS and not a live-money banking platform. Production cutover remains blocked until the phases and gates above are completed.
+The latest branch build workflow (run 902) passes. The Supabase Preview check is skipped because no preview branch is linked. Feature parity and database integration remain incomplete. DUTSTAR is a staged read-only customer-data experience, not a complete replacement for GLOBUS and not a live-money banking platform. Production cutover remains blocked until the phases and gates above are completed.
