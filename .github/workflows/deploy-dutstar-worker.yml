@@ -1,0 +1,53 @@
+name: Deploy DUTSTAR Cloudflare Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "workers/dutstar-bank-api/**"
+      - "artifacts/globus-bank/**"
+      - "lib/**"
+      - "pnpm-lock.yaml"
+      - "package.json"
+      - ".github/workflows/deploy-dutstar-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dutstar-production-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "334a20d5ead9d330d85ab713876e1faf"
+      PORT: "24083"
+      BASE_PATH: /
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Validate Cloudflare deployment credential
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Configure the GitHub Actions secret CLOUDFLARE_API_TOKEN before production deployment."
+            exit 1
+          fi
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build production frontend assets
+        run: pnpm run build
+      - name: Deploy DUTSTAR Worker and static assets
+        working-directory: workers/dutstar-bank-api
+        run: pnpm dlx wrangler deploy --config wrangler.jsonc --keep-vars
