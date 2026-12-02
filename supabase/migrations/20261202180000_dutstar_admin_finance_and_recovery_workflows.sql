@@ -160,15 +160,15 @@ BEGIN
      OR length(coalesce(p_payload->>'idempotencyKey','')) NOT BETWEEN 8 AND 100 THEN
      RAISE EXCEPTION 'invalid wallet conversion request' USING ERRCODE='22023'; END IF;
    v_rate:=(p_payload->>'rate')::numeric;
-   SELECT * INTO v_wallet FROM public.bank_wallets WHERE id=(p_payload->>'walletId')::uuid FOR UPDATE;
+   SELECT id,user_id,currency,status INTO v_wallet FROM public.bank_wallets WHERE id=(p_payload->>'walletId')::uuid FOR UPDATE;
    IF NOT FOUND OR v_wallet.currency='USD' OR v_wallet.status<>'active' THEN RAISE EXCEPTION 'source wallet unavailable' USING ERRCODE='55000'; END IF;
-   SELECT * INTO v_user FROM public.bank_users WHERE id=v_wallet.user_id FOR UPDATE;
+   SELECT id,account_status INTO v_user FROM public.bank_users WHERE id=v_wallet.user_id FOR UPDATE;
    IF v_user.account_status<>'active' OR EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_user.id
       AND (r.wallet_id IS NULL OR r.wallet_id=v_wallet.id) AND r.status='active' AND r.effective_at<=now()
       AND (r.expires_at IS NULL OR r.expires_at>now())
       AND r.restriction_type IN ('suspend_user','restrict_outgoing_transfers','restrict_withdrawals','restrict_deposits','freeze_wallet','under_review','read_only')) THEN
       RAISE EXCEPTION 'account or wallet restricted' USING ERRCODE='42501'; END IF;
-   SELECT * INTO v_target_wallet FROM public.bank_wallets WHERE user_id=v_wallet.user_id AND currency='USD' FOR UPDATE;
+   SELECT id,user_id,currency,status INTO v_target_wallet FROM public.bank_wallets WHERE user_id=v_wallet.user_id AND currency='USD' FOR UPDATE;
    IF NOT FOUND OR v_target_wallet.status<>'active' THEN RAISE EXCEPTION 'active USD wallet required' USING ERRCODE='55000'; END IF;
    IF EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_user.id
       AND (r.wallet_id IS NULL OR r.wallet_id IN (v_wallet.id,v_target_wallet.id))
@@ -226,7 +226,7 @@ COMMIT;
    END IF;
    SELECT * INTO v_user FROM public.bank_users WHERE id=v_user_id FOR UPDATE;
    IF NOT FOUND OR v_user.account_status<>'active' THEN RAISE EXCEPTION 'customer account unavailable' USING ERRCODE='55000'; END IF;
-   SELECT * INTO v_wallet FROM public.bank_wallets WHERE user_id=v_user_id AND currency::text=p_payload->>'currency' FOR UPDATE;
+   SELECT id,user_id,currency,status INTO v_wallet FROM public.bank_wallets WHERE user_id=v_user_id AND currency::text=p_payload->>'currency' FOR UPDATE;
    IF NOT FOUND OR v_wallet.status<>'active' THEN RAISE EXCEPTION 'active customer wallet unavailable' USING ERRCODE='55000'; END IF;
    IF EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_user_id AND (r.wallet_id IS NULL OR r.wallet_id=v_wallet.id)
      AND r.status='active' AND r.effective_at<=now() AND (r.expires_at IS NULL OR r.expires_at>now())
