@@ -33,6 +33,8 @@ GRANT SELECT (id,user_id,file_name,mime_type,size_bytes,object_key,sha256,create
       UPDATE (deleted_at)
   ON public.bank_vault_private_files TO dutstar_api;
 
+ALTER TABLE public.bank_vault_admin_entitlements ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+
 GRANT SELECT (user_id,granted_by_user_id,reason,granted_at,expires_at),
       INSERT (user_id,granted_by_user_id,reason,granted_at,expires_at),
       UPDATE (granted_by_user_id,reason,granted_at,expires_at),
