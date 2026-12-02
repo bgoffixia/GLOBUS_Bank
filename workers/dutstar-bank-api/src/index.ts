@@ -4121,6 +4121,124 @@ export default {
       } catch { return json({ error: "WEBHOOK_PROCESSING_FAILED" }, 503); }
     }
 
+
+    // Legacy member-to-member transfers and external settlement endpoints stay
+    // explicitly disabled. They must never fall through as generic 503 routes
+    // or imply that DUTSTAR can move funds through external banking rails.
+    if (url.pathname === "/api/bank/transfers" && request.method === "POST") {
+      return json({ error: "MEMBER_TRANSFERS_RETIRED", message: "Member-to-member transfers are no longer available." }, 410);
+    }
+    if ((url.pathname === "/api/bank/external-transfers" ||
+         url.pathname === "/api/bank/incoming-external-transfers") && request.method === "POST") {
+      return json({ error: "EXTERNAL_SETTLEMENT_DISABLED", message: "External transfers and payouts are not enabled. Use the internal ledger request workflow." }, 410);
+    }
+
+    // Deposit and withdrawal requests are internal-ledger requests only.
+    // Deposits await administrator approval; withdrawals reserve available
+    // balance pending administrator review. No provider payout is initiated.
+    if (url.pathname === "/api/bank/ledger-requests" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+
+      const allowed = ["type","currency","amount","transactionPin","idempotencyKey","description","savedPaymentMethodId","paymentMethod"];
+      if (Object.keys(body).some((key) => !allowed.includes(key))) return json({ error: "INVALID_REQUEST_FIELDS" }, 400);
+      const type = body.type;
+      const currency = body.currency;
+      const amount = typeof body.amount === "string" ? body.amount.trim() : "";
+      const pin = body.transactionPin;
+      const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+      const description = typeof body.description === "string" ? body.description.trim() : null;
+      const savedPaymentMethodId = body.savedPaymentMethodId;
+      const paymentMethod = body.paymentMethod;
+      if (type !== "deposit" && type !== "withdrawal") return json({ error: "INVALID_REQUEST_TYPE" }, 400);
+      if (!["USD","EUR","GBP","NGN","CAD","AUD"].includes(String(currency))) return json({ error: "INVALID_CURRENCY" }, 400);
+      if (!/^(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,2})?$/.test(amount)) return json({ error: "INVALID_AMOUNT" }, 400);
+      const amountParts = amount.split(".");
+      const amountMinor = (BigInt(amountParts[0]) * 100n + BigInt((amountParts[1] || "").padEnd(2,"0") || "0")).toString();
+      if (BigInt(amountMinor) <= 0n || BigInt(amountMinor) > MAX_SUPPORTED_MINOR_AMOUNT) return json({ error: "INVALID_AMOUNT" }, 400);
+      if (typeof pin !== "string" || !/^[0-9]{6}$/.test(pin)) return json({ error: "INVALID_TRANSACTION_PIN" }, 400);
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) return json({ error: "INVALID_IDEMPOTENCY_KEY" }, 400);
+      if (description !== null && description.length > 240) return json({ error: "INVALID_DESCRIPTION" }, 400);
+      if (type === "deposit" && (savedPaymentMethodId !== undefined || paymentMethod !== undefined)) {
+        return json({ error: "DEPOSITS_DO_NOT_ACCEPT_PAYMENT_DESTINATIONS" }, 400);
+      }
+      if (type === "withdrawal" &&
+          (typeof savedPaymentMethodId !== "string" ||
+           !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(savedPaymentMethodId) ||
+           !["bank_card","bank_account"].includes(String(paymentMethod)))) {
+        return json({ error: "SAVED_WITHDRAWAL_DESTINATION_REQUIRED" }, 400);
+      }
+      try {
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          const selected = await client.query(
+            `SELECT transaction_pin_hash, transaction_pin_failed_attempts, transaction_pin_locked_until
+               FROM public.bank_users WHERE id = $1 FOR UPDATE`,
+            [claims.sub],
+          );
+          const user = selected.rows[0];
+          if (!user) return { error: "BANK_ACCOUNT_NOT_FOUND", status: 404 };
+          if (!user.transaction_pin_hash) return { error: "TRANSACTION_PIN_NOT_CONFIGURED", status: 409 };
+          if (user.transaction_pin_locked_until && new Date(user.transaction_pin_locked_until).getTime() > Date.now()) {
+            return { error: "PIN_LOCKED", status: 429 };
+          }
+          const validPin = await matchesTransactionPin(pin, String(user.transaction_pin_hash));
+          if (!validPin) {
+            const attempts = Number(user.transaction_pin_failed_attempts ?? 0) + 1;
+            const locked = attempts >= TRANSACTION_PIN_MAX_FAILURES;
+            await client.query(
+              `UPDATE public.bank_users SET transaction_pin_failed_attempts=$2,
+                transaction_pin_locked_until=$3, updated_at=now() WHERE id=$1`,
+              [claims.sub, locked ? 0 : attempts, locked ? new Date(Date.now() + TRANSACTION_PIN_LOCK_MS) : null],
+            );
+            return { error: locked ? "PIN_LOCKED" : "TRANSACTION_PIN_INCORRECT", status: locked ? 429 : 403 };
+          }
+          await client.query(
+            `UPDATE public.bank_users SET transaction_pin_failed_attempts=0,
+              transaction_pin_locked_until=NULL, updated_at=now() WHERE id=$1`,
+            [claims.sub],
+          );
+          const created = await client.query(
+            `SELECT private.dutstar_customer_ledger_request_v1(
+               $1,$2,$3::bigint,$4,$5,$6::uuid,$7
+             ) AS payload`,
+            [type, currency, amountMinor, idempotencyKey, description,
+             type === "withdrawal" ? savedPaymentMethodId : null,
+             type === "withdrawal" ? paymentMethod : null],
+          );
+          return { payload: created.rows[0]?.payload };
+        });
+        if ("error" in result) return json({ error: result.error }, result.status);
+        if (!result.payload) return json({ error: "LEDGER_REQUEST_UNAVAILABLE" }, 503);
+        const payload = result.payload as Record<string, unknown>;
+        const amountValue = String(payload.amountMinor ?? amountMinor);
+        const formatted = moneyMinor(amountValue);
+        return json({
+          id: payload.id,
+          reference: payload.reference,
+          type: payload.type,
+          currency: payload.currency,
+          amount: formatted,
+          status: payload.status,
+          message: type === "deposit"
+            ? "Your deposit request is waiting for administrator approval. No funds have been credited yet."
+            : "Your available ledger balance is reserved while an administrator reviews this withdrawal request. No external payout has been initiated.",
+          createdAt: payload.createdAt,
+          mode: "internal_ledger",
+        }, 201);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "23505") return json({ error: "IDEMPOTENCY_REFERENCE_IN_USE" }, 409);
+        if (code === "42501") return json({ error: "ACCOUNT_OR_OPERATION_RESTRICTED" }, 403);
+        if (code === "P0002") return json({ error: "ACCOUNT_WALLET_OR_DESTINATION_NOT_FOUND" }, 404);
+        if (code === "22023") return json({ error: "INVALID_OR_INSUFFICIENT_REQUEST" }, 400);
+        return json({ error: "LEDGER_REQUEST_UNAVAILABLE" }, 503);
+      }
+    }
+
     if (url.pathname.startsWith("/api/")) {
       return json({
         error: "BANKING_API_NOT_READY",
