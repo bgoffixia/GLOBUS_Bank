@@ -12,7 +12,7 @@ GRANT SELECT (id,user_id,currency,status,transfers_enabled,deposits_enabled,with
  ON public.bank_wallets TO dutstar_admin_fn;
 GRANT SELECT (id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_notes,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date,created_at)
  ON public.bank_transactions TO dutstar_admin_fn;
-GRANT INSERT (id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_reference,admin_notes,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date)
+GRANT INSERT (id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,counterparty,admin_reference,admin_notes,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date)
  ON public.bank_transactions TO dutstar_admin_fn;
 GRANT UPDATE (status,transaction_date,description,admin_notes,correction_reason)
  ON public.bank_transactions TO dutstar_admin_fn;
@@ -106,7 +106,7 @@ BEGIN
    IF v_tx.type NOT IN ('admin_funding','admin_adjustment') OR v_tx.status<>'pending' OR v_tx.initiated_by_user_id=p_actor THEN
      RAISE EXCEPTION 'funding request is not eligible for independent review' USING ERRCODE='55000'; END IF;
    v_decision:=p_payload->>'decision';
-   IF v_decision NOT IN ('approve','reject') THEN RAISE EXCEPTION 'invalid review decision' USING ERRCODE='22023'; END IF;
+   IF v_decision IS NULL OR v_decision NOT IN ('approve','reject') THEN RAISE EXCEPTION 'invalid review decision' USING ERRCODE='22023'; END IF;
    v_is_debit:=v_tx.from_wallet_id IS NOT NULL;
    IF coalesce(v_tx.from_wallet_id,v_tx.to_wallet_id) IS NULL OR coalesce(v_tx.from_user_id,v_tx.to_user_id) IS NULL THEN
      RAISE EXCEPTION 'funding request lacks wallet or customer' USING ERRCODE='22023'; END IF;
