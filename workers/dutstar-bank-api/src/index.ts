@@ -997,7 +997,7 @@ async function hasActiveVaultSessionForClient(
               AND u.vault_subscription_expires_at > now())
           OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
                       WHERE e.user_id=$1 AND (e.expires_at IS NULL OR e.expires_at > now())))
-      LIMIT 1 FOR UPDATE OF s`,
+      LIMIT 1`,
     [clerkUserId,tokenHash],
   );
   return result.rowCount === 1;
