@@ -56,13 +56,48 @@ test("unimplemented admin operations remain authenticated and fail closed", () =
 
 test("saved payment method list is owner-filtered and never selects encrypted account data", () => {
   const start = workerSource.indexOf('if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "GET")');
-  const end = workerSource.indexOf("const savedPaymentMethodDeleteMatch", start);
+  const end = workerSource.indexOf('if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "POST")', start);
   assert.ok(start >= 0 && end > start);
   const route = workerSource.slice(start, end);
   assert.ok(route.includes("WHERE user_id = $1 AND deleted_at IS NULL"));
   assert.ok(route.includes("withCustomerRead(env, claims.sub"));
   assert.ok(route.includes("last_four"));
   assert.ok(!route.includes("account_number_encrypted"));
+});
+
+test("saved bank details are encrypted with the existing V1 context and only owner-scoped writes are allowed", () => {
+  const cryptoStart = workerSource.indexOf("async function bankDetailsCryptoKey");
+  const cryptoEnd = workerSource.indexOf("type ClerkClaims", cryptoStart);
+  assert.ok(cryptoStart >= 0 && cryptoEnd > cryptoStart);
+  const crypto = workerSource.slice(cryptoStart, cryptoEnd);
+  assert.ok(crypto.includes("await env.BANK_DETAILS_ENCRYPTION_KEY.get()"));
+  assert.ok(crypto.includes("globus-private-data-key:v1\\0"));
+  assert.ok(crypto.includes('globus-bank-saved-account:v1'));
+  assert.ok(crypto.includes('AES-GCM'));
+
+  const start = workerSource.indexOf('if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "POST")');
+  const end = workerSource.indexOf("const savedPaymentMethodDeleteMatch", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("PRIVATE_VAULT_ACCESS_REQUIRED"));
+  assert.ok(route.includes("account_number_encrypted"));
+  assert.ok(route.includes("bank_audit_logs"));
+  assert.ok(!route.includes("RETURNING id, method, card_brand, bank_name, account_holder, account_number_encrypted"));
+});
+
+test("saved payment method RLS migration scopes every write to the signed Clerk subject", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202090000_dutstar_saved_payment_method_customer_rls.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("FOR SELECT TO dutstar_api"));
+  assert.ok(migration.includes("FOR INSERT TO dutstar_api"));
+  assert.ok(migration.includes("FOR UPDATE TO dutstar_api"));
+  assert.ok(migration.includes("WITH CHECK (user_id = private.dutstar_current_clerk_user_id())"));
+  assert.ok(migration.includes("GRANT SELECT, INSERT, UPDATE ON public.bank_saved_payment_methods TO dutstar_api"));
+  assert.ok(migration.includes("GRANT INSERT ON public.bank_audit_logs TO dutstar_api"));
 });
 
 test("saved payment method deletion is owner-filtered and soft-deletes only", () => {
