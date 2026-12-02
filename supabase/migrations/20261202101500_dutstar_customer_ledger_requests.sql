@@ -349,6 +349,7 @@ GRANT SELECT (saved_payment_method_id)
 
 GRANT INSERT (transaction_id,wallet_id,account_code,currency,side,amount_minor)
   ON public.bank_ledger_entries TO dutstar_admin_fn;
+GRANT UPDATE (updated_at) ON public.bank_wallets TO dutstar_admin_fn;
 GRANT UPDATE (status) ON public.bank_transactions TO dutstar_admin_fn;
 GRANT UPDATE (status) ON public.bank_sandbox_requests TO dutstar_admin_fn;
 GRANT INSERT (actor_user_id,target_user_id,action,reason)
@@ -374,6 +375,9 @@ CREATE POLICY dutstar_admin_fn_ledger_vault_entitlement_read ON public.bank_vaul
 DROP POLICY IF EXISTS dutstar_admin_fn_ledger_saved_method_read ON public.bank_saved_payment_methods;
 CREATE POLICY dutstar_admin_fn_ledger_saved_method_read ON public.bank_saved_payment_methods
   FOR SELECT TO dutstar_admin_fn USING (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_wallet_lock ON public.bank_wallets;
+CREATE POLICY dutstar_admin_fn_ledger_wallet_lock ON public.bank_wallets
+  FOR UPDATE TO dutstar_admin_fn USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS dutstar_admin_fn_ledger_entry_insert ON public.bank_ledger_entries;
 CREATE POLICY dutstar_admin_fn_ledger_entry_insert ON public.bank_ledger_entries
   FOR INSERT TO dutstar_admin_fn WITH CHECK (true);
