@@ -1282,6 +1282,8 @@ test("public API limiter uses strongly consistent SQLite Durable Object storage 
   assert.ok(workerSource.includes("DUTSTAR_PUBLIC_API_RATE_V1:"));
   assert.ok(limiter.includes("this.ctx.storage.sql.exec"));
   assert.ok(limiter.includes("ON CONFLICT(scope) DO UPDATE"));
+  assert.ok(limiter.includes("await this.ctx.storage.setAlarm(windowStart + windowMs)"));
+  assert.ok(limiter.includes("async alarm(): Promise<void>"));
   assert.ok(limiter.includes("Number(windowSeconds) !== 900"));
   assert.ok(!limiter.includes("cf-connecting-ip"));
   const config = readFileSync(

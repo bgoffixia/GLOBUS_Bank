@@ -69,8 +69,25 @@ export class PublicApiRateLimiter extends DurableObject {
     const retryAfterSeconds = allowed
       ? 0
       : Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000));
+    await this.ctx.storage.setAlarm(windowStart + windowMs);
     return Response.json({ allowed, retryAfterSeconds }, {
       headers: { "cache-control": "no-store" },
     });
+  }
+
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    const currentWindowStart = Math.floor(now / 900_000) * 900_000;
+    this.ctx.storage.sql.exec(
+      "DELETE FROM public_api_rate_limit_buckets WHERE window_start < ?",
+      currentWindowStart,
+    );
+    const rows = this.ctx.storage.sql.exec(
+      "SELECT MIN(window_start + 900000) AS next_alarm FROM public_api_rate_limit_buckets",
+    ).toArray() as Array<{ next_alarm: number | null }>;
+    const nextAlarm = rows[0]?.next_alarm;
+    if (typeof nextAlarm === "number" && Number.isFinite(nextAlarm)) {
+      await this.ctx.storage.setAlarm(nextAlarm);
+    }
   }
 }
