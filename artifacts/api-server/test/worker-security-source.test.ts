@@ -826,3 +826,46 @@ test("restriction mutation controls are hidden unless the admin access response 
   assert.ok(accessStart >= 0 && accessEnd > accessStart);
   assert.ok(contract.slice(accessStart, accessEnd).includes('"permissions": zod.array(zod.string())'));
 });
+
+
+test("DUTSTAR deposit and withdrawal requests use the signed customer identity, PIN verification and a fixed-purpose database function", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/ledger-requests" && request.method === "POST"');
+  const fallback = workerSource.indexOf('if (url.pathname.startsWith("/api/"))', start);
+  assert.ok(start >= 0 && fallback > start);
+  const route = workerSource.slice(start, fallback);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("matchesTransactionPin(pin"));
+  assert.ok(route.includes("TRANSACTION_PIN_MAX_FAILURES"));
+  assert.ok(route.includes("private.dutstar_customer_ledger_request_v1"));
+  assert.ok(route.includes("BigInt(amountParts[0])"));
+  assert.ok(route.includes("pending administrator approval"));
+  assert.ok(route.includes("No external payout has been initiated"));
+  assert.ok(!route.includes("INSERT INTO public.bank_transactions"));
+  assert.ok(!route.includes("INSERT INTO public.bank_ledger_entries"));
+});
+
+test("legacy transfer endpoints fail closed instead of implying external settlement", () => {
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/transfers" && request.method === "POST"'));
+  assert.ok(workerSource.includes('MEMBER_TRANSFERS_RETIRED'));
+  assert.ok(workerSource.includes('EXTERNAL_SETTLEMENT_DISABLED'));
+  assert.ok(workerSource.includes('}, 410)'));
+});
+
+test("customer ledger request SQL is a fixed-purpose signed-identity capability and posts no ledger credit", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("pg_advisory_xact_lock"));
+  assert.ok(migration.includes("FOR UPDATE"));
+  assert.ok(migration.includes("status,'pending_review'"));
+  assert.ok(migration.includes("v_balance - v_reserved < p_amount_minor"));
+  assert.ok(migration.includes("bank_saved_payment_methods"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_customer_ledger_request_v1"));
+  assert.ok(!migration.includes("GRANT INSERT ON public.bank_transactions"));
+  assert.ok(!migration.includes("GRANT INSERT ON public.bank_ledger_entries"));
+  assert.ok(!migration.includes("INSERT INTO public.bank_ledger_entries"));
+});
