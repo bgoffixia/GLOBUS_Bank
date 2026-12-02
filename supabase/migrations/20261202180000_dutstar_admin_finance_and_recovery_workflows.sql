@@ -112,10 +112,10 @@ BEGIN
      RAISE EXCEPTION 'funding request lacks wallet or customer' USING ERRCODE='22023'; END IF;
    SELECT * INTO v_user FROM public.bank_users WHERE id=coalesce(v_tx.from_user_id,v_tx.to_user_id) FOR UPDATE;
    SELECT * INTO v_wallet FROM public.bank_wallets WHERE id=coalesce(v_tx.from_wallet_id,v_tx.to_wallet_id) FOR UPDATE;
-   IF NOT FOUND OR v_wallet.user_id<>v_user.id OR v_wallet.currency<>v_tx.currency OR v_user.account_status<>'active' THEN
+   IF NOT FOUND OR v_wallet.user_id<>v_user.id OR v_wallet.currency<>v_tx.currency OR v_wallet.status<>'active' OR v_user.account_status<>'active' THEN
      RAISE EXCEPTION 'funding wallet or customer unavailable' USING ERRCODE='55000'; END IF;
    IF v_decision='approve' AND EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_user.id
-     AND (r.wallet_id IS NULL OR r.wallet_id=v_wallet.id) AND r.status='active' AND r.effective_at<=now()
+     AND (r.wallet_id IS NULL OR r.wallet_id IN (v_wallet.id,v_target_wallet.id)) AND r.status='active' AND r.effective_at<=now()
      AND (r.expires_at IS NULL OR r.expires_at>now())
      AND r.restriction_type IN ('suspend_user','restrict_deposits','restrict_withdrawals','freeze_wallet','under_review','read_only')) THEN
      RAISE EXCEPTION 'funding restricted' USING ERRCODE='42501'; END IF;
