@@ -30,6 +30,9 @@ export interface Env {
   BANK_DETAILS_ENCRYPTION_KEY?: { get(): Promise<string> };
   RESEND_FROM_EMAIL?: string;
   PRIVATE_FILES?: unknown;
+  PUSH_VAPID_PUBLIC_KEY?: string;
+  PUSH_VAPID_PRIVATE_KEY?: string;
+  PUSH_VAPID_SUBJECT?: string;
 }
 
 const JSON_HEADERS = {
@@ -514,6 +517,78 @@ async function withAdminRestrictionsRead<T>(
   }
 }
 
+async function withAdminSupportRead<T>(
+  env: Env, kind: "conversations" | "messages", args: unknown[],
+): Promise<T | null> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 8_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const sql = kind === "conversations"
+      ? "SELECT private.dutstar_admin_support_conversations_read_v1($1,$2) AS payload"
+      : "SELECT private.dutstar_admin_support_messages_read_v1($1::uuid) AS payload";
+    const result = await client.query<{ payload: T | null }>(sql,args);
+    await client.query("COMMIT");
+    inTransaction = false;
+    return result.rows[0]?.payload ?? null;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
+async function withAdminSupportWrite<T>(
+  env: Env, kind: "reply" | "markRead", args: unknown[],
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 12_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const sql = kind === "reply"
+      ? "SELECT private.dutstar_admin_support_reply_v1($1,$2::uuid,$3) AS payload"
+      : "SELECT private.dutstar_admin_support_mark_read_v1($1::uuid) AS payload";
+    const result = await client.query<{ payload: T }>(sql,args);
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin support operation returned no result");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
+async function withAdminLedgerRequestsRead<T>(env: Env, userId: string | null): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 8_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_ledger_requests_read_v1($1) AS payload",
+      [userId],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin ledger request queue is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
 async function withAdminSettingsRead<T>(env: Env): Promise<T> {
   if (!env.DB) throw new Error("Database is not configured");
   const client = new Client({
@@ -684,6 +759,32 @@ async function withAdminRestrictionMutation<T>(
     await client.query("COMMIT");
     inTransaction = false;
     if (!result.rows[0]?.payload) throw new Error("Restriction mutation result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
+async function withAdminLedgerReview<T>(
+  env: Env,
+  args: { actorUserId: string; requestId: string; decision: "approve" | "reject"; reason: string },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 12_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_review_ledger_request_v1($1,$2::uuid,$3,$4) AS payload",
+      [args.actorUserId,args.requestId,args.decision,args.reason],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Ledger review result is unavailable");
     return result.rows[0].payload;
   } catch (error) {
     if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
@@ -934,6 +1035,44 @@ async function withCustomerWrite<T>(
   } finally {
     try { await client.end(); } catch { /* close best-effort */ }
   }
+}
+
+async function hasActiveVaultSessionForClient(
+  client: DbClient, clerkUserId: string, tokenHash: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1
+       FROM public.bank_vault_sessions s
+       JOIN public.bank_users u ON u.id=s.user_id
+      WHERE s.user_id=$1 AND s.token_hash=$2 AND s.expires_at > now()
+        AND ((u.vault_subscription_status='active'
+              AND u.vault_subscription_expires_at > now())
+          OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                      WHERE e.user_id=$1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+      LIMIT 1`,
+    [clerkUserId,tokenHash],
+  );
+  return result.rowCount === 1;
+}
+
+async function hasActiveVaultSession(env: Env, clerkUserId: string, token: string): Promise<boolean> {
+  if (!token || !env.SESSION_SECRET) return false;
+  const tokenHash = await vaultSessionTokenHash(token);
+  return withCustomerRead(env, clerkUserId, async (client) => {
+    const result = await client.query(
+      `SELECT 1
+         FROM public.bank_vault_sessions s
+         JOIN public.bank_users u ON u.id=s.user_id
+        WHERE s.user_id=$1 AND s.token_hash=$2 AND s.expires_at > now()
+          AND ((u.vault_subscription_status='active'
+                AND u.vault_subscription_expires_at > now())
+            OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                        WHERE e.user_id=$1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+        LIMIT 1`,
+      [clerkUserId,tokenHash],
+    );
+    return result.rowCount === 1;
+  });
 }
 
 async function customerProfile(client: DbClient, clerkUserId: string) {
@@ -1206,6 +1345,43 @@ function adminHasPermission(
 }
 
 
+
+async function encryptPushSubscription(userId:string,endpointHash:string,value:string,env:Env):Promise<string>{
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const aad=new TextEncoder().encode("dutstar-push-subscription:v1:"+userId+":"+endpointHash);
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad,tagLength:128},await bankDetailsCryptoKey(env),new TextEncoder().encode(value)));
+  return "v1."+bytesToBase64Url(iv)+"."+bytesToBase64Url(encrypted);
+}
+async function decryptPushSubscription(userId:string,endpointHash:string,value:string,env:Env):Promise<string>{
+  const parts=value.split(".");
+  if(parts.length!==3||parts[0]!=="v1")throw new Error("Unsupported push subscription encryption");
+  const aad=new TextEncoder().encode("dutstar-push-subscription:v1:"+userId+":"+endpointHash);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:base64UrlToBytes(parts[1]),additionalData:aad,tagLength:128},await bankDetailsCryptoKey(env),base64UrlToBytes(parts[2]));
+  return new TextDecoder().decode(plain);
+}
+async function sendPushWakeup(endpoint:string,env:Env):Promise<number>{
+  const publicKey=env.PUSH_VAPID_PUBLIC_KEY??"",privateKey=env.PUSH_VAPID_PRIVATE_KEY??"",subject=env.PUSH_VAPID_SUBJECT??"";
+  if(!publicKey||!privateKey||!subject)throw new Error("PUSH_DELIVERY_NOT_CONFIGURED");
+  const publicBytes=base64UrlToBytes(publicKey),privateBytes=base64UrlToBytes(privateKey);
+  if(publicBytes.length!==65||publicBytes[0]!==4||privateBytes.length!==32||
+     !(subject.startsWith("mailto:")||subject.startsWith("https://")))throw new Error("Invalid VAPID configuration");
+  const origin=new URL(endpoint);
+  if(origin.protocol!=="https:")throw new Error("Invalid push endpoint");
+  const x=bytesToBase64Url(publicBytes.slice(1,33)),y=bytesToBase64Url(publicBytes.slice(33,65)),d=bytesToBase64Url(privateBytes);
+  const key=await crypto.subtle.importKey("jwk",{kty:"EC",crv:"P-256",x,y,d,ext:true},{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const b64=(v:string)=>bytesToBase64Url(new TextEncoder().encode(v));
+  const header=b64(JSON.stringify({typ:"JWT",alg:"ES256"}));
+  const claims=b64(JSON.stringify({aud:origin.origin,exp:Math.floor(Date.now()/1000)+43200,sub:subject}));
+  const unsigned=header+"."+claims;
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode(unsigned));
+  const jwt=unsigned+"."+bytesToBase64Url(new Uint8Array(signature));
+  const response=await fetch(endpoint,{method:"POST",headers:{
+    "Authorization":"vapid t="+jwt+", k="+publicKey,"TTL":"60","Urgency":"low",
+    "Content-Type":"application/octet-stream"
+  },body:new Uint8Array(0)});
+  return response.status;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -1267,8 +1443,8 @@ export default {
       }
     }
 
-    // First admin data slice: summary and withdrawal queue are read-only.
-    // Every other admin operation remains fail-closed until separately reviewed.
+    // Admin summary and ledger request queue use separate fixed-purpose
+    // read functions. Deposit and withdrawal requests share the same queue.
     if (
       (url.pathname === "/api/bank/admin/summary" ||
         url.pathname === "/api/bank/admin/ledger-requests") &&
@@ -1276,13 +1452,13 @@ export default {
     ) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      try {
-        const authorization = await getAdminAuthorization(claims.sub, env);
-        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
-          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
-        }
-      } catch {
-        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      const requiredPermission = url.pathname === "/api/bank/admin/ledger-requests"
+        ? "admin:funding:review" : "admin:overview:read";
+      if (!authorization || !adminHasPermission(authorization, requiredPermission)) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
       }
       try {
         let userId: string | null = null;
@@ -1291,15 +1467,11 @@ export default {
           if (userId !== null && (userId.length < 1 || userId.length > 128)) {
             return json({ error: "INVALID_ADMIN_QUEUE_FILTER" }, 400);
           }
+          const queue = await withAdminLedgerRequestsRead<unknown[]>(env, userId);
+          return json(queue);
         }
-        const overview = await withAdminOverviewRead<{
-          summary: Record<string, unknown>;
-          withdrawalQueue: unknown[];
-        }>(env, userId);
-        if (url.pathname === "/api/bank/admin/summary") {
-          return json(overview.summary);
-        }
-        return json(overview.withdrawalQueue);
+        const overview = await withAdminOverviewRead<{ summary: Record<string, unknown> }>(env, null);
+        return json(overview.summary);
       } catch (error) {
         console.error("DUTSTAR_ADMIN_OVERVIEW_READ_FAILED", {
           errorType: error instanceof Error ? error.name : "unknown",
@@ -1868,6 +2040,136 @@ export default {
       }
     }
 
+    const ledgerReviewMatch = url.pathname.match(/^\/api\/bank\/admin\/ledger-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
+    if (ledgerReviewMatch && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).some((key) => !["decision","transactionPin"].includes(key)) ||
+          !["approve","reject"].includes(body.decision) ||
+          typeof body.transactionPin !== "string" || !/^[0-9]{6}$/.test(body.transactionPin)) {
+        return json({ error: "INVALID_LEDGER_REVIEW" }, 400);
+      }
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" }, 403);
+      }
+      const pinResult = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+      if (pinResult === "locked") return json({ error: "PIN_LOCKED", retryAfterSeconds: 900 }, 429);
+      if (pinResult === "invalid") return json({ error: "TRANSACTION_PIN_INCORRECT" }, 403);
+      if (pinResult !== "valid") return json({ error: "ADMIN_TRANSACTION_PIN_NOT_CONFIGURED" }, 409);
+      try {
+        const decision = body.decision as "approve" | "reject";
+        const result = await withAdminLedgerReview(env, {
+          actorUserId: claims.sub,
+          requestId: ledgerReviewMatch[1],
+          decision,
+          reason: `DUTSTAR allowlisted administrator ${authorization.email} reviewed the customer ledger request.`,
+        });
+        return json(result);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "LEDGER_REQUEST_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "LEDGER_REQUEST_ALREADY_REVIEWED" }, 409);
+        if (code === "42501") return json({ error: "LEDGER_REQUEST_RESTRICTED" }, 403);
+        if (code === "22023") return json({ error: "LEDGER_REQUEST_CANNOT_BE_APPROVED" }, 409);
+        return json({ error: "LEDGER_REVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/admin/support/conversations" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:support:read")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" }, 403);
+      }
+      const status = url.searchParams.get("status");
+      const search = url.searchParams.get("search")?.trim() || null;
+      if ((status !== null && !["open","closed"].includes(status)) || (search !== null && search.length > 100)) {
+        return json({ error: "INVALID_SUPPORT_FILTER" }, 400);
+      }
+      try {
+        const conversations = await withAdminSupportRead<unknown[]>(env,"conversations",[status,search]);
+        return jsonWithHeaders({ conversations: conversations ?? [] },200,{"cache-control":"no-store"});
+      } catch { return json({ error: "ADMIN_SUPPORT_INBOX_UNAVAILABLE" },503); }
+    }
+
+    const adminSupportMessagesMatch = url.pathname.match(/^\/api\/bank\/admin\/support\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/messages$/i);
+    if (adminSupportMessagesMatch && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:support:read")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" },403);
+      }
+      try {
+        const messages = await withAdminSupportRead<unknown[]>(env,"messages",[adminSupportMessagesMatch[1]]);
+        if (messages === null) return json({ error: "SUPPORT_CONVERSATION_NOT_FOUND" },404);
+        return jsonWithHeaders({ messages },200,{"cache-control":"no-store"});
+      } catch { return json({ error: "ADMIN_SUPPORT_MESSAGES_UNAVAILABLE" },503); }
+    }
+
+    if (adminSupportMessagesMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" },401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" },503); }
+      if (!authorization || !adminHasPermission(authorization,"admin:support:write")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" },403);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" },400); }
+      if (Object.keys(body).length !== 1 || typeof body.body !== "string" ||
+          body.body.trim().length < 1 || body.body.trim().length > 4000) {
+        return json({ error: "INVALID_SUPPORT_MESSAGE" },400);
+      }
+      try {
+        const message = await withAdminSupportWrite<unknown>(env,"reply",[
+          claims.sub,adminSupportMessagesMatch[1],body.body.trim(),
+        ]);
+        return json({ message },201);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "SUPPORT_CONVERSATION_NOT_FOUND" },404);
+        if (code === "22023") return json({ error: "INVALID_SUPPORT_MESSAGE" },400);
+        return json({ error: "ADMIN_SUPPORT_REPLY_UNAVAILABLE" },503);
+      }
+    }
+
+    const adminSupportReadMatch = url.pathname.match(/^\/api\/bank\/admin\/support\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/read$/i);
+    if (adminSupportReadMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" },401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" },503); }
+      if (!authorization || !adminHasPermission(authorization,"admin:support:read")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" },403);
+      }
+      try {
+        const result = await withAdminSupportWrite<{ markedRead: boolean }>(env,"markRead",[adminSupportReadMatch[1]]);
+        return json(result);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "SUPPORT_CONVERSATION_NOT_FOUND" },404);
+        return json({ error: "ADMIN_SUPPORT_READ_UPDATE_FAILED" },503);
+      }
+    }
+
     if (url.pathname.startsWith("/api/bank/admin/")) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -2226,6 +2528,67 @@ export default {
       } catch {
         return json({ error: "VAULT_PASSCODE_RESET_FAILED" }, 503);
       }
+    }
+
+    if (url.pathname === "/api/bank/vault/passcode" && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
+        return json({ error: "VAULT_SECURITY_NOT_CONFIGURED" }, 503);
+      }
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+      let body: { newPasscode?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).length !== 1 || typeof body.newPasscode !== "string" ||
+          !/^\\d{4}$/.test(body.newPasscode)) {
+        return json({ error: "INVALID_VAULT_PASSCODE" }, 400);
+      }
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          const selected = await client.query(
+            `SELECT vault_subscription_status,vault_subscription_expires_at,
+                    EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                             WHERE e.user_id=bank_users.id
+                               AND (e.expires_at IS NULL OR e.expires_at > now())) AS admin_grant_active
+               FROM public.bank_users WHERE id=$1 FOR UPDATE`,
+            [claims.sub],
+          );
+          const user = selected.rows[0];
+          if (!user) return "missing" as const;
+          const session = await client.query(
+            `SELECT 1 FROM public.bank_vault_sessions
+              WHERE user_id=$1 AND token_hash=$2 AND expires_at > now() LIMIT 1`,
+            [claims.sub,tokenHash],
+          );
+          if (!session.rowCount) return "expired" as const;
+          const activeSubscription = user.vault_subscription_status === "active" &&
+            Boolean(user.vault_subscription_expires_at) &&
+            new Date(user.vault_subscription_expires_at).getTime() > Date.now();
+          if (!activeSubscription && !user.admin_grant_active) return "not_entitled" as const;
+          const salt = randomBytes(16);
+          const derived = await new Promise<Buffer>((resolve,reject) => {
+            scryptCallback(`${body.newPasscode as string}:${env.SESSION_SECRET}`,salt,64,
+              (error,key) => error ? reject(error) : resolve(key as Buffer));
+          });
+          const encoded = "scrypt$" + salt.toString("hex") + "$" + derived.toString("hex");
+          await client.query(
+            `UPDATE public.bank_users SET vault_passcode_hash=$2,
+               vault_passcode_failed_attempts=0,vault_passcode_locked_until=NULL,updated_at=now()
+             WHERE id=$1`,
+            [claims.sub,encoded],
+          );
+          await client.query("DELETE FROM public.bank_vault_sessions WHERE user_id=$1",[claims.sub]);
+          return "updated" as const;
+        });
+        if (result === "missing") return json({ error: "BANK_ACCOUNT_NOT_FOUND" },404);
+        if (result === "expired") return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" },423);
+        if (result === "not_entitled") return json({ error: "PRIVATE_VAULT_ACCESS_REQUIRED" },403);
+        return jsonWithHeaders({ configured: true, sessionsRevoked: true },
+          200,{ "set-cookie": vaultDeviceCookie(null) });
+      } catch { return json({ error: "VAULT_PASSCODE_UPDATE_UNAVAILABLE" },503); }
     }
 
     if (url.pathname === "/api/bank/vault/status" && request.method === "POST") {
@@ -2587,6 +2950,181 @@ export default {
       }
     }
 
+    // Vault-gated notification and receipt preferences.
+    if (url.pathname === "/api/bank/vault/transfer-email-alert" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          "SELECT vault_email_alerts_enabled FROM public.bank_users WHERE id=$1 LIMIT 1",
+          [claims.sub],
+        ));
+        if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        return json({ enabled: result.rows[0].vault_email_alerts_enabled !== false });
+      } catch { return json({ error: "VAULT_EMAIL_PREFERENCES_UNAVAILABLE" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/vault/email-preferences" &&
+        (request.method === "GET" || request.method === "PATCH")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = vaultSessionCredential(request);
+      if (!token || !(await hasActiveVaultSession(env, claims.sub, token))) {
+        return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+      }
+      if (request.method === "GET") {
+        try {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            "SELECT vault_email_alerts_enabled FROM public.bank_users WHERE id=$1 LIMIT 1",
+            [claims.sub],
+          ));
+          if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          return json({ transactionEmailAlertsEnabled: result.rows[0].vault_email_alerts_enabled !== false });
+        } catch { return json({ error: "VAULT_EMAIL_PREFERENCES_UNAVAILABLE" }, 503); }
+      }
+      let body: { transactionEmailAlertsEnabled?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).length !== 1 || typeof body.transactionEmailAlertsEnabled !== "boolean") {
+        return json({ error: "INVALID_EMAIL_PREFERENCES" }, 400);
+      }
+      try {
+        const sessionHash = await vaultSessionTokenHash(token);
+        const updated = await withCustomerWrite(env, claims.sub, async (client) => {
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return false;
+          await client.query(
+            "UPDATE public.bank_users SET vault_email_alerts_enabled=$2,updated_at=now() WHERE id=$1",
+            [claims.sub,body.transactionEmailAlertsEnabled],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+             VALUES ($1,$1,'update_transfer_email_preferences','Customer updated Private Vault transaction email alert preference.')`,
+            [claims.sub],
+          );
+          return true;
+        });
+        if (!updated) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        return json({ transactionEmailAlertsEnabled: body.transactionEmailAlertsEnabled });
+      } catch { return json({ error: "VAULT_EMAIL_PREFERENCES_UPDATE_FAILED" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/vault/receipt-preference" &&
+        (request.method === "GET" || request.method === "PATCH")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = vaultSessionCredential(request);
+      if (!token || !(await hasActiveVaultSession(env, claims.sub, token))) {
+        return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+      }
+      const supportedTemplates = new Set([
+        "standard","bank_payment","transfer_journey","transfer_ledger","settlement_statement",
+        "editorial_ledger","transfer_ledger_columnar","settlement_ledger","reconciliation_statement",
+        "settlement_timeline","archival_statement",
+      ]);
+      if (request.method === "GET") {
+        try {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            "SELECT preferred_receipt_template FROM public.bank_users WHERE id=$1 LIMIT 1",
+            [claims.sub],
+          ));
+          if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          return json({ preferredReceiptTemplate: result.rows[0].preferred_receipt_template || "standard" });
+        } catch { return json({ error: "RECEIPT_PREFERENCE_UNAVAILABLE" }, 503); }
+      }
+      let body: { preferredReceiptTemplate?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).length !== 1 || typeof body.preferredReceiptTemplate !== "string" ||
+          !supportedTemplates.has(body.preferredReceiptTemplate)) {
+        return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
+      }
+      try {
+        const sessionHash = await vaultSessionTokenHash(token);
+        const updated = await withCustomerWrite(env, claims.sub, async (client) => {
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return false;
+          await client.query(
+            "UPDATE public.bank_users SET preferred_receipt_template=$2,updated_at=now() WHERE id=$1",
+            [claims.sub,body.preferredReceiptTemplate],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+             VALUES ($1,$1,'update_transfer_receipt_preference','Customer changed the default receipt template.')`,
+            [claims.sub],
+          );
+          return true;
+        });
+        if (!updated) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        return json({ preferredReceiptTemplate: body.preferredReceiptTemplate });
+      } catch { return json({ error: "RECEIPT_PREFERENCE_UPDATE_FAILED" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/push/preferences" &&
+        (request.method === "GET" || request.method === "PATCH")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (request.method === "GET") {
+        try {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            `SELECT push_transfer_alerts_enabled,push_wallet_alerts_enabled,push_security_alerts_enabled
+               FROM public.bank_users WHERE id=$1 LIMIT 1`,
+            [claims.sub],
+          ));
+          if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          return json({
+            transferEnabled: result.rows[0].push_transfer_alerts_enabled !== false,
+            walletEnabled: result.rows[0].push_wallet_alerts_enabled !== false,
+            securityEnabled: result.rows[0].push_security_alerts_enabled !== false,
+          });
+        } catch { return json({ error: "PUSH_PREFERENCES_UNAVAILABLE" }, 503); }
+      }
+      const token = vaultSessionCredential(request);
+      if (!token || !(await hasActiveVaultSession(env, claims.sub, token))) {
+        return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      const keys = Object.keys(body);
+      if (!keys.length || keys.some((key) => !["transferEnabled","walletEnabled","securityEnabled"].includes(key)) ||
+          keys.some((key) => typeof body[key] !== "boolean")) {
+        return json({ error: "INVALID_PUSH_PREFERENCES" }, 400);
+      }
+      try {
+        const sessionHash = await vaultSessionTokenHash(token);
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return null;
+          const updated = await client.query(
+            `UPDATE public.bank_users SET
+              push_transfer_alerts_enabled=coalesce($2,push_transfer_alerts_enabled),
+              push_wallet_alerts_enabled=coalesce($3,push_wallet_alerts_enabled),
+              push_security_alerts_enabled=coalesce($4,push_security_alerts_enabled),
+              updated_at=now() WHERE id=$1
+             RETURNING push_transfer_alerts_enabled,push_wallet_alerts_enabled,push_security_alerts_enabled`,
+            [claims.sub,body.transferEnabled ?? null,body.walletEnabled ?? null,body.securityEnabled ?? null],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+             VALUES ($1,$1,'update_push_notification_preferences','Customer updated push notification category preferences.')`,
+            [claims.sub],
+          );
+          const row = updated.rows[0];
+          return row ? {
+            transferEnabled: row.push_transfer_alerts_enabled !== false,
+            walletEnabled: row.push_wallet_alerts_enabled !== false,
+            securityEnabled: row.push_security_alerts_enabled !== false,
+          } : null;
+        });
+        if (!result) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        return json(result);
+      } catch { return json({ error: "PUSH_PREFERENCES_UPDATE_FAILED" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/push/config" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      return json({ configured: false, provider: "unavailable", publicKey: null });
+    }
+
     // Customer receipt preferences are Private Vault data: require the same active
     // Vault session and paid/admin entitlement as other private Vault services.
     if ((url.pathname === "/api/bank/receipt-preferences") &&
@@ -2754,6 +3292,70 @@ export default {
       } catch {
         return json({ error: request.method === "GET" ? "VAULT_WALLET_CONTROLS_UNAVAILABLE" : "VAULT_WALLET_CONTROL_UPDATE_FAILED" }, 503);
       }
+    }
+
+    if (url.pathname === "/api/bank/exchange-rates/quote" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const sourceCurrency = url.searchParams.get("sourceCurrency") ?? "";
+      const destinationCurrency = url.searchParams.get("destinationCurrency") ?? "";
+      const currencies = new Set(["USD","EUR","GBP","NGN","CAD","AUD"]);
+      if (!currencies.has(sourceCurrency) || !currencies.has(destinationCurrency)) {
+        return json({ error: "INVALID_CURRENCY_PAIR" }, 400);
+      }
+      if (sourceCurrency === destinationCurrency) {
+        return json({ sourceCurrency,destinationCurrency,rate:"1.0000000000",provider:"DUTSTAR",checkedAt:new Date().toISOString() });
+      }
+      try {
+        let rows: Array<{ source_currency: string; destination_currency: string; rate: string | number; updated_at: string | Date }>;
+        if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
+          if (claims.role !== "authenticated") return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
+          const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
+          if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !token) {
+            return json({ error: "SUPABASE_DATA_API_NOT_CONFIGURED" }, 503);
+          }
+          rows = await fetchExchangeRatesFromSupabase({
+            supabaseUrl: env.SUPABASE_URL,
+            publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+            clerkSessionToken: token,
+          });
+        } else {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            `SELECT source_currency,destination_currency,rate::text,updated_at
+               FROM public.bank_exchange_rates
+              WHERE (source_currency=$1 AND destination_currency=$2)
+                 OR (source_currency=$2 AND destination_currency=$1)
+              ORDER BY updated_at DESC LIMIT 2`,
+            [sourceCurrency,destinationCurrency],
+          ));
+          rows = result.rows;
+        }
+        const direct = rows.find(row => row.source_currency === sourceCurrency && row.destination_currency === destinationCurrency);
+        const inverse = rows.find(row => row.source_currency === destinationCurrency && row.destination_currency === sourceCurrency);
+        if (direct) return json({
+          sourceCurrency,destinationCurrency,rate:String(direct.rate),provider:"DUTSTAR rate table",
+          checkedAt:new Date(direct.updated_at).toISOString(),
+        });
+        if (inverse) {
+          const value = Number(inverse.rate);
+          if (!Number.isFinite(value) || value <= 0) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+          return json({
+            sourceCurrency,destinationCurrency,rate:(1/value).toFixed(10),provider:"DUTSTAR inverse rate",
+            checkedAt:new Date(inverse.updated_at).toISOString(),
+          });
+        }
+        return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+      } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
+    }
+
+    if ((url.pathname === "/api/bank/international-transfer-requests") &&
+        (request.method === "GET" || request.method === "POST")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      return json({
+        error: "INTERNATIONAL_TRANSFERS_RETIRED",
+        message: "International bank transfers and external payouts are not available. DUTSTAR only records internal-ledger requests.",
+      }, 410);
     }
 
     // Exchange-rate table is customer-readable; rates are informational only.
@@ -3907,6 +4509,57 @@ export default {
     }
 
 
+    if (url.pathname === "/api/bank/vault/paystack/manage-renewal" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (!env.PAYSTACK_SECRET_KEY) return json({ error: "PAYSTACK_NOT_CONFIGURED" }, 503);
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const account = await withCustomerRead(env, claims.sub, async (client) => {
+          const session = await client.query(
+            `SELECT 1 FROM public.bank_vault_sessions
+              WHERE user_id=$1 AND token_hash=$2 AND expires_at > now() LIMIT 1`,
+            [claims.sub,tokenHash],
+          );
+          if (!session.rowCount) return { sessionInvalid: true as const };
+          const result = await client.query(
+            `SELECT vault_subscription_payment_status,vault_subscription_auto_renew,
+                    vault_paystack_subscription_code
+               FROM public.bank_users WHERE id=$1 LIMIT 1`,
+            [claims.sub],
+          );
+          return result.rows[0] ?? null;
+        });
+        if (account && "sessionInvalid" in account) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        if (!account) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        const subscriptionCode = String(account.vault_paystack_subscription_code ?? "");
+        if (account.vault_subscription_payment_status !== "success" ||
+            account.vault_subscription_auto_renew !== true ||
+            !/^[A-Za-z0-9_-]{8,100}$/.test(subscriptionCode)) {
+          return json({ error: "PAYSTACK_RENEWAL_NOT_LINKED" }, 409);
+        }
+        const response = await fetch(
+          `https://api.paystack.co/subscription/${encodeURIComponent(subscriptionCode)}/manage/email`,
+          { method: "POST", headers: {
+              authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`,
+              accept: "application/json",
+              "content-type": "application/json",
+            } },
+        );
+        const payload = await response.json() as { status?: boolean };
+        if (!response.ok || payload.status !== true) return json({ error: "PAYSTACK_MANAGEMENT_EMAIL_FAILED" }, 502);
+        await withCustomerWrite(env, claims.sub, (client) => client.query(
+          `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+           VALUES ($1,$1,'email_private_vault_renewal_management_link',
+             'Customer requested a Paystack subscription management email.')`,
+          [claims.sub],
+        ));
+        return json({ sent: true });
+      } catch { return json({ error: "PAYSTACK_RENEWAL_MANAGEMENT_UNAVAILABLE" }, 503); }
+    }
+
     if (url.pathname === "/api/bank/vault/billing" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -4119,6 +4772,594 @@ export default {
         if (!result.verified) return json({ error: "PAYMENT_NOT_VERIFIED" }, 422);
         return json({ received: true, alreadyProcessed: result.alreadyProcessed });
       } catch { return json({ error: "WEBHOOK_PROCESSING_FAILED" }, 503); }
+    }
+
+
+    // Legacy member-to-member transfers and external settlement endpoints stay
+    // explicitly disabled. They must never fall through as generic 503 routes
+    // or imply that DUTSTAR can move funds through external banking rails.
+    if (url.pathname === "/api/bank/transfers" && request.method === "POST") {
+      return json({ error: "MEMBER_TRANSFERS_RETIRED", message: "Member-to-member transfers are no longer available." }, 410);
+    }
+    if ((url.pathname === "/api/bank/external-transfers" ||
+         url.pathname === "/api/bank/incoming-external-transfers") && request.method === "POST") {
+      return json({ error: "EXTERNAL_SETTLEMENT_DISABLED", message: "External transfers and payouts are not enabled. Use the internal ledger request workflow." }, 410);
+    }
+
+    // Deposit and withdrawal requests are internal-ledger requests only.
+    // Deposits await administrator approval; withdrawals reserve available
+    // balance pending administrator review. No provider payout is initiated.
+    if (url.pathname === "/api/bank/ledger-requests" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+
+      const allowed = ["type","currency","amount","transactionPin","idempotencyKey","description","savedPaymentMethodId","paymentMethod"];
+      if (Object.keys(body).some((key) => !allowed.includes(key))) return json({ error: "INVALID_REQUEST_FIELDS" }, 400);
+      const type = body.type;
+      const currency = body.currency;
+      const amount = typeof body.amount === "string" ? body.amount.trim() : "";
+      const pin = body.transactionPin;
+      const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+      const description = typeof body.description === "string" ? body.description.trim() : null;
+      const savedPaymentMethodId = body.savedPaymentMethodId;
+      const paymentMethod = body.paymentMethod;
+      if (type !== "deposit" && type !== "withdrawal") return json({ error: "INVALID_REQUEST_TYPE" }, 400);
+      if (!["USD","EUR","GBP","NGN","CAD","AUD"].includes(String(currency))) return json({ error: "INVALID_CURRENCY" }, 400);
+      if (!/^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,2})?$/.test(amount)) return json({ error: "INVALID_AMOUNT" }, 400);
+      const amountParts = amount.split(".");
+      if (amountParts[0].length > (type === "deposit" ? 16 : 12)) return json({ error: "INVALID_AMOUNT" }, 400);
+      const amountMinor = (BigInt(amountParts[0]) * 100n + BigInt((amountParts[1] || "").padEnd(2,"0") || "0")).toString();
+      if (BigInt(amountMinor) <= 0n || BigInt(amountMinor) > MAX_SUPPORTED_MINOR_AMOUNT) return json({ error: "INVALID_AMOUNT" }, 400);
+      if (typeof pin !== "string" || !/^[0-9]{6}$/.test(pin)) return json({ error: "INVALID_TRANSACTION_PIN" }, 400);
+      if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) return json({ error: "INVALID_IDEMPOTENCY_KEY" }, 400);
+      if (description !== null && description.length > 240) return json({ error: "INVALID_DESCRIPTION" }, 400);
+      if (type === "deposit" && (savedPaymentMethodId !== undefined || paymentMethod !== undefined)) {
+        return json({ error: "DEPOSITS_DO_NOT_ACCEPT_PAYMENT_DESTINATIONS" }, 400);
+      }
+      if (type === "withdrawal" &&
+          (typeof savedPaymentMethodId !== "string" ||
+           !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(savedPaymentMethodId) ||
+           !["bank_card","bank_account"].includes(String(paymentMethod)))) {
+        return json({ error: "SAVED_WITHDRAWAL_DESTINATION_REQUIRED" }, 400);
+      }
+      try {
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          const selected = await client.query(
+            `SELECT transaction_pin_hash, transaction_pin_failed_attempts, transaction_pin_locked_until
+               FROM public.bank_users WHERE id = $1 FOR UPDATE`,
+            [claims.sub],
+          );
+          const user = selected.rows[0];
+          if (!user) return { error: "BANK_ACCOUNT_NOT_FOUND", status: 404 };
+          if (!user.transaction_pin_hash) return { error: "TRANSACTION_PIN_NOT_CONFIGURED", status: 409 };
+          if (user.transaction_pin_locked_until && new Date(user.transaction_pin_locked_until).getTime() > Date.now()) {
+            return { error: "PIN_LOCKED", status: 429 };
+          }
+          const validPin = await matchesTransactionPin(pin, String(user.transaction_pin_hash));
+          if (!validPin) {
+            const attempts = Number(user.transaction_pin_failed_attempts ?? 0) + 1;
+            const locked = attempts >= TRANSACTION_PIN_MAX_FAILURES;
+            await client.query(
+              `UPDATE public.bank_users SET transaction_pin_failed_attempts=$2,
+                transaction_pin_locked_until=$3, updated_at=now() WHERE id=$1`,
+              [claims.sub, locked ? 0 : attempts, locked ? new Date(Date.now() + TRANSACTION_PIN_LOCK_MS) : null],
+            );
+            return { error: locked ? "PIN_LOCKED" : "TRANSACTION_PIN_INCORRECT", status: locked ? 429 : 403 };
+          }
+          await client.query(
+            `UPDATE public.bank_users SET transaction_pin_failed_attempts=0,
+              transaction_pin_locked_until=NULL, updated_at=now() WHERE id=$1`,
+            [claims.sub],
+          );
+          const created = await client.query(
+            `SELECT private.dutstar_customer_ledger_request_v1(
+               $1,$2,$3::bigint,$4,$5,$6::uuid,$7
+             ) AS payload`,
+            [type, currency, amountMinor, idempotencyKey, description,
+             type === "withdrawal" ? savedPaymentMethodId : null,
+             type === "withdrawal" ? paymentMethod : null],
+          );
+          return { payload: created.rows[0]?.payload };
+        });
+        if ("error" in result) return json({ error: result.error }, result.status);
+        if (!result.payload) return json({ error: "LEDGER_REQUEST_UNAVAILABLE" }, 503);
+        const payload = result.payload as Record<string, unknown>;
+        const amountValue = String(payload.amountMinor ?? amountMinor);
+        const formatted = moneyMinor(amountValue);
+        const requestStatus = String(payload.status ?? "pending_review");
+        const message = requestStatus === "approved" && type === "deposit"
+          ? "Your deposit request was approved and credited to your internal DUTSTAR ledger."
+          : requestStatus === "approved"
+            ? "Your withdrawal request was approved and recorded as an internal-ledger debit. No external payout was made."
+            : requestStatus === "rejected"
+              ? `Your ${type} request was declined.`
+              : type === "deposit"
+                ? "Your deposit request is waiting for administrator approval. No funds have been credited yet."
+                : "Your available ledger balance is reserved while an administrator reviews this withdrawal request. No external payout has been initiated.";
+        return json({
+          id: payload.id,
+          reference: payload.reference,
+          type: payload.type,
+          currency: payload.currency,
+          amount: formatted,
+          status: requestStatus,
+          message,
+          createdAt: payload.createdAt,
+          mode: "internal_ledger",
+        }, 201);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "23505") return json({ error: "IDEMPOTENCY_REFERENCE_IN_USE" }, 409);
+        if (code === "42501") return json({ error: "ACCOUNT_OR_OPERATION_RESTRICTED" }, 403);
+        if (code === "P0002") return json({ error: "ACCOUNT_WALLET_OR_DESTINATION_NOT_FOUND" }, 404);
+        if (code === "22023") return json({ error: "INVALID_OR_INSUFFICIENT_REQUEST" }, 400);
+        return json({ error: "LEDGER_REQUEST_UNAVAILABLE" }, 503);
+      }
+    }
+
+
+    // Admin Vault entitlement lifecycle: allowlist + role permission + administrator PIN.
+    if ((url.pathname === "/api/bank/admin/vault-entitlements" && request.method === "POST") ||
+        (/^\/api\/bank\/admin\/vault-entitlements\/[^/]+$/.test(url.pathname) && request.method === "DELETE")) {
+      const claims = await verifyClerkSession(request,env);
+      if (!claims?.sub) return json({error:"UNAUTHENTICATED"},401);
+      let auth;
+      try { auth=await getAdminAuthorization(claims.sub,env); } catch { return json({error:"ADMIN_IDENTITY_UNAVAILABLE"},503); }
+      if (!auth || !adminHasPermission(auth,"admin:vault:write")) return json({error:"ADMIN_PERMISSION_DENIED"},403);
+      let body: Record<string,unknown>={};
+      try { body=await request.json() as Record<string,unknown>; } catch { return json({error:"INVALID_JSON"},400); }
+      const grant=request.method==="POST";
+      const allowed=grant?["userId","reason","expiresAt","transactionPin"]:["reason","transactionPin"];
+      if (Object.keys(body).some(k=>!allowed.includes(k)) ||
+          (grant && (typeof body.userId!=="string" || body.userId.length<1 || body.userId.length>128)) ||
+          typeof body.reason!=="string" || body.reason.trim().length<10 || body.reason.trim().length>500 ||
+          typeof body.transactionPin!=="string" || !/^\d{6}$/.test(body.transactionPin) ||
+          (grant && body.expiresAt!=null && (typeof body.expiresAt!=="string" || !Number.isFinite(Date.parse(body.expiresAt))))) {
+        return json({error:"INVALID_VAULT_ENTITLEMENT_REQUEST"},400);
+      }
+      const pin=await verifyAdminActorTransactionPin(env,claims.sub,body.transactionPin);
+      if (pin==="locked") return json({error:"PIN_LOCKED"},429);
+      if (pin==="invalid") return json({error:"TRANSACTION_PIN_INCORRECT"},403);
+      if (pin!=="valid") return json({error:"ADMIN_TRANSACTION_PIN_NOT_CONFIGURED"},409);
+      let target=grant?String(body.userId):decodeURIComponent(url.pathname.split("/").pop()??"");
+      if (!target || target.length>128 || target.includes("/")) return json({error:"INVALID_CUSTOMER_ID"},400);
+      const expiry=grant && typeof body.expiresAt==="string"?new Date(body.expiresAt):null;
+      if (expiry && expiry.getTime()<=Date.now()) return json({error:"INVALID_EXPIRY"},400);
+      if (!env.DB) return json({error:"DATABASE_UNAVAILABLE"},503);
+      const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
+      let tx=false;
+      try {
+        await db.connect(); await db.query("BEGIN"); tx=true; await db.query("SET LOCAL ROLE dutstar_admin_write");
+        const r=await db.query<{payload:unknown}>(grant
+          ?"SELECT private.dutstar_admin_vault_entitlement_grant_v1($1,$2,$3,$4::timestamptz) payload"
+          :"SELECT private.dutstar_admin_vault_entitlement_revoke_v1($1,$2,$3) payload",
+          grant?[claims.sub,target,body.reason.trim(),expiry?.toISOString()??null]:[claims.sub,target,body.reason.trim()]);
+        await db.query("COMMIT"); tx=false; return json(r.rows[0]?.payload??{},grant?201:200);
+      } catch(e) {
+        if(tx)try{await db.query("ROLLBACK")}catch{}
+        const code=typeof e==="object"&&e!==null&&"code"in e?String((e as {code?:unknown}).code):"";
+        if(code==="P0002")return json({error:grant?"CUSTOMER_NOT_FOUND":"VAULT_ENTITLEMENT_NOT_FOUND"},404);
+        return json({error:"VAULT_ENTITLEMENT_UPDATE_UNAVAILABLE"},503);
+      } finally { try{await db.end()}catch{} }
+    }
+
+    // R2 Vault files: encrypted client-side, private bucket, owner-checked metadata,
+    // live Vault session required for listing, upload, download and deletion.
+    const vf="/api/bank/vault/files";
+    if(url.pathname===vf || url.pathname.startsWith(vf+"/")){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      const token=vaultSessionCredential(request);
+      if(!token || !(await hasActiveVaultSession(env,claims.sub,token)))return json({error:"VAULT_SESSION_INVALID_OR_EXPIRED"},423);
+      if(!env.PRIVATE_FILES)return json({error:"PRIVATE_FILE_STORAGE_UNAVAILABLE"},503);
+      const bucket=env.PRIVATE_FILES as unknown as {
+        put(key:string,value:ArrayBuffer,options?:Record<string,unknown>):Promise<unknown>;
+        get(key:string):Promise<{body:ReadableStream}|null>; delete(key:string):Promise<void>;
+      };
+      if(vf===url.pathname && request.method==="GET"){
+        try{
+          const rows=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+            "SELECT id,file_name AS \"fileName\",size_bytes AS \"sizeBytes\",sha256,created_at AS \"createdAt\" FROM public.bank_vault_private_files WHERE user_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100",[claims.sub])).rows);
+          return json({files:rows});
+        }catch{return json({error:"VAULT_FILES_UNAVAILABLE"},503);}
+      }
+      if(vf===url.pathname && request.method==="POST"){
+        const name=(request.headers.get("x-vault-file-name")??"").replace(/[\\/\\\u0000-\\u001f]/g,"").trim().slice(0,160);
+        const size=Number(request.headers.get("content-length")??"0");
+        if(!name || name==="." || name===".." || request.headers.get("x-vault-encrypted")!=="v1" ||
+           request.headers.get("content-type")!=="application/octet-stream" || !Number.isInteger(size)||size<1||size>10485760)
+          return json({error:"INVALID_ENCRYPTED_FILE_UPLOAD"},400);
+        let bytes:ArrayBuffer;
+        try{bytes=await request.arrayBuffer()}catch{return json({error:"INVALID_FILE_BODY"},400);}
+        if(bytes.byteLength!==size)return json({error:"FILE_SIZE_MISMATCH"},400);
+        const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        const sha=Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("");
+        const id=crypto.randomUUID(),key=claims.sub+"/"+id;
+        try{
+          await bucket.put(key,bytes,{httpMetadata:{contentType:"application/octet-stream",cacheControl:"private, no-store"},customMetadata:{owner:claims.sub,encrypted:"v1"}});
+          try{await withCustomerWrite(env,claims.sub,async c=>{await c.query(
+            "INSERT INTO public.bank_vault_private_files(id,user_id,file_name,mime_type,size_bytes,object_key,sha256) VALUES($1,$2,$3,'application/octet-stream',$4,$5,$6)",
+            [id,claims.sub,name,size,key,sha]);});}
+          catch(e){try{await bucket.delete(key)}catch{} throw e;}
+          return json({id,fileName:name,sizeBytes:size,sha256:sha,encrypted:true},201);
+        }catch{return json({error:"VAULT_FILE_UPLOAD_FAILED"},503);}
+      }
+      const m=url.pathname.match(/^\/api\/bank\/vault\/files\/([0-9a-f-]{36})(?:\/(content))?$/i);
+      if(!m)return json({error:"INVALID_FILE_ID"},400);
+      try{
+        const row=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+          "SELECT id,file_name,size_bytes,object_key,sha256 FROM public.bank_vault_private_files WHERE id=$1::uuid AND user_id=$2 AND deleted_at IS NULL LIMIT 1",[m[1],claims.sub])).rows[0]??null);
+        if(!row)return json({error:"VAULT_FILE_NOT_FOUND"},404);
+        if(request.method==="GET"&&!m[2])return json({id:row.id,fileName:row.file_name,sizeBytes:row.size_bytes,sha256:row.sha256,encrypted:true,mimeType:"application/octet-stream"});
+        if(request.method==="GET"&&m[2]){
+          const obj=await bucket.get(String(row.object_key)); if(!obj)return json({error:"VAULT_FILE_CONTENT_NOT_FOUND"},404);
+          return new Response(obj.body,{headers:{"content-type":"application/octet-stream","cache-control":"no-store","x-content-type-options":"nosniff","content-disposition":'attachment; filename="vault-file.bin"'}});
+        }
+        if(request.method==="DELETE"&&!m[2]){
+          await bucket.delete(String(row.object_key));
+          await withCustomerWrite(env,claims.sub,async c=>{await c.query("UPDATE public.bank_vault_private_files SET deleted_at=now() WHERE id=$1::uuid AND user_id=$2 AND deleted_at IS NULL",[m[1],claims.sub]);});
+          return json({deleted:true});
+        }
+        return json({error:"METHOD_NOT_ALLOWED"},405);
+      }catch{return json({error:"VAULT_FILE_OPERATION_FAILED"},503);}
+    }
+
+
+    // Advanced Vault receipt/email appearance settings. The settings only affect
+    // customer-facing templates; they cannot change sender domains or delivery credentials.
+    if(url.pathname==="/api/bank/vault/email-settings" && (request.method==="GET"||request.method==="PATCH")){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      const token=vaultSessionCredential(request);
+      if(!token||!(await hasActiveVaultSession(env,claims.sub,token)))return json({error:"VAULT_SESSION_INVALID_OR_EXPIRED"},423);
+      if(request.method==="GET"){
+        try{
+          const row=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+            "SELECT sender_name,brand_color,receipt_footer,include_reference,include_wallet_label,updated_at FROM public.bank_vault_email_settings WHERE user_id=$1",[claims.sub])).rows[0]??null);
+          return json(row?{senderName:row.sender_name,brandColor:row.brand_color,receiptFooter:row.receipt_footer,includeReference:row.include_reference,includeWalletLabel:row.include_wallet_label,updatedAt:row.updated_at}:{senderName:"DUTSTAR",brandColor:"#6d28d9",receiptFooter:"",includeReference:true,includeWalletLabel:true});
+        }catch{return json({error:"VAULT_EMAIL_SETTINGS_UNAVAILABLE"},503);}
+      }
+      let body:Record<string,unknown>;
+      try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
+      const keys=["senderName","brandColor","receiptFooter","includeReference","includeWalletLabel"];
+      if(!Object.keys(body).length||Object.keys(body).some(k=>!keys.includes(k))||
+        (body.senderName!==undefined&&(typeof body.senderName!=="string"||body.senderName.trim().length<1||body.senderName.trim().length>60))||
+        (body.brandColor!==undefined&&(typeof body.brandColor!=="string"||!/^#[0-9a-fA-F]{6}$/.test(body.brandColor)))||
+        (body.receiptFooter!==undefined&&(typeof body.receiptFooter!=="string"||body.receiptFooter.length>300))||
+        (body.includeReference!==undefined&&typeof body.includeReference!=="boolean")||
+        (body.includeWalletLabel!==undefined&&typeof body.includeWalletLabel!=="boolean"))
+        return json({error:"INVALID_VAULT_EMAIL_SETTINGS"},400);
+      try{
+        await withCustomerWrite(env,claims.sub,async c=>{await c.query(
+          "INSERT INTO public.bank_vault_email_settings(user_id,sender_name,brand_color,receipt_footer,include_reference,include_wallet_label,updated_at) VALUES($1,coalesce($2,'DUTSTAR'),coalesce($3,'#6d28d9'),coalesce($4,''),coalesce($5,true),coalesce($6,true),now()) ON CONFLICT(user_id) DO UPDATE SET sender_name=coalesce($2,bank_vault_email_settings.sender_name),brand_color=coalesce($3,bank_vault_email_settings.brand_color),receipt_footer=coalesce($4,bank_vault_email_settings.receipt_footer),include_reference=coalesce($5,bank_vault_email_settings.include_reference),include_wallet_label=coalesce($6,bank_vault_email_settings.include_wallet_label),updated_at=now()",
+          [claims.sub,typeof body.senderName==="string"?body.senderName.trim():null,typeof body.brandColor==="string"?body.brandColor:null,typeof body.receiptFooter==="string"?body.receiptFooter:null,typeof body.includeReference==="boolean"?body.includeReference:null,typeof body.includeWalletLabel==="boolean"?body.includeWalletLabel:null]);});
+        return json({updated:true});
+      }catch{return json({error:"VAULT_EMAIL_SETTINGS_UPDATE_FAILED"},503);}
+    }
+
+
+    // Push subscription lifecycle stores endpoint/key material encrypted at rest.
+    if(url.pathname==="/api/bank/push/subscriptions" && (request.method==="GET"||request.method==="POST")){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      if(request.method==="GET"){
+        try{const rows=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+          "SELECT id,device_label AS \"deviceLabel\",created_at AS \"createdAt\",last_used_at AS \"lastUsedAt\" FROM public.bank_push_subscriptions WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30",[claims.sub])).rows);
+          return json({subscriptions:rows,deliveryConfigured:Boolean(env.PUSH_VAPID_PUBLIC_KEY&&env.PUSH_VAPID_PRIVATE_KEY&&env.PUSH_VAPID_SUBJECT)});
+        }catch{return json({error:"PUSH_SUBSCRIPTIONS_UNAVAILABLE"},503);}
+      }
+      let body:Record<string,unknown>;
+      try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
+      if(Object.keys(body).some(k=>!["endpoint","keys","deviceLabel"].includes(k))||
+        typeof body.endpoint!=="string"||body.endpoint.length>2048||
+        typeof body.keys!=="object"||body.keys===null||Array.isArray(body.keys)||
+        typeof (body.keys as Record<string,unknown>).p256dh!=="string"||
+        typeof (body.keys as Record<string,unknown>).auth!=="string"||
+        (body.deviceLabel!==undefined&&(typeof body.deviceLabel!=="string"||body.deviceLabel.trim().length>80)))
+        return json({error:"INVALID_PUSH_SUBSCRIPTION"},400);
+      let endpoint:URL;
+      try{endpoint=new URL(body.endpoint)}catch{return json({error:"INVALID_PUSH_ENDPOINT"},400);}
+      const keys=body.keys as {p256dh:string;auth:string};
+      if(endpoint.protocol!=="https:"||!/^[A-Za-z0-9_-]{80,100}$/.test(keys.p256dh)||
+        !/^[A-Za-z0-9_-]{20,30}$/.test(keys.auth))return json({error:"INVALID_PUSH_SUBSCRIPTION"},400);
+      try{
+        const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(endpoint.href)));
+        const hash=Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+        const encrypted=await encryptPushSubscription(claims.sub,hash,JSON.stringify({endpoint:endpoint.href,keys}),env);
+        const id=crypto.randomUUID(),label=typeof body.deviceLabel==="string"&&body.deviceLabel.trim()?body.deviceLabel.trim():"This device";
+        await withCustomerWrite(env,claims.sub,async c=>{await c.query(
+          "INSERT INTO public.bank_push_subscriptions(id,user_id,endpoint_hash,encrypted_subscription,device_label) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id,endpoint_hash) DO UPDATE SET encrypted_subscription=excluded.encrypted_subscription,device_label=excluded.device_label,last_used_at=now()",
+          [id,claims.sub,hash,encrypted,label]);});
+        return json({registered:true,deliveryConfigured:Boolean(env.PUSH_VAPID_PUBLIC_KEY&&env.PUSH_VAPID_PRIVATE_KEY&&env.PUSH_VAPID_SUBJECT)},201);
+      }catch{return json({error:"PUSH_SUBSCRIPTION_SAVE_FAILED"},503);}
+    }
+    const pushDelete=url.pathname.match(/^\/api\/bank\/push\/subscriptions\/([0-9a-f-]{36})$/i);
+    if(pushDelete&&request.method==="DELETE"){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      try{const result=await withCustomerWrite(env,claims.sub,async c=>c.query("DELETE FROM public.bank_push_subscriptions WHERE id=$1::uuid AND user_id=$2",[pushDelete[1],claims.sub]));
+        if(!result.rowCount)return json({error:"PUSH_SUBSCRIPTION_NOT_FOUND"},404);return json({deleted:true});
+      }catch{return json({error:"PUSH_SUBSCRIPTION_DELETE_FAILED"},503);}
+    }
+    if(url.pathname==="/api/bank/push/test"&&request.method==="POST"){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      if(!env.PUSH_VAPID_PUBLIC_KEY||!env.PUSH_VAPID_PRIVATE_KEY||!env.PUSH_VAPID_SUBJECT)return json({error:"PUSH_DELIVERY_NOT_CONFIGURED"},503);
+      try{
+        const subscriptions=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+          "SELECT id,endpoint_hash,encrypted_subscription FROM public.bank_push_subscriptions WHERE user_id=$1 LIMIT 30",[claims.sub])).rows);
+        if(!subscriptions.length)return json({error:"NO_PUSH_SUBSCRIPTIONS"},404);
+        let delivered=0,expired=0;
+        for(const sub of subscriptions){
+          try{
+            const payload=JSON.parse(await decryptPushSubscription(claims.sub,String(sub.endpoint_hash),String(sub.encrypted_subscription),env)) as {endpoint:string};
+            const status=await sendPushWakeup(payload.endpoint,env);
+            if(status>=200&&status<300){delivered++;await withCustomerWrite(env,claims.sub,async c=>{await c.query("UPDATE public.bank_push_subscriptions SET last_used_at=now() WHERE id=$1",[sub.id]);});}
+            else if(status===404||status===410){expired++;await withCustomerWrite(env,claims.sub,async c=>{await c.query("DELETE FROM public.bank_push_subscriptions WHERE id=$1 AND user_id=$2",[sub.id,claims.sub]);});}
+          }catch(error){if(error instanceof Error&&error.message==="PUSH_DELIVERY_NOT_CONFIGURED")throw error;}
+        }
+        return json({delivered,expired,total:subscriptions.length,delivery:"empty-payload-wakeup"});
+      }catch(error){return json({error:error instanceof Error&&error.message==="PUSH_DELIVERY_NOT_CONFIGURED"?"PUSH_DELIVERY_NOT_CONFIGURED":"PUSH_DELIVERY_FAILED"},503);}
+    }
+
+
+    // Customer, wallet and transaction administration mutations. Each request
+    // is allowlist/role gated, requires the admin's transaction PIN, and calls
+    // one fixed-purpose audited SQL capability under dutstar_admin_write.
+
+    // Administrator financial operations and account-recovery handoffs.
+    const adminFinanceMatch=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(process|funding-review)$/i);
+    const adminPinResetMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/transaction-pin\/reset$/);
+    const adminFundingCreateMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/funding$/);
+    const adminPasswordResetMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/password-reset$/);
+    const adminCurrencyPreview=url.pathname==="/api/bank/admin/wallet-currency-migration/preview"&&request.method==="GET";
+    const adminCurrencyConvert=url.pathname==="/api/bank/admin/wallet-currency-migration"&&request.method==="POST";
+    const adminTransactionCorrection=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i)&&request.method==="PATCH";
+    const adminTransactionReverseMatch=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/reverse$/i)&&request.method==="POST";
+    if((adminFinanceMatch&&request.method==="POST")||adminPinResetMatch&&request.method==="POST"||adminFundingCreateMatch&&request.method==="POST"||adminPasswordResetMatch&&request.method==="POST"||adminCurrencyPreview||adminCurrencyConvert||adminTransactionCorrection||adminTransactionReverseMatch){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      let authorization;
+      try{authorization=await getAdminAuthorization(claims.sub,env)}catch{return json({error:"ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE"},503);}
+      if(!authorization)return json({error:"ADMIN_ACCESS_DENIED"},403);
+      const needed=adminFinanceMatch?(adminFinanceMatch[2]==="funding-review"?"admin:funding:review":"admin:transactions:write")
+        :adminFundingCreateMatch?"admin:funding:review":adminPinResetMatch||adminPasswordResetMatch?"admin:customers:write"
+        :adminCurrencyPreview||adminCurrencyConvert?"admin:accounts:write":"admin:transactions:write";
+      if(!adminHasPermission(authorization,needed))return json({error:"ADMIN_PERMISSION_DENIED"},403);
+      if(!env.DB)return json({error:"DATABASE_UNAVAILABLE"},503);
+      const body=(!adminCurrencyPreview)?await request.clone().json().catch(()=>null):null;
+      if(!adminCurrencyPreview&&(!body||typeof body!=="object"||Array.isArray(body)))return json({error:"INVALID_JSON"},400);
+      const b=(body??{}) as Record<string,unknown>;
+      const target=adminFinanceMatch?adminFinanceMatch[1]:adminPinResetMatch?decodeURIComponent(adminPinResetMatch[1]):adminFundingCreateMatch?decodeURIComponent(adminFundingCreateMatch[1]):adminPasswordResetMatch?decodeURIComponent(adminPasswordResetMatch[1]):adminTransactionCorrection?adminTransactionCorrection[1]:adminTransactionReverseMatch?adminTransactionReverseMatch[1]:null;
+      if(target&&(!target||target.length>128||target.includes("/")||((adminFinanceMatch||adminTransactionCorrection)&&! /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target))))return json({error:"INVALID_TARGET_ID"},400);
+      if(adminPasswordResetMatch&&target===claims.sub)return json({error:"USE_SELF_SERVICE_PASSWORD_RECOVERY"},400);
+      if(adminPasswordResetMatch&&b.confirmed!==true)return json({error:"CONFIRM_PASSWORD_RESET"},400);
+      const needsPin=!adminPasswordResetMatch&&!adminCurrencyPreview;
+      if(needsPin){
+        if(typeof b.transactionPin!=="string"||!/^\d{6}$/.test(b.transactionPin))return json({error:"TRANSACTION_PIN_REQUIRED"},400);
+        const pin=await verifyAdminActorTransactionPin(env,claims.sub,b.transactionPin);
+        if(pin==="locked")return json({error:"PIN_LOCKED"},429);
+        if(pin==="invalid")return json({error:"TRANSACTION_PIN_INCORRECT"},403);
+        if(pin!=="valid")return json({error:"ADMIN_TRANSACTION_PIN_NOT_CONFIGURED"},409);
+      }
+      const reason=typeof b.reason==="string"?b.reason.trim():"";
+      if(!adminCurrencyPreview&&(!reason||reason.length<8||reason.length>500))return json({error:"ADMIN_REASON_REQUIRED"},400);
+      const invoke=async(action:string,id:string|null,payload:Record<string,unknown>)=>{
+        const db=new Client({connectionString:env.DB!.connectionString,connectionTimeoutMillis:5000,query_timeout:15000});
+        let tx=false;
+        try{
+          await db.connect();await db.query("BEGIN");tx=true;await db.query("SET LOCAL ROLE dutstar_admin_write");
+          const r=await db.query<{payload:unknown}>("SELECT private.dutstar_admin_finance_mutation_v1($1,$2,$3::uuid,$4::jsonb) payload",[action,claims.sub,id,JSON.stringify(payload)]);
+          await db.query("COMMIT");tx=false;return r.rows[0]?.payload??{success:true};
+        }catch(e){
+          if(tx)try{await db.query("ROLLBACK")}catch{}
+          const c=typeof e==="object"&&e!==null&&"code"in e?String((e as {code?:unknown}).code):"";
+          if(c==="P0002")throw new Error("NOT_FOUND");
+          if(c==="22023"||c==="22007")throw new Error("INVALID");
+          if(c==="42501")throw new Error("RESTRICTED");
+          if(c==="55000"||c==="23505"||c==="40001")throw new Error("CONFLICT");
+          throw new Error("UNAVAILABLE");
+        }finally{try{await db.end()}catch{}}
+      };
+      if(adminFinanceMatch){
+        try{return json(await invoke(adminFinanceMatch[2]==="process"?"process_transfer":"review_funding",adminFinanceMatch[1],{reason,decision:b.decision}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"TRANSACTION_NOT_FOUND":m==="INVALID"?"INVALID_FINANCE_REQUEST":m==="RESTRICTED"?"FINANCE_OPERATION_RESTRICTED":m==="CONFLICT"?"FINANCE_OPERATION_CONFLICT":"FINANCE_OPERATION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
+      }
+      if(adminPinResetMatch){
+        try{return json(await invoke("reset_pin",null,{userId:target,reason}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"CUSTOMER_NOT_FOUND":m==="INVALID"?"INVALID_PIN_RESET":m==="RESTRICTED"?"RESET_NOT_ALLOWED":"PIN_RESET_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:503);}
+      }
+      if(adminPasswordResetMatch){
+        if(!env.CLERK_SECRET_KEY)return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);
+        const headers={Authorization:"Bearer "+env.CLERK_SECRET_KEY,"Content-Type":"application/json"};
+        const base="https://api.clerk.com/v1";
+        try{
+          const userResponse=await fetch(base+"/users/"+encodeURIComponent(target!),{headers});
+          if(!userResponse.ok)return json({error:userResponse.status===404?"CUSTOMER_NOT_FOUND":"CLERK_RECOVERY_UNAVAILABLE"},userResponse.status===404?404:503);
+          const identity=await userResponse.json() as {email_addresses?:Array<{id:string;email_address:string;verification?:{status:string}}>;primary_email_address_id?:string;public_metadata?:Record<string,unknown>};
+          const primary=identity.email_addresses?.find(x=>x.id===identity.primary_email_address_id);
+          if(!primary||primary.verification?.status!=="verified")return json({error:"VERIFIED_PRIMARY_EMAIL_REQUIRED"},409);
+          const requestedAt=new Date().toISOString();
+          const metadata={...(identity.public_metadata??{}),globusPasswordResetRequiredAt:requestedAt,dutstarPasswordResetRequiredAt:requestedAt};
+          const update=await fetch(base+"/users/"+encodeURIComponent(target!)+"/metadata",{method:"PATCH",headers,body:JSON.stringify({public_metadata:metadata})});
+          if(!update.ok)return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);
+          const sessionsResponse=await fetch(base+"/sessions?user_id="+encodeURIComponent(target!)+"&status=active&limit=100",{headers});
+          if(sessionsResponse.ok){
+            const sessionData=await sessionsResponse.json() as {data?:Array<{id:string}>};
+            for(const session of sessionData.data??[])await fetch(base+"/sessions/"+encodeURIComponent(session.id)+"/revoke",{method:"POST",headers}).catch(()=>null);
+          }
+          const audit=await invoke("password_reset_audit",null,{userId:target,reason});
+          return json({recoveryRequested:true,customerId:target,delivery:"Use Clerk's configured password recovery flow; no password was set by the administrator.",audit});
+        }catch{return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);}
+      }
+      if(adminTransactionReverseMatch){
+        try{return json(await invoke("reverse_transaction",adminTransactionReverseMatch[1],{reason}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"TRANSACTION_NOT_FOUND":m==="INVALID"?"INVALID_REVERSAL":m==="RESTRICTED"?"REVERSAL_NOT_ALLOWED":m==="CONFLICT"?"REVERSAL_CONFLICT":"TRANSACTION_REVERSAL_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
+      }
+      if(adminFundingCreateMatch&&request.method==="POST"){
+        if(typeof b.direction!=="string"||!["credit","debit"].includes(b.direction)||typeof b.currency!=="string"||!["USD","EUR","GBP","NGN","CAD","AUD"].includes(b.currency)||typeof b.amountMinor!=="string"||!/^[1-9][0-9]{0,17}$/.test(b.amountMinor)||typeof b.idempotencyKey!=="string"||!/^[A-Za-z0-9._:-]{8,100}$/.test(b.idempotencyKey)||typeof b.senderName!=="string"||!b.senderName.trim()||b.senderName.length>120||typeof b.description!=="string"||!b.description.trim()||b.description.length>240||(b.internalReference!==undefined&&b.internalReference!==null&&(typeof b.internalReference!=="string"||b.internalReference.length>120)))return json({error:"INVALID_FUNDING_REQUEST"},400);
+        try{return json(await invoke("create_funding_request",null,{userId:target,direction:b.direction,currency:b.currency,amountMinor:b.amountMinor,idempotencyKey:b.idempotencyKey,senderName:b.senderName.trim(),description:b.description.trim(),internalReference:b.internalReference??null,reason}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"CUSTOMER_NOT_FOUND":m==="INVALID"?"INVALID_FUNDING_REQUEST":m==="RESTRICTED"?"FUNDING_RESTRICTED":m==="CONFLICT"?"FUNDING_CONFLICT":"FUNDING_REQUEST_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
+      }
+      if(adminTransactionCorrection){
+        if((b.transactionDate!==undefined&&b.transactionDate!==null&&b.transactionDate!==""&&(typeof b.transactionDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.transactionDate)||Number.isNaN(Date.parse(b.transactionDate+"T00:00:00Z"))))||
+           (b.description!==undefined&&typeof b.description!=="string")||(b.adminNotes!==undefined&&b.adminNotes!==null&&typeof b.adminNotes!=="string"))return json({error:"INVALID_CORRECTION_FIELDS"},400);
+        try{return json(await invoke("correct_transaction",target,{reason,transactionDate:b.transactionDate,description:b.description,adminNotes:b.adminNotes}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"TRANSACTION_NOT_FOUND":m==="INVALID"?"INVALID_CORRECTION":m==="CONFLICT"?"POSTED_TRANSACTION_IMMUTABLE":"TRANSACTION_CORRECTION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="CONFLICT"?409:503);}
+      }
+      // The preview and conversion use the same live public FX provider. A
+      // second rate lookup is required at confirmation to reject stale quotes.
+
+      if(adminCurrencyConvert&&Array.isArray(b.conversions)){
+        const conversions=b.conversions as Array<Record<string,unknown>>;
+        if(conversions.length<1||conversions.length>25)return json({error:"CONVERSIONS_MUST_CONTAIN_1_TO_25_WALLETS"},400);
+        const ids=conversions.map(x=>x.walletId);
+        if(ids.some(x=>typeof x!=="string"||!/^[0-9a-f-]{36}$/i.test(x))||new Set(ids).size!==ids.length)return json({error:"INVALID_OR_DUPLICATE_WALLET_ID"},400);
+        const toMinor=(value:unknown):string|null=>{
+          if(typeof value!=="string"&&typeof value!=="number")return null;
+          const raw=String(value).trim();
+          if(!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(raw))return null;
+          const clean=raw.replace(/,/g,""),parts=clean.split(".");
+          return (BigInt(parts[0])*100n+BigInt((parts[1]??"").padEnd(2,"0")||"0")).toString();
+        };
+        const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:20000});
+        let tx=false;
+        try{
+          await db.connect();
+          const q=await db.query("SELECT w.id,w.user_id,w.currency,w.status,u.account_status,coalesce(sum(CASE WHEN l.side='credit' THEN l.amount_minor ELSE -l.amount_minor END),0)::text balance_minor,(SELECT EXISTS(SELECT 1 FROM public.bank_transactions t WHERE t.status='pending' AND (t.from_wallet_id=w.id OR t.to_wallet_id=w.id))) has_pending,(SELECT EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=w.user_id AND (r.wallet_id IS NULL OR r.wallet_id=w.id) AND r.status='active' AND r.effective_at<=now() AND (r.expires_at IS NULL OR r.expires_at>now()))) has_restriction FROM public.bank_wallets w JOIN public.bank_users u ON u.id=w.user_id LEFT JOIN public.bank_ledger_entries l ON l.wallet_id=w.id WHERE w.id=ANY($1::uuid[]) GROUP BY w.id,u.account_status",[ids]);
+          const byId=new Map(q.rows.map((row:any)=>[row.id,row]));
+          const prepared:Array<{id:string;balance:string;rate:number;currency:string;key:string}>=[];
+          const rateCache=new Map<string,number>();
+          for(const item of conversions){
+            const wallet=byId.get(item.walletId) as any;
+            if(!wallet||wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n||wallet.has_pending||wallet.has_restriction)return json({error:"ONE_OR_MORE_WALLETS_NOT_ELIGIBLE",walletId:item.walletId},409);
+            const expected=typeof item.expectedBalanceMinor==="string"&&/^\d{1,18}$/.test(item.expectedBalanceMinor)?item.expectedBalanceMinor:toMinor(item.sourceAmount);
+            const providedRate=Number(item.exchangeRate);
+            if(!expected||expected!==wallet.balance_minor||!Number.isFinite(providedRate)||providedRate<=0)return json({error:"BALANCE_OR_RATE_INVALID_REFRESH_PREVIEW",walletId:item.walletId},409);
+            let rate=rateCache.get(wallet.currency);
+            if(rate===undefined){
+              const response=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));
+              if(!response.ok)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+              const data=await response.json() as {result?:string;time_last_update_unix?:number;rates?:Record<string,number>};
+              rate=data.rates?.USD;
+              if(data.result!=="success"||typeof rate!=="number"||!Number.isFinite(rate)||rate<=0||!data.time_last_update_unix||Date.now()/1000-data.time_last_update_unix>7*86400)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+              rateCache.set(wallet.currency,rate);
+            }
+            if(Math.abs(rate-providedRate)>Math.max(rate*0.0005,0.00000001))return json({error:"EXCHANGE_RATE_CHANGED_REFRESH_PREVIEW",walletId:item.walletId},409);
+            prepared.push({id:item.walletId as string,balance:expected,rate,currency:wallet.currency,key:"fxmig-"+(item.walletId as string)});
+          }
+          await db.query("BEGIN");tx=true;await db.query("SET LOCAL ROLE dutstar_admin_write");
+          const results=[];
+          for(const item of prepared){
+            const payload={walletId:item.id,expectedBalanceMinor:item.balance,rate:String(item.rate),idempotencyKey:item.key,reason};
+            const result=await db.query<{payload:unknown}>("SELECT private.dutstar_admin_finance_mutation_v1('convert_wallet',$1,NULL,$2::jsonb) payload",[claims.sub,JSON.stringify(payload)]);
+            results.push(result.rows[0]?.payload);
+          }
+          await db.query("COMMIT");tx=false;return json({converted:results.length,results});
+        }catch(error){
+          if(tx)try{await db.query("ROLLBACK")}catch{}
+          const c=typeof error==="object"&&error!==null&&"code"in error?String((error as {code?:unknown}).code):"";
+          if(c==="22023"||c==="22007")return json({error:"INVALID_CONVERSION_REQUEST"},400);
+          if(c==="42501")return json({error:"CONVERSION_RESTRICTED"},403);
+          if(c==="55000"||c==="23505"||c==="40001")return json({error:"CONVERSION_CONFLICT_REFRESH_PREVIEW"},409);
+          return json({error:"CURRENCY_CONVERSION_UNAVAILABLE"},503);
+        }finally{try{await db.end()}catch{}}
+      }
+      const walletId=adminCurrencyPreview?url.searchParams.get("walletId"):b.walletId;
+      if(typeof walletId!=="string"||!/^[0-9a-f-]{36}$/i.test(walletId))return json({error:"VALID_WALLET_ID_REQUIRED"},400);
+      const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
+      let wallet;
+      try{await db.connect();const q=await db.query("SELECT w.id,w.user_id,w.currency,w.status,u.account_status,coalesce(sum(CASE WHEN l.side='credit' THEN l.amount_minor ELSE -l.amount_minor END),0)::text balance_minor,(SELECT EXISTS(SELECT 1 FROM public.bank_transactions t WHERE t.status='pending' AND (t.from_wallet_id=w.id OR t.to_wallet_id=w.id))) has_pending,(SELECT EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=w.user_id AND (r.wallet_id IS NULL OR r.wallet_id=w.id) AND r.status='active' AND r.effective_at<=now() AND (r.expires_at IS NULL OR r.expires_at>now()))) has_restriction FROM public.bank_wallets w JOIN public.bank_users u ON u.id=w.user_id LEFT JOIN public.bank_ledger_entries l ON l.wallet_id=w.id WHERE w.id=$1 GROUP BY w.id,u.account_status",[walletId]);wallet=q.rows[0];}
+      catch{return json({error:"CURRENCY_MIGRATION_PREVIEW_UNAVAILABLE"},503);}finally{try{await db.end()}catch{}}
+      if(!wallet)return json({error:"WALLET_NOT_FOUND"},404);
+      if(wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n||wallet.has_pending||wallet.has_restriction)return json({error:"WALLET_NOT_ELIGIBLE"},409);
+      let quote:unknown;
+      try{const rateResponse=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));if(!rateResponse.ok)throw new Error("rate");quote=await rateResponse.json();}
+      catch{return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);}
+      const rateData=quote as {result?:string;time_last_update_unix?:number;rates?:Record<string,number>};
+      const rate=rateData.rates?.USD;
+      if(rateData.result!=="success"||typeof rate!=="number"||!Number.isFinite(rate)||rate<=0||!rateData.time_last_update_unix||Date.now()/1000-rateData.time_last_update_unix>7*86400)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+      if(adminCurrencyPreview)return json({walletId:wallet.id,currency:wallet.currency,sourceBalanceMinor:wallet.balance_minor,targetCurrency:"USD",exchangeRate:rate,rateUpdatedAt:rateData.time_last_update_unix?new Date(rateData.time_last_update_unix*1000).toISOString():null,requiresTransactionPin:true,confirmEndpoint:"POST /api/bank/admin/wallet-currency-migration"});
+      if(typeof b.expectedBalanceMinor!=="string"||!/^\d{1,18}$/.test(b.expectedBalanceMinor)||typeof b.exchangeRate!=="number"||!Number.isFinite(b.exchangeRate)||typeof b.idempotencyKey!=="string"||!/^[A-Za-z0-9._:-]{8,100}$/.test(b.idempotencyKey))return json({error:"INVALID_CONVERSION_CONFIRMATION"},400);
+      if(wallet.balance_minor!==b.expectedBalanceMinor||Math.abs(rate-b.exchangeRate)>Math.max(rate*0.0005,0.00000001))return json({error:"BALANCE_OR_RATE_CHANGED_REFRESH_PREVIEW"},409);
+      try{return json(await invoke("convert_wallet",null,{walletId,expectedBalanceMinor:b.expectedBalanceMinor,rate:String(rate),idempotencyKey:b.idempotencyKey,reason}));}
+      catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"WALLET_NOT_FOUND":m==="INVALID"?"INVALID_CONVERSION":m==="RESTRICTED"?"CONVERSION_RESTRICTED":m==="CONFLICT"?"CONVERSION_CONFLICT":"CURRENCY_CONVERSION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
+    }
+
+    const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)(?:\/(status|profile|account-tier|controls|date))?$/);
+    if(adminMutationMatch && request.method==="PATCH"){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      let authorization;
+      try{authorization=await getAdminAuthorization(claims.sub,env)}catch{return json({error:"ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE"},503);}
+      if(!authorization)return json({error:"ADMIN_ACCESS_DENIED"},403);
+      const [,resource,rawId,matchedOperation]=adminMutationMatch;
+      const operation=resource==="wallets"&&!matchedOperation?"controls":matchedOperation;
+      const action=resource==="users"?(operation==="status"?"customer_status":operation==="profile"?"customer_profile":operation==="account-tier"?"customer_tier":null)
+        :resource==="wallets"&&operation==="controls"?"wallet_controls"
+        :resource==="transactions"&&operation==="status"?"transaction_status"
+        :resource==="transactions"&&operation==="date"?"transaction_date":null;
+      if(!action)return json({error:"ADMIN_ROUTE_NOT_FOUND"},404);
+      const permission=resource==="users"?"admin:customers:write":resource==="wallets"?"admin:accounts:write":"admin:transactions:write";
+      if(!adminHasPermission(authorization,permission))return json({error:"ADMIN_PERMISSION_DENIED"},403);
+      let target:string;
+      try{target=decodeURIComponent(rawId)}catch{return json({error:"INVALID_ADMIN_TARGET_ID"},400);}
+      if(!target||target.length>128||target.includes("/")||((resource==="wallets"||resource==="transactions")&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)))return json({error:"INVALID_ADMIN_TARGET_ID"},400);
+      if(action==="customer_status"&&target===claims.sub)return json({error:"ADMIN_CANNOT_CHANGE_OWN_STATUS"},400);
+      let body:Record<string,unknown>;
+      try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
+      const allowed:Record<string,string[]>={
+        customer_status:["accountStatus","reason","transactionPin"],
+        customer_profile:["firstName","lastName","address","phone","country","cityOfOrigin","dateOfBirth","occupation","reason","transactionPin"],
+        customer_tier:["adminAccountTier","reason","transactionPin"],
+        wallet_controls:["status","transfersEnabled","depositsEnabled","withdrawalsEnabled","reason","transactionPin"],
+        transaction_status:["status","adminNotes","reason","transactionPin"],
+        transaction_date:["transactionDate","adminNotes","reason","transactionPin"],
+      };
+      if(!Object.keys(body).length||Object.keys(body).some(k=>!allowed[action].includes(k))||
+        typeof body.reason!=="string"||body.reason.trim().length<10||body.reason.trim().length>500||
+        typeof body.transactionPin!=="string"||!/^\d{6}$/.test(body.transactionPin))return json({error:"INVALID_ADMIN_MUTATION"},400);
+      const validateText=(key:string,max:number)=>body[key]===undefined||(body[key]===null)||(typeof body[key]==="string"&&body[key].length<=max);
+      if(action==="customer_status"&&!["active","restricted","suspended"].includes(String(body.accountStatus)))return json({error:"INVALID_ACCOUNT_STATUS"},400);
+      if(action==="customer_tier"&&(body.adminAccountTier===undefined||(body.adminAccountTier!==null&&!["standard","silver","gold","bronze"].includes(String(body.adminAccountTier)))))return json({error:"INVALID_ACCOUNT_TIER"},400);
+      if(action==="wallet_controls"&&body.status!==undefined&&!["active","restricted","closed"].includes(String(body.status)))return json({error:"INVALID_WALLET_STATUS"},400);
+      if(action==="wallet_controls"&&["transfersEnabled","depositsEnabled","withdrawalsEnabled"].some(k=>body[k]!==undefined&&typeof body[k]!=="boolean"))return json({error:"INVALID_WALLET_CONTROLS"},400);
+      if(action==="customer_profile"&&["firstName","lastName","address","phone","country","cityOfOrigin","dateOfBirth","occupation"].some(k=>!validateText(k,k==="address"?500:160)))return json({error:"INVALID_PROFILE_FIELDS"},400);
+      if(action==="customer_profile"&&typeof body.address==="string"&&/[\u0000-\u001f\u007f-\u009f]/u.test(body.address))return json({error:"INVALID_PROFILE_ADDRESS"},400);
+      if(action==="customer_profile"&&typeof body.dateOfBirth==="string"&&body.dateOfBirth!==""&&!/^\d{4}-\d{2}-\d{2}$/.test(body.dateOfBirth))return json({error:"INVALID_DATE_OF_BIRTH"},400);
+      if(action==="transaction_status"&&!["pending","completed","failed","rejected","reversed"].includes(String(body.status)))return json({error:"INVALID_TRANSACTION_STATUS"},400);
+      if(["transaction_status","transaction_date"].includes(action)&&!validateText("adminNotes",1000))return json({error:"INVALID_TRANSACTION_NOTES"},400);
+      if(action==="transaction_date"&&body.transactionDate!==null&&body.transactionDate!==""&&typeof body.transactionDate==="string"){
+        const dt=new Date(body.transactionDate+"T00:00:00Z");
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(body.transactionDate)||Number.isNaN(dt.getTime())||dt.toISOString().slice(0,10)!==body.transactionDate)return json({error:"INVALID_TRANSACTION_DATE"},400);
+      }else if(action==="transaction_date"&&body.transactionDate!==undefined&&body.transactionDate!==null&&body.transactionDate!=="")return json({error:"INVALID_TRANSACTION_DATE"},400);
+      const pin=await verifyAdminActorTransactionPin(env,claims.sub,body.transactionPin);
+      if(pin==="locked")return json({error:"PIN_LOCKED"},429);
+      if(pin==="invalid")return json({error:"TRANSACTION_PIN_INCORRECT"},403);
+      if(pin!=="valid")return json({error:"ADMIN_TRANSACTION_PIN_NOT_CONFIGURED"},409);
+      const payload:Record<string,unknown>={reason:body.reason.trim()};
+      for(const key of allowed[action])if(!["reason","transactionPin"].includes(key)&&body[key]!==undefined)payload[key]=body[key];
+      if(action==="transaction_status"||action==="transaction_date")payload.targetUserId=claims.sub;
+      if(!env.DB)return json({error:"DATABASE_UNAVAILABLE"},503);
+      const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
+      let tx=false;
+      try{
+        await db.connect();await db.query("BEGIN");tx=true;await db.query("SET LOCAL ROLE dutstar_admin_write");
+        const result=await db.query<{payload:unknown}>("SELECT private.dutstar_admin_customer_wallet_transaction_mutation_v1($1,$2,$3,$4::jsonb) payload",[action,claims.sub,target,JSON.stringify(payload)]);
+        await db.query("COMMIT");tx=false;return json(result.rows[0]?.payload??{updated:true});
+      }catch(error){
+        if(tx)try{await db.query("ROLLBACK")}catch{}
+        const code=typeof error==="object"&&error!==null&&"code"in error?String((error as {code?:unknown}).code):"";
+        if(code==="P0002")return json({error:"ADMIN_TARGET_NOT_FOUND"},404);
+        if(code==="22023"||code==="22007")return json({error:"INVALID_ADMIN_MUTATION"},400);
+        if(code==="42501")return json({error:"ADMIN_MUTATION_NOT_ALLOWED"},403);
+        if(code==="55000")return json({error:"POSTED_TRANSACTION_HISTORY_IMMUTABLE"},409);
+        return json({error:"ADMIN_MUTATION_UNAVAILABLE"},503);
+      }finally{try{await db.end()}catch{}}
     }
 
     if (url.pathname.startsWith("/api/")) {

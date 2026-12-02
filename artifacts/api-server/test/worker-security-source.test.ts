@@ -34,7 +34,8 @@ test("admin summary and withdrawal queue use the restricted read-only capability
   const firstAdminSlice = workerSource.slice(summaryRoute - 100, catchAll);
   assert.ok(firstAdminSlice.includes("verifyClerkSession(request, env)"));
   assert.ok(firstAdminSlice.includes("getAdminAuthorization(claims.sub, env)"));
-  assert.ok(firstAdminSlice.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(firstAdminSlice.includes('"admin:overview:read"'));
+  assert.ok(firstAdminSlice.includes("requiredPermission"));
   assert.ok(firstAdminSlice.includes("withAdminOverviewRead"));
   assert.ok(firstAdminSlice.includes("INVALID_ADMIN_QUEUE_FILTER"));
   assert.ok(firstAdminSlice.includes("ADMIN_OVERVIEW_UNAVAILABLE"));
@@ -145,7 +146,8 @@ test("exchange-rate Data API migration is opt-in and fails closed without Clerk 
   assert.ok(workerSource.includes('claims.role !== "authenticated"'));
   assert.ok(workerSource.includes('SUPABASE_AUTH_CLAIM_NOT_CONFIGURED'));
   assert.ok(workerSource.includes("fetchExchangeRatesFromSupabase"));
-  const start = workerSource.indexOf('if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true")');
+  const exchangeListStart = workerSource.indexOf('url.pathname === "/api/bank/exchange-rates" && request.method === "GET"');
+  const start = workerSource.indexOf('if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true")', exchangeListStart);
   const end = workerSource.indexOf("// Existing Hyperdrive implementation remains the default rollback path", start);
   assert.ok(start >= 0 && end > start);
   const enabledPath = workerSource.slice(start, end);
@@ -385,7 +387,7 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   assert.ok(matrix.includes('"admin:vault:read"'));
   assert.ok(matrix.includes('"admin:vault:write"'));
   const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
-  const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
+  const accessEnd = workerSource.indexOf("// Admin summary and ledger request queue", accessStart);
   const access = workerSource.slice(accessStart, accessEnd);
   assert.ok(access.includes("getAdminAuthorization"));
   assert.ok(!access.includes("request.json"));
@@ -825,4 +827,412 @@ test("restriction mutation controls are hidden unless the admin access response 
   const accessEnd = contract.indexOf("export const GetAdminSummaryResponse", accessStart);
   assert.ok(accessStart >= 0 && accessEnd > accessStart);
   assert.ok(contract.slice(accessStart, accessEnd).includes('"permissions": zod.array(zod.string())'));
+});
+
+
+test("DUTSTAR deposit and withdrawal requests use the signed customer identity, PIN verification and a fixed-purpose database function", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/ledger-requests" && request.method === "POST"');
+  const fallback = workerSource.indexOf('if (url.pathname.startsWith("/api/"))', start);
+  assert.ok(start >= 0 && fallback > start);
+  const route = workerSource.slice(start, fallback);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("matchesTransactionPin(pin"));
+  assert.ok(route.includes("TRANSACTION_PIN_MAX_FAILURES"));
+  assert.ok(route.includes("private.dutstar_customer_ledger_request_v1"));
+  assert.ok(route.includes("BigInt(amountParts[0])"));
+  assert.ok(route.includes("waiting for administrator approval"));
+  assert.ok(route.includes("No external payout has been initiated"));
+  assert.ok(!route.includes("INSERT INTO public.bank_transactions"));
+  assert.ok(!route.includes("INSERT INTO public.bank_ledger_entries"));
+});
+
+test("legacy transfer endpoints fail closed instead of implying external settlement", () => {
+  assert.ok(workerSource.includes('url.pathname === "/api/bank/transfers" && request.method === "POST"'));
+  assert.ok(workerSource.includes('MEMBER_TRANSFERS_RETIRED'));
+  assert.ok(workerSource.includes('EXTERNAL_SETTLEMENT_DISABLED'));
+  assert.ok(workerSource.includes('}, 410)'));
+});
+
+test("customer ledger request SQL is a fixed-purpose signed-identity capability and posts no ledger credit", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
+    "utf8",
+  );
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_customer_ledger_request_v1");
+  const end = migration.indexOf("$function$;", start);
+  assert.ok(start >= 0 && end > start);
+  const fn = migration.slice(start, end);
+  assert.ok(fn.includes("SECURITY DEFINER"));
+  assert.ok(fn.includes("SET search_path = ''"));
+  assert.ok(fn.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(fn.includes("pg_advisory_xact_lock"));
+  assert.ok(fn.includes("FOR UPDATE"));
+  assert.ok(fn.includes("pending_review"));
+  assert.ok(fn.includes("v_balance - v_reserved < p_amount_minor"));
+  assert.ok(fn.includes("bank_saved_payment_methods"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_customer_ledger_request_v1"));
+  assert.ok(!fn.includes("INSERT INTO public.bank_ledger_entries"));
+});
+
+
+test("DUTSTAR ledger request approvals are allowlisted, permission-gated and transaction-PIN confirmed", () => {
+  const start = workerSource.indexOf("const ledgerReviewMatch = url.pathname.match");
+  const fallback = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))', start);
+  assert.ok(start >= 0 && fallback > start);
+  const route = workerSource.slice(start, fallback);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('"admin:funding:review"'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("withAdminLedgerReview"));
+  assert.ok(!route.includes("withCustomerWrite("));
+
+  const helperStart = workerSource.indexOf("async function withAdminLedgerReview");
+  const helperEnd = workerSource.indexOf("async function withAdminCustomerAccessUpdate", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(helper.includes("private.dutstar_admin_review_ledger_request_v1"));
+});
+
+test("admin ledger review SQL posts balanced internal entries and never calls an external payout provider", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
+    "utf8",
+  );
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_admin_review_ledger_request_v1");
+  const end = migration.indexOf("$function$;", start);
+  assert.ok(start >= 0 && end > start);
+  const fn = migration.slice(start, end);
+  assert.ok(fn.includes("SECURITY DEFINER"));
+  assert.ok(fn.includes("FOR UPDATE"));
+  assert.ok(fn.includes("'internal:deposit-clearing:'"));
+  assert.ok(fn.includes("'internal:withdrawal:'"));
+  assert.ok(fn.includes("side,amount_minor"));
+  assert.ok(fn.includes("approve_ledger_request"));
+  assert.ok(fn.includes("reject_ledger_request"));
+  assert.ok(fn.includes("No external payout was made"));
+  assert.ok(!/https?:\/\//i.test(fn));
+});
+
+
+test("admin ledger request queue returns both deposits and withdrawals through a fixed read-only capability", () => {
+  const helperStart = workerSource.indexOf("async function withAdminLedgerRequestsRead");
+  const helperEnd = workerSource.indexOf("async function withAdminSettingsRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_ledger_requests_read_v1($1)"));
+
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/summary"');
+  const detailStart = workerSource.indexOf("// Read-only single-customer detail.", routeStart);
+  assert.ok(routeStart >= 0 && detailStart > routeStart);
+  const route = workerSource.slice(routeStart, detailStart);
+  assert.ok(route.includes('"admin:funding:review"'));
+  assert.ok(route.includes("withAdminLedgerRequestsRead"));
+  assert.ok(route.includes("requiredPermission"));
+  assert.ok(!route.includes("withCustomerRead("));
+  assert.ok(!route.includes("withCustomerWrite("));
+
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202110000_dutstar_admin_ledger_request_queue_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("s.type IN ('deposit','withdrawal')"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_ledger_requests_read_v1(text)"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
+});
+
+
+test("Private Vault passcode change requires a live Vault session and revokes every previous session", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/passcode" && request.method === "PATCH"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/vault/status" && request.method === "POST"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("vaultSessionTokenHash(token)"));
+  assert.ok(route.includes("bank_vault_sessions"));
+  assert.ok(route.includes("vault_passcode_hash"));
+  assert.ok(route.includes("scryptCallback"));
+  assert.ok(route.includes("DELETE FROM public.bank_vault_sessions"));
+  assert.ok(route.includes("sessionsRevoked: true"));
+});
+
+test("Paystack renewal management sends only the provider email request after a valid Vault session", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/paystack/manage-renewal" && request.method === "POST"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/vault/billing"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("vault_subscription_auto_renew"));
+  assert.ok(route.includes("/manage/email"));
+  assert.ok(route.includes('method: "POST"'));
+  assert.ok(route.includes("PAYSTACK_RENEWAL_NOT_LINKED"));
+  assert.ok(!route.includes("request.json"));
+});
+
+
+test("Vault email and receipt preference parity requires a live entitled session and narrow owner-scoped writes", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/transfer-email-alert"');
+  const end = workerSource.indexOf("// Customer receipt preferences", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("hasActiveVaultSession"));
+  assert.ok(route.includes("vault_email_alerts_enabled"));
+  assert.ok(route.includes("preferred_receipt_template"));
+  assert.ok(route.includes("withCustomerWrite(env, claims.sub"));
+  assert.ok(route.includes("supportedTemplates"));
+  const helperStart = workerSource.indexOf("async function hasActiveVaultSession");
+  const helperEnd = workerSource.indexOf("async function customerProfile", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  assert.ok(workerSource.slice(helperStart, helperEnd).includes("bank_vault_sessions"));
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202120000_dutstar_customer_notification_preferences.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("GRANT UPDATE ("));
+  assert.ok(migration.includes("vault_email_alerts_enabled"));
+  assert.ok(migration.includes("preferred_receipt_template"));
+  assert.ok(migration.includes("push_transfer_alerts_enabled"));
+  assert.ok(!migration.includes("GRANT UPDATE ON TABLE"));
+});
+
+test("push preferences preserve each category setting and report push provider as unconfigured", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/push/preferences"');
+  const end = workerSource.indexOf("// Customer receipt preferences", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("push_security_alerts_enabled=coalesce($4,push_security_alerts_enabled)"));
+  assert.ok(route.includes("body.securityEnabled ?? null"));
+  assert.ok(route.includes("securityEnabled: row.push_security_alerts_enabled !== false"));
+  assert.ok(route.includes('configured: false'));
+  assert.ok(!route.includes("endpoint_ciphertext"));
+  assert.ok(route.includes("configured: false"));
+});
+
+
+test("DUTSTAR exchange-rate quote is authenticated, read-only and supports direct or inverse table rates", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/exchange-rates/quote" && request.method === "GET"');
+  const end = workerSource.indexOf("// Exchange-rate table is customer-readable", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("fetchExchangeRatesFromSupabase"));
+  assert.ok(route.includes("1/value"));
+  assert.ok(route.includes("EXCHANGE_RATE_UNAVAILABLE"));
+  assert.ok(!route.includes("INSERT INTO public.bank_"));
+  assert.ok(!route.includes("UPDATE public.bank_"));
+});
+
+test("international bank transfer requests are retired and cannot create external payout requests", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/international-transfer-requests"');
+  const end = workerSource.indexOf("// Exchange-rate table is customer-readable", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("INTERNATIONAL_TRANSFERS_RETIRED"));
+  assert.ok(route.includes("external payouts are not available"));
+  assert.ok(route.includes("}, 410)"));
+});
+
+
+test("admin ledger approval executes under the non-login least-privilege function owner", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
+    "utf8",
+  );
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_admin_review_ledger_request_v1");
+  const owner = migration.indexOf("ALTER FUNCTION private.dutstar_admin_review_ledger_request_v1", start);
+  const end = migration.indexOf("RESET ROLE;", owner);
+  assert.ok(start >= 0 && owner > start && end > owner);
+  const functionSql = migration.slice(start, migration.indexOf("$function$;", start));
+  const acl = migration.slice(owner, end);
+  assert.ok(!/SELECT\s+\*/i.test(functionSql));
+  assert.ok(acl.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(acl.includes("GRANT EXECUTE ON FUNCTION"));
+  assert.ok(acl.includes("TO dutstar_admin_write"));
+  assert.ok(migration.includes("GRANT INSERT (transaction_id,wallet_id,account_code,currency,side,amount_minor)"));
+  assert.ok(migration.includes("GRANT UPDATE (status) ON public.bank_transactions TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT UPDATE (status) ON public.bank_sandbox_requests TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT INSERT (user_id,category,title,body,reference)"));
+  assert.ok(!acl.includes("OWNER TO postgres"));
+});
+
+
+test("DUTSTAR admin support inbox is permission-gated and uses bounded read-only capabilities", () => {
+  const helperStart = workerSource.indexOf("async function withAdminSupportRead");
+  const helperEnd = workerSource.indexOf("async function withAdminLedgerRequestsRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helpers = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helpers.includes("BEGIN READ ONLY"));
+  assert.ok(helpers.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helpers.includes("dutstar_admin_support_conversations_read_v1"));
+  assert.ok(helpers.includes("dutstar_admin_support_messages_read_v1"));
+  assert.ok(helpers.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(helpers.includes("dutstar_admin_support_reply_v1"));
+  assert.ok(helpers.includes("dutstar_admin_support_mark_read_v1"));
+
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/support/conversations"');
+  const routeEnd = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const routes = workerSource.slice(routeStart, routeEnd);
+  assert.ok(routes.includes('"admin:support:read"'));
+  assert.ok(routes.includes('"admin:support:write"'));
+  assert.ok(routes.includes("adminSupportMessagesMatch"));
+  assert.ok(routes.includes("adminSupportReadMatch"));
+  assert.ok(routes.includes("body.body.trim().length > 4000"));
+  assert.ok(routes.includes("INVALID_SUPPORT_FILTER"));
+});
+
+test("admin support SQL is bounded and runs through a non-login least-privilege function role", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202130000_dutstar_admin_support_inbox.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("LIMIT 100"));
+  assert.ok(migration.includes("LIMIT 500"));
+  assert.ok(migration.includes("customer_id"));
+  assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(migration.includes("TO dutstar_admin_read"));
+  assert.ok(migration.includes("TO dutstar_admin_write"));
+  assert.ok(migration.includes("GRANT INSERT (conversation_id,sender_user_id,sender_role,body,created_at)"));
+  assert.ok(migration.includes("GRANT UPDATE (status,customer_unread,admin_unread,last_message_at,updated_at)"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE public.bank_support_messages"));
+  assert.ok(!migration.includes("GRANT UPDATE ON TABLE public.bank_support_conversations"));
+});
+
+test("DUTSTAR Vault entitlement administration is PIN-gated and calls fixed-purpose functions", () => {
+  const start=workerSource.indexOf('url.pathname === "/api/bank/admin/vault-entitlements"');
+  const end=workerSource.indexOf("// R2 Vault files",start);
+  assert.ok(start>=0 && end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes('"admin:vault:write"'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("dutstar_admin_vault_entitlement_grant_v1"));
+  assert.ok(route.includes("dutstar_admin_vault_entitlement_revoke_v1"));
+  assert.ok(route.includes("SET LOCAL ROLE dutstar_admin_write"));
+});
+
+test("DUTSTAR private Vault file endpoints require Vault session, client encryption, owner RLS and private R2", () => {
+  const start=workerSource.indexOf('const vf="/api/bank/vault/files"');
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0 && end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("hasActiveVaultSession"));
+  assert.ok(route.includes('x-vault-encrypted'));
+  assert.ok(route.includes("application/octet-stream"));
+  assert.ok(route.includes("env.PRIVATE_FILES"));
+  assert.ok(route.includes("withCustomerRead"));
+  assert.ok(route.includes("withCustomerWrite"));
+  assert.ok(!route.includes("public URL"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_vault_entitlement_grant_v1"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_vault_entitlement_revoke_v1"));
+  assert.ok(migration.includes("size_bytes <= 10485760"));
+});
+
+test("DUTSTAR Vault email branding settings are Vault-session gated and owner scoped",()=>{
+  const start=workerSource.indexOf('url.pathname==="/api/bank/vault/email-settings"');
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0&&end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("hasActiveVaultSession"));
+  assert.ok(route.includes("withCustomerRead"));
+  assert.ok(route.includes("withCustomerWrite"));
+  assert.ok(route.includes("senderName"));
+  assert.ok(route.includes("brandColor"));
+  assert.ok(route.includes("includeReference"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202150000_dutstar_vault_email_branding_settings.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("GRANT SELECT"));
+  assert.ok(migration.includes("UPDATE (sender_name,brand_color,receipt_footer,include_reference,include_wallet_label,updated_at)"));
+  assert.ok(migration.includes("length(receipt_footer) <= 300"));
+});
+
+test("DUTSTAR push subscriptions are encrypted at rest and VAPID wakeup delivery is fail-closed",()=>{
+  const start=workerSource.indexOf('url.pathname==="/api/bank/push/subscriptions"');
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0&&end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("encryptPushSubscription"));
+  assert.ok(route.includes("decryptPushSubscription"));
+  assert.ok(route.includes("sendPushWakeup"));
+  assert.ok(route.includes("PUSH_VAPID_PUBLIC_KEY"));
+  assert.ok(route.includes("PUSH_DELIVERY_NOT_CONFIGURED"));
+  assert.ok(route.includes("withCustomerRead"));
+  assert.ok(route.includes("withCustomerWrite"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202160000_dutstar_push_subscription_lifecycle.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("encrypted_subscription"));
+  assert.ok(migration.includes("DELETE ON public.bank_push_subscriptions TO dutstar_api"));
+});
+
+test("DUTSTAR administrator customer, wallet and transaction mutations require permissions and PIN",()=>{
+  const start=workerSource.indexOf("const adminMutationMatch=");
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0&&end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("admin:customers:write"));
+  assert.ok(route.includes("admin:accounts:write"));
+  assert.ok(route.includes("admin:transactions:write"));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("dutstar_admin_customer_wallet_transaction_mutation_v1"));
+  assert.ok(route.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(route.includes("ADMIN_CANNOT_CHANGE_OWN_STATUS"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_wallet_transaction_mutation_v1"));
+  assert.ok(migration.includes("UPDATE public.bank_users SET account_status"));
+  assert.ok(migration.includes("UPDATE public.bank_wallets SET"));
+  assert.ok(migration.includes("UPDATE public.bank_transactions SET status"));
+  assert.ok(migration.includes("UPDATE public.bank_transactions SET transaction_date"));
+  assert.ok(migration.includes("INSERT INTO public.bank_audit_logs"));
+  assert.ok(migration.includes("p_action='customer_profile'"));
+});
+
+test("DUTSTAR admin finance, funding review, currency migration and recovery routes are guarded",()=>{
+  assert.ok(workerSource.includes("adminFinanceMatch"));
+  assert.ok(workerSource.includes("adminFundingCreateMatch"));
+  assert.ok(workerSource.includes("adminTransactionReverseMatch"));
+  assert.ok(workerSource.includes("Array.isArray(b.conversions)"));
+  assert.ok(workerSource.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(workerSource.includes('"/api/bank/admin/wallet-currency-migration/preview"'));
+  assert.ok(workerSource.includes("verifyAdminActorTransactionPin"));
+  assert.ok(workerSource.includes("admin:funding:review"));
+  assert.ok(workerSource.includes("admin:accounts:write"));
+  assert.ok(workerSource.includes("dutstar_admin_finance_mutation_v1"));
+  assert.ok(workerSource.includes("globusPasswordResetRequiredAt"));
+  assert.ok(workerSource.includes("/sessions/"));
+  assert.ok(workerSource.includes("password_reset_audit"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202180000_dutstar_admin_finance_and_recovery_workflows.sql",import.meta.url),"utf8");
+  for(const action of ["process_transfer","review_funding","create_funding_request","reset_pin","password_reset_audit","convert_wallet","correct_transaction","reverse_transaction"]){
+    assert.ok(migration.includes("p_action='"+action+"'"),"missing SQL action "+action);
+  }
+  assert.ok(migration.includes("insufficient available balance"));
+  assert.ok(migration.includes("second-admin review"));
+  assert.ok(migration.includes("posted financial history is immutable"));
+  assert.ok(migration.includes("reversal_of_transaction_id"));
+  assert.ok(migration.includes("admin_reverse_transaction"));
+  assert.ok(migration.includes("dutstar-fx:"));
+  assert.ok(migration.includes("process_internal_transfer"));
+  assert.ok(migration.includes("request_password_reset"));
+  assert.ok(migration.includes("REVOKE ALL ON FUNCTION private.dutstar_admin_finance_mutation_v1"));
+  assert.equal(migration.split("IF p_action='process_transfer' THEN").length-1,1);
+  assert.equal(migration.split("IF p_action='review_funding' THEN").length-1,1);
+  const cleaned=readFileSync(new URL("../../../supabase/migrations/20261202190000_dutstar_admin_finance_function_cleanup.sql",import.meta.url),"utf8");
+  assert.ok(cleaned.includes("CREATE OR REPLACE FUNCTION private.dutstar_admin_finance_mutation_v1"));
+  assert.equal(cleaned.split("IF p_action='process_transfer' THEN").length-1,1);
+  assert.equal(cleaned.split("IF p_action='review_funding' THEN").length-1,1);
+  assert.ok(cleaned.includes("reverse_transaction"));
+  const customerMutation=readFileSync(new URL("../../../supabase/migrations/20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql",import.meta.url),"utf8");
+  assert.ok(customerMutation.includes("posted transaction history is immutable"));
+  assert.ok(customerMutation.includes("balanced ledger postings"));
 });
