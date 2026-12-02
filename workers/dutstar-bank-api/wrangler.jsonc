@@ -19,6 +19,13 @@
     "CLERK_JWKS_URL": "https://clerk.www.bank.dutstar.online/.well-known/jwks.json",
     "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com"
   },
+  "secrets_store_secrets": [
+    {
+      "binding": "BANK_DETAILS_ENCRYPTION_KEY",
+      "store_id": "720e333dd3124a3db83aba3388e4a15b",
+      "secret_name": "DUTSTAR_BANK_DETAILS_ENCRYPTION_KEY_V1"
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "PRIVATE_FILES",
