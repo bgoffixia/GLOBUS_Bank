@@ -5084,7 +5084,7 @@ export default {
     // admin-granted entitlements: only an inactive decision is accepted, recurring
     // Paystack renewals must be cancelled by the member first, and payment records
     // are never approved/rejected or rewritten by this operation.
-    const vaultSubscriptionAdminMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/users\\/([^/]+)\\/vault-subscription$/);
+    const vaultSubscriptionAdminMatch = url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/vault-subscription$/);
     if (vaultSubscriptionAdminMatch && request.method === "PATCH") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -5216,7 +5216,7 @@ export default {
       } finally { try { await db.end(); } catch { /* best effort */ } }
     }
 
-    const vaultGrantMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/users\\/([^/]+)\\/vault-access\\/(grant|revoke)$/);
+    const vaultGrantMatch = url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/vault-access\/(grant|revoke)$/);
     if (vaultGrantMatch && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -5342,7 +5342,7 @@ export default {
         }catch{return json({error:"VAULT_FILES_UNAVAILABLE"},503);}
       }
       if(vf===url.pathname && request.method==="POST"){
-        const name=(request.headers.get("x-vault-file-name")??"").replace(/[\\/\\\u0000-\\u001f]/g,"").trim().slice(0,160);
+        const name=(request.headers.get("x-vault-file-name")??"").replace(/[\/\\\u0000-\\u001f]/g,"").trim().slice(0,160);
         const size=Number(request.headers.get("content-length")??"0");
         if(!name || name==="." || name===".." || request.headers.get("x-vault-encrypted")!=="v1" ||
            request.headers.get("content-type")!=="application/octet-stream" || !Number.isInteger(size)||size<1||size>10485760)
