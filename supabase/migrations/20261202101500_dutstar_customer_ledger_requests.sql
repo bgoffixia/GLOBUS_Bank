@@ -84,7 +84,7 @@ BEGIN
        AND (r.wallet_id IS NULL OR r.wallet_id = v_wallet.id)
        AND r.status = 'active' AND r.effective_at <= now()
        AND (r.expires_at IS NULL OR r.expires_at > now())
-       AND (r.restriction_type IN ('suspend_user','read_only','under_review')
+       AND (r.restriction_type IN ('suspend_user','read_only','under_review','freeze_wallet')
             OR (p_type = 'deposit' AND r.restriction_type = 'restrict_deposits')
             OR (p_type = 'withdrawal' AND r.restriction_type IN ('restrict_withdrawals','restrict_outgoing_transfers','freeze_wallet')))
   ) THEN RAISE EXCEPTION 'operation restricted' USING ERRCODE = '42501'; END IF;
@@ -264,6 +264,17 @@ BEGIN
       END IF;
     END IF;
   END IF;
+
+  IF p_decision = 'approve' AND EXISTS (
+    SELECT 1 FROM public.bank_restrictions r
+     WHERE r.user_id=v_user.id
+       AND (r.wallet_id IS NULL OR r.wallet_id=v_wallet.id)
+       AND r.status='active' AND r.effective_at <= now()
+       AND (r.expires_at IS NULL OR r.expires_at > now())
+       AND (r.restriction_type IN ('suspend_user','read_only','under_review','freeze_wallet')
+         OR (v_request.type='deposit' AND r.restriction_type='restrict_deposits')
+         OR (v_request.type='withdrawal' AND r.restriction_type IN ('restrict_withdrawals','restrict_outgoing_transfers')))
+  ) THEN RAISE EXCEPTION 'operation restricted' USING ERRCODE = '42501'; END IF;
 
   IF p_decision = 'approve' THEN
     IF v_request.type = 'deposit' THEN
