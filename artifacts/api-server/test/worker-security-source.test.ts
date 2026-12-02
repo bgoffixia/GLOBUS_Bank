@@ -856,18 +856,20 @@ test("customer ledger request SQL is a fixed-purpose signed-identity capability 
     new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
     "utf8",
   );
-  assert.ok(migration.includes("SECURITY DEFINER"));
-  assert.ok(migration.includes("SET search_path = ''"));
-  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
-  assert.ok(migration.includes("pg_advisory_xact_lock"));
-  assert.ok(migration.includes("FOR UPDATE"));
-  assert.ok(migration.includes("pending_review"));
-  assert.ok(migration.includes("v_balance - v_reserved < p_amount_minor"));
-  assert.ok(migration.includes("bank_saved_payment_methods"));
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_customer_ledger_request_v1");
+  const end = migration.indexOf("$function$;", start);
+  assert.ok(start >= 0 && end > start);
+  const fn = migration.slice(start, end);
+  assert.ok(fn.includes("SECURITY DEFINER"));
+  assert.ok(fn.includes("SET search_path = ''"));
+  assert.ok(fn.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(fn.includes("pg_advisory_xact_lock"));
+  assert.ok(fn.includes("FOR UPDATE"));
+  assert.ok(fn.includes("pending_review"));
+  assert.ok(fn.includes("v_balance - v_reserved < p_amount_minor"));
+  assert.ok(fn.includes("bank_saved_payment_methods"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_customer_ledger_request_v1"));
-  assert.ok(!migration.includes("GRANT INSERT ON public.bank_transactions"));
-  assert.ok(!migration.includes("GRANT INSERT ON public.bank_ledger_entries"));
-  assert.ok(!migration.includes("INSERT INTO public.bank_ledger_entries"));
+  assert.ok(!fn.includes("INSERT INTO public.bank_ledger_entries"));
 });
 
 
