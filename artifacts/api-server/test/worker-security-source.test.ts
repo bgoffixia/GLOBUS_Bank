@@ -1174,3 +1174,26 @@ test("DUTSTAR push subscriptions are encrypted at rest and VAPID wakeup delivery
   assert.ok(migration.includes("encrypted_subscription"));
   assert.ok(migration.includes("DELETE ON public.bank_push_subscriptions TO dutstar_api"));
 });
+
+test("DUTSTAR administrator customer, wallet and transaction mutations require permissions and PIN",()=>{
+  const start=workerSource.indexOf("const adminMutationMatch=");
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0&&end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("admin:customers:write"));
+  assert.ok(route.includes("admin:accounts:write"));
+  assert.ok(route.includes("admin:transactions:write"));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("dutstar_admin_customer_wallet_transaction_mutation_v1"));
+  assert.ok(route.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(route.includes("ADMIN_CANNOT_CHANGE_OWN_STATUS"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_customer_wallet_transaction_mutation_v1"));
+  assert.ok(migration.includes("UPDATE public.bank_users SET account_status"));
+  assert.ok(migration.includes("UPDATE public.bank_wallets SET"));
+  assert.ok(migration.includes("UPDATE public.bank_transactions SET status"));
+  assert.ok(migration.includes("UPDATE public.bank_transactions SET transaction_date"));
+  assert.ok(migration.includes("INSERT INTO public.bank_audit_logs"));
+  assert.ok(migration.includes("p_action='customer_profile'"));
+});
