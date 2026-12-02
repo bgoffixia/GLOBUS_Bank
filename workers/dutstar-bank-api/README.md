@@ -79,3 +79,25 @@ npx wrangler preview --config workers/dutstar-bank-api/wrangler.jsonc
 ```
 
 Do not run `wrangler preview` from the repository root without `--config`; that does not select the DUTSTAR Worker configuration. A successful preview build is not a production deployment. Preview environments must have their own safe bindings and secrets; missing production-only bindings are expected to be unavailable in previews.
+
+
+## Public recovery and transfer-inquiry API
+
+The Cloudflare Worker exposes the public compatibility endpoints
+`POST /api/bank/customer-id/lookup`,
+`GET /api/bank/transfer-inquiries/:token`, and
+`POST /api/bank/transfer-inquiries/:token/messages`.
+
+These routes are unauthenticated by design, so they use a strongly consistent
+SQLite-backed Durable Object rate limiter keyed by a SHA-256 hash of Cloudflare's
+trusted connecting IP. Customer-ID lookup is limited to 8 requests per 15-minute
+fixed window; inquiry-link reads and messages share a 12-request per 15-minute
+window. The raw IP is not stored. If the limiter binding is unavailable, the
+routes fail closed.
+
+The Worker calls only narrow SECURITY DEFINER functions for the public database
+operations. The `dutstar_api` role receives EXECUTE on those functions, not
+direct access to inquiry-link rows. Inquiry tokens are SHA-256 hashed before
+database use; expiry, revocation, transfer-category ownership, message insertion,
+and conversation updates are checked atomically. Clerk OTP remains the only
+supported Private Vault passcode recovery flow.

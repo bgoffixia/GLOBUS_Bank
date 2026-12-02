@@ -1,6 +1,8 @@
 import { Client } from "pg";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { fetchExchangeRatesFromSupabase } from "./exchange-rates-data-api";
+import { PublicApiRateLimiter } from "./public-api-rate-limiter";
+export { PublicApiRateLimiter };
 
 export interface Env {
   APP_NAME: string;
@@ -10,6 +12,7 @@ export interface Env {
   DATABASE_PROVIDER: string;
   ASSETS?: Fetcher;
   DB?: Hyperdrive;
+  PUBLIC_API_RATE_LIMITER?: DurableObjectNamespace;
   CLERK_JWKS_URL?: string;
   CLERK_ISSUER?: string;
   CLERK_SECRET_KEY?: string;
@@ -920,6 +923,77 @@ async function withCustomerRead<T>(
   }
 }
 
+
+/**
+ * Public, unauthenticated compatibility endpoints may call only fixed-purpose
+ * SECURITY DEFINER functions. The dutstar_api role receives EXECUTE on those
+ * functions, never direct access to the private inquiry-link table.
+ */
+async function withPublicFunction<T>(
+  env: Env,
+  readOnly: boolean,
+  work: (client: DbClient) => Promise<T>,
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({
+    connectionString: env.DB.connectionString,
+    connectionTimeoutMillis: 5_000,
+    query_timeout: 8_000,
+  });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query(readOnly ? "BEGIN READ ONLY" : "BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_api");
+    const result = await work(client);
+    await client.query("COMMIT");
+    inTransaction = false;
+    return result;
+  } catch (error) {
+    if (inTransaction) {
+      try { await client.query("ROLLBACK"); } catch { /* connection may be closed */ }
+    }
+    throw error;
+  } finally {
+    try { await client.end(); } catch { /* close best-effort */ }
+  }
+}
+
+async function enforcePublicApiRateLimit(
+  request: Request,
+  env: Env,
+  scope: "customer-id-lookup" | "transfer-inquiry",
+  limit: number,
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const ipAddress = request.headers.get("cf-connecting-ip")?.trim() ?? "";
+  if (!ipAddress || !env.PUBLIC_API_RATE_LIMITER) {
+    throw new Error("Public API rate limiter is not configured");
+  }
+  // Hash the network address before using it as a Durable Object identifier.
+  const key = await vaultSessionTokenHash(`DUTSTAR_PUBLIC_API_RATE_V1:${ipAddress}`);
+  const stub = env.PUBLIC_API_RATE_LIMITER.get(env.PUBLIC_API_RATE_LIMITER.idFromName(key));
+  const response = await stub.fetch("https://dutstar-rate-limit.internal/check", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ scope, limit, windowSeconds: 900 }),
+  });
+  if (!response.ok) throw new Error("Public API rate limiter failed");
+  const result = await response.json() as { allowed?: unknown; retryAfterSeconds?: unknown };
+  if (typeof result.allowed !== "boolean" || typeof result.retryAfterSeconds !== "number") {
+    throw new Error("Public API rate limiter returned an invalid response");
+  }
+  return { allowed: result.allowed, retryAfterSeconds: result.retryAfterSeconds };
+}
+
+function publicRateLimitResponse(retryAfterSeconds: number, message: string): Response {
+  return jsonWithHeaders(
+    { error: "RATE_LIMITED", message },
+    429,
+    { "retry-after": String(Math.max(1, retryAfterSeconds)), "cache-control": "no-store" },
+  );
+}
+
 const TRANSACTION_PIN_KEY_LENGTH = 64;
 const TRANSACTION_PIN_MAX_FAILURES = 5;
 const TRANSACTION_PIN_LOCK_MS = 15 * 60 * 1000;
@@ -1425,6 +1499,110 @@ export default {
       });
     }
 
+
+
+    // Public sign-in recovery lookup. The fixed-purpose database function returns
+    // only the email for an exact seven-character Customer ID; no table access
+    // or customer identity context is granted to this unauthenticated route.
+    if (url.pathname === "/api/bank/customer-id/lookup" && request.method === "POST") {
+      let rate: { allowed: boolean; retryAfterSeconds: number };
+      try {
+        rate = await enforcePublicApiRateLimit(request, env, "customer-id-lookup", 8);
+      } catch {
+        return json({ error: "CUSTOMER_LOOKUP_UNAVAILABLE" }, 503);
+      }
+      if (!rate.allowed) {
+        return publicRateLimitResponse(rate.retryAfterSeconds, "Too many lookup attempts. Try again later.");
+      }
+      const contentLength = Number(request.headers.get("content-length") ?? "0");
+      if (Number.isFinite(contentLength) && contentLength > 2048) {
+        return json({ error: "INVALID_CUSTOMER_ID" }, 400);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_CUSTOMER_ID" }, 400); }
+      const customerId = typeof body?.customerId === "string" ? body.customerId.trim().toUpperCase() : "";
+      if (!/^[A-Z0-9]{7}$/.test(customerId)) {
+        return json({ error: "Enter a valid seven-character Customer ID." }, 400);
+      }
+      try {
+        const result = await withPublicFunction(env, true, (client) => client.query<{ email: string | null }>(
+          "SELECT private.dutstar_public_customer_email_lookup_v1($1) AS email",
+          [customerId],
+        ));
+        const email = result.rows[0]?.email;
+        if (!email) return json({ error: "Customer ID or password could not be verified." }, 404);
+        return json({ email });
+      } catch {
+        return json({ error: "CUSTOMER_LOOKUP_UNAVAILABLE" }, 503);
+      }
+    }
+
+    // Recipient inquiry links are public bearer credentials. Only their SHA-256
+    // hashes reach the database; the narrow SQL functions validate expiry,
+    // revocation, conversation ownership and the transfer reference atomically.
+    const inquiryPathMatch = url.pathname.match(
+      /^\\/api\\/bank\\/transfer-inquiries\\/([^/]+)(?:\\/messages)?$/,
+    );
+    if (inquiryPathMatch && (request.method === "GET" || request.method === "POST")) {
+      const token = inquiryPathMatch[1];
+      const isMessage = url.pathname.endsWith("/messages");
+      if (!/^[A-Za-z0-9_-]{40,100}$/.test(token) || (isMessage && request.method !== "POST") ||
+          (!isMessage && request.method !== "GET")) {
+        return json({ error: "This inquiry link is invalid or expired." }, 404);
+      }
+      let rate: { allowed: boolean; retryAfterSeconds: number };
+      try {
+        rate = await enforcePublicApiRateLimit(request, env, "transfer-inquiry", 12);
+      } catch {
+        return json({ error: "TRANSFER_INQUIRY_UNAVAILABLE" }, 503);
+      }
+      if (!rate.allowed) {
+        return publicRateLimitResponse(rate.retryAfterSeconds, "Too many inquiry attempts. Try again later.");
+      }
+      const tokenHash = await vaultSessionTokenHash(token);
+      if (!isMessage) {
+        try {
+          const result = await withPublicFunction(env, true, (client) => client.query<{ transfer_reference: string | null }>(
+            "SELECT private.dutstar_public_transfer_inquiry_read_v1($1) AS transfer_reference",
+            [tokenHash],
+          ));
+          const reference = result.rows[0]?.transfer_reference;
+          if (!reference) return json({ error: "This inquiry link is invalid or expired." }, 404);
+          return json({ valid: true, transferReference: reference });
+        } catch {
+          return json({ error: "TRANSFER_INQUIRY_UNAVAILABLE" }, 503);
+        }
+      }
+
+      const contentLength = Number(request.headers.get("content-length") ?? "0");
+      if (Number.isFinite(contentLength) && contentLength > 16_384) {
+        return json({ error: "Enter an inquiry message of 1 to 4,000 characters." }, 400);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "Enter an inquiry message of 1 to 4,000 characters." }, 400); }
+      const message = typeof body?.body === "string" ? body.body.trim() : "";
+      if (message.length < 1 || message.length > 4000) {
+        return json({ error: "Enter an inquiry message of 1 to 4,000 characters." }, 400);
+      }
+      try {
+        const result = await withPublicFunction(env, false, async (client) => {
+          const inserted = await client.query<{ payload: { sent?: boolean } | null }>(
+            "SELECT private.dutstar_public_transfer_inquiry_message_v1($1,$2) AS payload",
+            [tokenHash, message],
+          );
+          return inserted.rows[0]?.payload ?? null;
+        });
+        if (!result?.sent) return json({ error: "This inquiry link is invalid or expired." }, 404);
+        return json({
+          sent: true,
+          message: "Your inquiry was delivered to the sender's dedicated support inbox.",
+        }, 201);
+      } catch {
+        return json({ error: "TRANSFER_INQUIRY_UNAVAILABLE" }, 503);
+      }
+    }
 
     // Administrative access is based on the verified primary Clerk email,
     // never on client-supplied email or editable public user metadata.
