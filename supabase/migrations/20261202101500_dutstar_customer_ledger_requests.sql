@@ -321,10 +321,80 @@ BEGIN
 END;
 $function$;
 
-ALTER FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text) OWNER TO postgres;
+-- Give the non-login admin function role only the columns and mutations
+-- required for this one review workflow; it never receives broad table access.
+GRANT SELECT (id,email,first_name,last_name,account_status,
+              vault_subscription_status,vault_subscription_expires_at)
+  ON public.bank_users TO dutstar_admin_fn;
+GRANT SELECT (id,user_id,currency,status,deposits_enabled,withdrawals_enabled)
+  ON public.bank_wallets TO dutstar_admin_fn;
+GRANT SELECT (user_id,expires_at)
+  ON public.bank_vault_admin_entitlements TO dutstar_admin_fn;
+GRANT SELECT (id,user_id,deleted_at)
+  ON public.bank_saved_payment_methods TO dutstar_admin_fn;
+GRANT SELECT (user_id,wallet_id,restriction_type,status,effective_at,expires_at)
+  ON public.bank_restrictions TO dutstar_admin_fn;
+GRANT SELECT (wallet_id,side,amount_minor)
+  ON public.bank_ledger_entries TO dutstar_admin_fn;
+GRANT SELECT (from_wallet_id,to_wallet_id,from_user_id,to_user_id,initiated_by_user_id)
+  ON public.bank_transactions TO dutstar_admin_fn;
+GRANT SELECT (saved_payment_method_id)
+  ON public.bank_sandbox_requests TO dutstar_admin_fn;
+
+GRANT INSERT (transaction_id,wallet_id,account_code,currency,side,amount_minor)
+  ON public.bank_ledger_entries TO dutstar_admin_fn;
+GRANT UPDATE (status) ON public.bank_transactions TO dutstar_admin_fn;
+GRANT UPDATE (status) ON public.bank_sandbox_requests TO dutstar_admin_fn;
+GRANT INSERT (actor_user_id,target_user_id,action,reason)
+  ON public.bank_audit_logs TO dutstar_admin_fn;
+GRANT INSERT (user_id,category,title,body,reference)
+  ON public.bank_notifications TO dutstar_admin_fn;
+
+ALTER TABLE public.bank_wallets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_vault_admin_entitlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_saved_payment_methods ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_ledger_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_sandbox_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bank_notifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_wallet_read ON public.bank_wallets;
+CREATE POLICY dutstar_admin_fn_ledger_wallet_read ON public.bank_wallets
+  FOR SELECT TO dutstar_admin_fn USING (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_vault_entitlement_read ON public.bank_vault_admin_entitlements;
+CREATE POLICY dutstar_admin_fn_ledger_vault_entitlement_read ON public.bank_vault_admin_entitlements
+  FOR SELECT TO dutstar_admin_fn USING (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_saved_method_read ON public.bank_saved_payment_methods;
+CREATE POLICY dutstar_admin_fn_ledger_saved_method_read ON public.bank_saved_payment_methods
+  FOR SELECT TO dutstar_admin_fn USING (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_entry_insert ON public.bank_ledger_entries;
+CREATE POLICY dutstar_admin_fn_ledger_entry_insert ON public.bank_ledger_entries
+  FOR INSERT TO dutstar_admin_fn WITH CHECK (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_transaction_update ON public.bank_transactions;
+CREATE POLICY dutstar_admin_fn_ledger_transaction_update ON public.bank_transactions
+  FOR UPDATE TO dutstar_admin_fn USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_request_update ON public.bank_sandbox_requests;
+CREATE POLICY dutstar_admin_fn_ledger_request_update ON public.bank_sandbox_requests
+  FOR UPDATE TO dutstar_admin_fn USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_audit_insert ON public.bank_audit_logs;
+CREATE POLICY dutstar_admin_fn_ledger_audit_insert ON public.bank_audit_logs
+  FOR INSERT TO dutstar_admin_fn WITH CHECK (true);
+DROP POLICY IF EXISTS dutstar_admin_fn_ledger_notification_insert ON public.bank_notifications;
+CREATE POLICY dutstar_admin_fn_ledger_notification_insert ON public.bank_notifications
+  FOR INSERT TO dutstar_admin_fn WITH CHECK (true);
+
+-- Transfer ownership to the non-login function role, then lock down its ACL
+-- while acting as that owner. The Worker connection can assume only
+-- dutstar_admin_write after Clerk allowlisting and transaction-PIN verification.
+GRANT dutstar_admin_fn TO postgres;
+SET ROLE dutstar_admin_fn;
+ALTER FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text) OWNER TO dutstar_admin_fn;
 REVOKE ALL ON FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text)
   FROM PUBLIC, anon, authenticated, dutstar_api, dutstar_admin_read;
 GRANT EXECUTE ON FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text)
   TO dutstar_admin_write;
+RESET ROLE;
+REVOKE dutstar_admin_fn FROM postgres;
 
 COMMIT;
