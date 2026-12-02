@@ -161,7 +161,7 @@ async function bankDetailsCryptoKey(env: Env): Promise<CryptoKey> {
   if (!raw && new TextEncoder().encode(encoded).length >= 32) {
     const material = new Uint8Array(await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(\`globus-private-data-key:v1\0\${encoded}\`),
+      new TextEncoder().encode(`globus-private-data-key:v1\0${encoded}`),
     ));
     raw = material;
   }
