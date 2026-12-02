@@ -386,7 +386,7 @@ test("admin role map is server-side, allowlist-bound, and least-privilege by def
   assert.ok(matrix.includes('"admin:vault:read"'));
   assert.ok(matrix.includes('"admin:vault:write"'));
   const accessStart = workerSource.indexOf('url.pathname === "/api/bank/admin/access"');
-  const accessEnd = workerSource.indexOf("// First admin data slice", accessStart);
+  const accessEnd = workerSource.indexOf("// Admin summary and ledger request queue", accessStart);
   const access = workerSource.slice(accessStart, accessEnd);
   assert.ok(access.includes("getAdminAuthorization"));
   assert.ok(!access.includes("request.json"));
