@@ -1197,3 +1197,27 @@ test("DUTSTAR administrator customer, wallet and transaction mutations require p
   assert.ok(migration.includes("INSERT INTO public.bank_audit_logs"));
   assert.ok(migration.includes("p_action='customer_profile'"));
 });
+
+test("DUTSTAR admin finance, funding review, currency migration and recovery routes are guarded",()=>{
+  assert.ok(workerSource.includes("adminFinanceMatch"));
+  assert.ok(workerSource.includes("adminFundingCreateMatch"));
+  assert.ok(workerSource.includes('"/api/bank/admin/wallet-currency-migration/preview"'));
+  assert.ok(workerSource.includes("verifyAdminActorTransactionPin"));
+  assert.ok(workerSource.includes("admin:funding:review"));
+  assert.ok(workerSource.includes("admin:accounts:write"));
+  assert.ok(workerSource.includes("dutstar_admin_finance_mutation_v1"));
+  assert.ok(workerSource.includes("globusPasswordResetRequiredAt"));
+  assert.ok(workerSource.includes("/sessions/"));
+  assert.ok(workerSource.includes("password_reset_audit"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202180000_dutstar_admin_finance_and_recovery_workflows.sql",import.meta.url),"utf8");
+  for(const action of ["process_transfer","review_funding","create_funding_request","reset_pin","password_reset_audit","convert_wallet","correct_transaction"]){
+    assert.ok(migration.includes("p_action='"+action+"'"),"missing SQL action "+action);
+  }
+  assert.ok(migration.includes("insufficient available balance"));
+  assert.ok(migration.includes("second-admin review"));
+  assert.ok(migration.includes("posted financial history is immutable"));
+  assert.ok(migration.includes("dutstar-fx:"));
+  assert.ok(migration.includes("process_internal_transfer"));
+  assert.ok(migration.includes("request_password_reset"));
+  assert.ok(migration.includes("REVOKE ALL ON FUNCTION private.dutstar_admin_finance_mutation_v1"));
+});
