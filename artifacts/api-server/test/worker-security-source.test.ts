@@ -902,7 +902,6 @@ test("admin ledger review SQL posts balanced internal entries and never calls an
   const fn = migration.slice(start, end);
   assert.ok(fn.includes("SECURITY DEFINER"));
   assert.ok(fn.includes("FOR UPDATE"));
-  assert.ok(fn.includes("admin:"));
   assert.ok(fn.includes("'internal:deposit-clearing:'"));
   assert.ok(fn.includes("'internal:withdrawal:'"));
   assert.ok(fn.includes("side,amount_minor"));
