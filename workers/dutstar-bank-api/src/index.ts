@@ -5212,10 +5212,10 @@ export default {
       if(typeof walletId!=="string"||!/^[0-9a-f-]{36}$/i.test(walletId))return json({error:"VALID_WALLET_ID_REQUIRED"},400);
       const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
       let wallet;
-      try{await db.connect();const q=await db.query("SELECT w.id,w.user_id,w.currency,w.status,u.account_status,coalesce(sum(CASE WHEN l.side='credit' THEN l.amount_minor ELSE -l.amount_minor END),0)::text balance_minor FROM public.bank_wallets w JOIN public.bank_users u ON u.id=w.user_id LEFT JOIN public.bank_ledger_entries l ON l.wallet_id=w.id WHERE w.id=$1 GROUP BY w.id,u.account_status",[walletId]);wallet=q.rows[0];}
+      try{await db.connect();const q=await db.query("SELECT w.id,w.user_id,w.currency,w.status,u.account_status,coalesce(sum(CASE WHEN l.side='credit' THEN l.amount_minor ELSE -l.amount_minor END),0)::text balance_minor,(SELECT EXISTS(SELECT 1 FROM public.bank_transactions t WHERE t.status='pending' AND (t.from_wallet_id=w.id OR t.to_wallet_id=w.id))) has_pending,(SELECT EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=w.user_id AND (r.wallet_id IS NULL OR r.wallet_id=w.id) AND r.status='active' AND r.effective_at<=now() AND (r.expires_at IS NULL OR r.expires_at>now()))) has_restriction FROM public.bank_wallets w JOIN public.bank_users u ON u.id=w.user_id LEFT JOIN public.bank_ledger_entries l ON l.wallet_id=w.id WHERE w.id=$1 GROUP BY w.id,u.account_status",[walletId]);wallet=q.rows[0];}
       catch{return json({error:"CURRENCY_MIGRATION_PREVIEW_UNAVAILABLE"},503);}finally{try{await db.end()}catch{}}
       if(!wallet)return json({error:"WALLET_NOT_FOUND"},404);
-      if(wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n)return json({error:"WALLET_NOT_ELIGIBLE"},409);
+      if(wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n||wallet.has_pending||wallet.has_restriction)return json({error:"WALLET_NOT_ELIGIBLE"},409);
       let quote:unknown;
       try{const rateResponse=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));if(!rateResponse.ok)throw new Error("rate");quote=await rateResponse.json();}
       catch{return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);}
