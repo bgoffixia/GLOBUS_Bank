@@ -1894,7 +1894,7 @@ export default {
       }
     }
 
-    const ledgerReviewMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/ledger-requests\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
+    const ledgerReviewMatch = url.pathname.match(/^\/api\/bank\/admin\/ledger-requests\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
     if (ledgerReviewMatch && request.method === "PATCH") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
