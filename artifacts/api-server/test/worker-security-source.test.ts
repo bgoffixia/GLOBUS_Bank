@@ -1062,3 +1062,45 @@ test("admin ledger approval executes under the non-login least-privilege functio
   assert.ok(migration.includes("GRANT INSERT (user_id,category,title,body,reference)"));
   assert.ok(!acl.includes("OWNER TO postgres"));
 });
+
+
+test("DUTSTAR admin support inbox is permission-gated and uses bounded read-only capabilities", () => {
+  const helperStart = workerSource.indexOf("async function withAdminSupportRead");
+  const helperEnd = workerSource.indexOf("async function withAdminLedgerRequestsRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helpers = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helpers.includes("BEGIN READ ONLY"));
+  assert.ok(helpers.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helpers.includes("dutstar_admin_support_conversations_read_v1"));
+  assert.ok(helpers.includes("dutstar_admin_support_messages_read_v1"));
+  assert.ok(helpers.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(helpers.includes("dutstar_admin_support_reply_v1"));
+  assert.ok(helpers.includes("dutstar_admin_support_mark_read_v1"));
+
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/support/conversations"');
+  const routeEnd = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const routes = workerSource.slice(routeStart, routeEnd);
+  assert.ok(routes.includes('"admin:support:read"'));
+  assert.ok(routes.includes('"admin:support:write"'));
+  assert.ok(routes.includes("adminSupportMessagesMatch"));
+  assert.ok(routes.includes("adminSupportReadMatch"));
+  assert.ok(routes.includes("body.body.trim().length > 4000"));
+  assert.ok(routes.includes("INVALID_SUPPORT_FILTER"));
+});
+
+test("admin support SQL is bounded and runs through a non-login least-privilege function role", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202130000_dutstar_admin_support_inbox.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("LIMIT 100"));
+  assert.ok(migration.includes("LIMIT 500"));
+  assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(migration.includes("TO dutstar_admin_read"));
+  assert.ok(migration.includes("TO dutstar_admin_write"));
+  assert.ok(migration.includes("GRANT INSERT (conversation_id,sender_user_id,sender_role,body,created_at)"));
+  assert.ok(migration.includes("GRANT UPDATE (status,customer_unread,admin_unread,last_message_at,updated_at)"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE public.bank_support_messages"));
+  assert.ok(!migration.includes("GRANT UPDATE ON TABLE public.bank_support_conversations"));
+});
