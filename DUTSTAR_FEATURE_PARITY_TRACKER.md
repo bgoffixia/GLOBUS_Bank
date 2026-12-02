@@ -91,7 +91,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ### Not yet complete or verified
 - The branch's additive Supabase migrations have **not** been applied to the production database.
-- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI for the admin finance and recovery mutation batch is running; do not treat the branch as release-validated until it finishes green.
+- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI run 900 completed successfully, including build, Worker dry-run, security regressions, and Playwright mobile viewport/overflow checks. This confirms CI status only; it does not replace database integration, financial workflow, or production acceptance testing.
 - Remaining customer/admin parity: admin transaction internal-processing and correction workflows; wallet currency migration and funding adjustment/review; customer transaction-PIN reset and account password-reset handoff; customer account/profile fields not included in this slice; notification event fan-out/retries and delivery telemetry; remaining Vault receipt/private-file lifecycle and support attachment/staff workflows; personal-finance and loan operations. Some external/international payout routes remain intentionally disabled rather than re-enabled.
 - No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
 
