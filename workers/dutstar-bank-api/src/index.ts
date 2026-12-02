@@ -4625,16 +4625,24 @@ export default {
         const payload = result.payload as Record<string, unknown>;
         const amountValue = String(payload.amountMinor ?? amountMinor);
         const formatted = moneyMinor(amountValue);
+        const requestStatus = String(payload.status ?? "pending_review");
+        const message = requestStatus === "approved" && type === "deposit"
+          ? "Your deposit request was approved and credited to your internal DUTSTAR ledger."
+          : requestStatus === "approved"
+            ? "Your withdrawal request was approved and recorded as an internal-ledger debit. No external payout was made."
+            : requestStatus === "rejected"
+              ? `Your ${type} request was declined.`
+              : type === "deposit"
+                ? "Your deposit request is waiting for administrator approval. No funds have been credited yet."
+                : "Your available ledger balance is reserved while an administrator reviews this withdrawal request. No external payout has been initiated.";
         return json({
           id: payload.id,
           reference: payload.reference,
           type: payload.type,
           currency: payload.currency,
           amount: formatted,
-          status: payload.status,
-          message: type === "deposit"
-            ? "Your deposit request is waiting for administrator approval. No funds have been credited yet."
-            : "Your available ledger balance is reserved while an administrator reviews this withdrawal request. No external payout has been initiated.",
+          status: requestStatus,
+          message,
           createdAt: payload.createdAt,
           mode: "internal_ledger",
         }, 201);
