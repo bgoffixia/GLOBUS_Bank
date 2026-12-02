@@ -30,6 +30,9 @@ export interface Env {
   BANK_DETAILS_ENCRYPTION_KEY?: { get(): Promise<string> };
   RESEND_FROM_EMAIL?: string;
   PRIVATE_FILES?: unknown;
+  PUSH_VAPID_PUBLIC_KEY?: string;
+  PUSH_VAPID_PRIVATE_KEY?: string;
+  PUSH_VAPID_SUBJECT?: string;
 }
 
 const JSON_HEADERS = {
@@ -1341,6 +1344,43 @@ function adminHasPermission(
   return authorization.permissions.includes(permission);
 }
 
+
+
+async function encryptPushSubscription(userId:string,endpointHash:string,value:string,env:Env):Promise<string>{
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const aad=new TextEncoder().encode("dutstar-push-subscription:v1:"+userId+":"+endpointHash);
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad,tagLength:128},await bankDetailsCryptoKey(env),new TextEncoder().encode(value));
+  return "v1."+bytesToBase64Url(iv)+"."+bytesToBase64Url(encrypted);
+}
+async function decryptPushSubscription(userId:string,endpointHash:string,value:string,env:Env):Promise<string>{
+  const parts=value.split(".");
+  if(parts.length!==3||parts[0]!=="v1")throw new Error("Unsupported push subscription encryption");
+  const aad=new TextEncoder().encode("dutstar-push-subscription:v1:"+userId+":"+endpointHash);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:base64UrlToBytes(parts[1]),additionalData:aad,tagLength:128},await bankDetailsCryptoKey(env),base64UrlToBytes(parts[2]));
+  return new TextDecoder().decode(plain);
+}
+async function sendPushWakeup(endpoint:string,env:Env):Promise<number>{
+  const publicKey=env.PUSH_VAPID_PUBLIC_KEY??"",privateKey=env.PUSH_VAPID_PRIVATE_KEY??"",subject=env.PUSH_VAPID_SUBJECT??"";
+  if(!publicKey||!privateKey||!subject)throw new Error("PUSH_DELIVERY_NOT_CONFIGURED");
+  const publicBytes=base64UrlToBytes(publicKey),privateBytes=base64UrlToBytes(privateKey);
+  if(publicBytes.length!==65||publicBytes[0]!==4||privateBytes.length!==32||
+     !(subject.startsWith("mailto:")||subject.startsWith("https://")))throw new Error("Invalid VAPID configuration");
+  const origin=new URL(endpoint);
+  if(origin.protocol!=="https:")throw new Error("Invalid push endpoint");
+  const x=bytesToBase64Url(publicBytes.slice(1,33)),y=bytesToBase64Url(publicBytes.slice(33,65)),d=bytesToBase64Url(privateBytes);
+  const key=await crypto.subtle.importKey("jwk",{kty:"EC",crv:"P-256",x,y,d,ext:true},{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const b64=(v:string)=>bytesToBase64Url(new TextEncoder().encode(v));
+  const header=b64(JSON.stringify({typ:"JWT",alg:"ES256"}));
+  const claims=b64(JSON.stringify({aud:origin.origin,exp:Math.floor(Date.now()/1000)+43200,sub:subject}));
+  const unsigned=header+"."+claims;
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode(unsigned));
+  const jwt=unsigned+"."+bytesToBase64Url(new Uint8Array(signature));
+  const response=await fetch(endpoint,{method:"POST",headers:{
+    "Authorization":"vapid t="+jwt+", k="+publicKey,"TTL":"60","Urgency":"low",
+    "Content-Type":"application/octet-stream"
+  },body:new Uint8Array(0)});
+  return response.status;
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -4999,6 +5039,71 @@ export default {
           [claims.sub,typeof body.senderName==="string"?body.senderName.trim():null,typeof body.brandColor==="string"?body.brandColor:null,typeof body.receiptFooter==="string"?body.receiptFooter:null,typeof body.includeReference==="boolean"?body.includeReference:null,typeof body.includeWalletLabel==="boolean"?body.includeWalletLabel:null]);});
         return json({updated:true});
       }catch{return json({error:"VAULT_EMAIL_SETTINGS_UPDATE_FAILED"},503);}
+    }
+
+
+    // Push subscription lifecycle stores endpoint/key material encrypted at rest.
+    if(url.pathname==="/api/bank/push/subscriptions" && (request.method==="GET"||request.method==="POST")){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      if(request.method==="GET"){
+        try{const rows=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+          "SELECT id,device_label AS \"deviceLabel\",created_at AS \"createdAt\",last_used_at AS \"lastUsedAt\" FROM public.bank_push_subscriptions WHERE user_id=$1 ORDER BY created_at DESC LIMIT 30",[claims.sub])).rows);
+          return json({subscriptions:rows,deliveryConfigured:Boolean(env.PUSH_VAPID_PUBLIC_KEY&&env.PUSH_VAPID_PRIVATE_KEY&&env.PUSH_VAPID_SUBJECT)});
+        }catch{return json({error:"PUSH_SUBSCRIPTIONS_UNAVAILABLE"},503);}
+      }
+      let body:Record<string,unknown>;
+      try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
+      if(Object.keys(body).some(k=>!["endpoint","keys","deviceLabel"].includes(k))||
+        typeof body.endpoint!=="string"||body.endpoint.length>2048||
+        typeof body.keys!=="object"||body.keys===null||Array.isArray(body.keys)||
+        typeof (body.keys as Record<string,unknown>).p256dh!=="string"||
+        typeof (body.keys as Record<string,unknown>).auth!=="string"||
+        (body.deviceLabel!==undefined&&(typeof body.deviceLabel!=="string"||body.deviceLabel.trim().length>80)))
+        return json({error:"INVALID_PUSH_SUBSCRIPTION"},400);
+      let endpoint:URL;
+      try{endpoint=new URL(body.endpoint)}catch{return json({error:"INVALID_PUSH_ENDPOINT"},400);}
+      const keys=body.keys as {p256dh:string;auth:string};
+      if(endpoint.protocol!=="https:"||!/^[A-Za-z0-9_-]{80,100}$/.test(keys.p256dh)||
+        !/^[A-Za-z0-9_-]{20,30}$/.test(keys.auth))return json({error:"INVALID_PUSH_SUBSCRIPTION"},400);
+      try{
+        const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(endpoint.href)));
+        const hash=Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+        const encrypted=await encryptPushSubscription(claims.sub,hash,JSON.stringify({endpoint:endpoint.href,keys}),env);
+        const id=crypto.randomUUID(),label=typeof body.deviceLabel==="string"&&body.deviceLabel.trim()?body.deviceLabel.trim():"This device";
+        await withCustomerWrite(env,claims.sub,async c=>{await c.query(
+          "INSERT INTO public.bank_push_subscriptions(id,user_id,endpoint_hash,encrypted_subscription,device_label) VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id,endpoint_hash) DO UPDATE SET encrypted_subscription=excluded.encrypted_subscription,device_label=excluded.device_label,last_used_at=now()",
+          [id,claims.sub,hash,encrypted,label]);});
+        return json({registered:true,deliveryConfigured:Boolean(env.PUSH_VAPID_PUBLIC_KEY&&env.PUSH_VAPID_PRIVATE_KEY&&env.PUSH_VAPID_SUBJECT)},201);
+      }catch{return json({error:"PUSH_SUBSCRIPTION_SAVE_FAILED"},503);}
+    }
+    const pushDelete=url.pathname.match(/^\/api\/bank\/push\/subscriptions\/([0-9a-f-]{36})$/i);
+    if(pushDelete&&request.method==="DELETE"){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      try{const result=await withCustomerWrite(env,claims.sub,async c=>c.query("DELETE FROM public.bank_push_subscriptions WHERE id=$1::uuid AND user_id=$2",[pushDelete[1],claims.sub]));
+        if(!result.rowCount)return json({error:"PUSH_SUBSCRIPTION_NOT_FOUND"},404);return json({deleted:true});
+      }catch{return json({error:"PUSH_SUBSCRIPTION_DELETE_FAILED"},503);}
+    }
+    if(url.pathname==="/api/bank/push/test"&&request.method==="POST"){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      if(!env.PUSH_VAPID_PUBLIC_KEY||!env.PUSH_VAPID_PRIVATE_KEY||!env.PUSH_VAPID_SUBJECT)return json({error:"PUSH_DELIVERY_NOT_CONFIGURED"},503);
+      try{
+        const subscriptions=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+          "SELECT id,endpoint_hash,encrypted_subscription FROM public.bank_push_subscriptions WHERE user_id=$1 LIMIT 30",[claims.sub])).rows);
+        if(!subscriptions.length)return json({error:"NO_PUSH_SUBSCRIPTIONS"},404);
+        let delivered=0,expired=0;
+        for(const sub of subscriptions){
+          try{
+            const payload=JSON.parse(await decryptPushSubscription(claims.sub,String(sub.endpoint_hash),String(sub.encrypted_subscription),env)) as {endpoint:string};
+            const status=await sendPushWakeup(payload.endpoint,env);
+            if(status>=200&&status<300){delivered++;await withCustomerWrite(env,claims.sub,async c=>{await c.query("UPDATE public.bank_push_subscriptions SET last_used_at=now() WHERE id=$1",[sub.id]);});}
+            else if(status===404||status===410){expired++;await withCustomerWrite(env,claims.sub,async c=>{await c.query("DELETE FROM public.bank_push_subscriptions WHERE id=$1 AND user_id=$2",[sub.id,claims.sub]);});}
+          }catch(error){if(error instanceof Error&&error.message==="PUSH_DELIVERY_NOT_CONFIGURED")throw error;}
+        }
+        return json({delivered,expired,total:subscriptions.length,delivery:"empty-payload-wakeup"});
+      }catch(error){return json({error:error instanceof Error&&error.message==="PUSH_DELIVERY_NOT_CONFIGURED"?"PUSH_DELIVERY_NOT_CONFIGURED":"PUSH_DELIVERY_FAILED"},503);}
     }
 
     if (url.pathname.startsWith("/api/")) {
