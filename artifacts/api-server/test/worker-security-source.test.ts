@@ -146,7 +146,8 @@ test("exchange-rate Data API migration is opt-in and fails closed without Clerk 
   assert.ok(workerSource.includes('claims.role !== "authenticated"'));
   assert.ok(workerSource.includes('SUPABASE_AUTH_CLAIM_NOT_CONFIGURED'));
   assert.ok(workerSource.includes("fetchExchangeRatesFromSupabase"));
-  const start = workerSource.indexOf('if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true")');
+  const exchangeListStart = workerSource.indexOf('url.pathname === "/api/bank/exchange-rates" && request.method === "GET"');
+  const start = workerSource.indexOf('if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true")', exchangeListStart);
   const end = workerSource.indexOf("// Existing Hyperdrive implementation remains the default rollback path", start);
   assert.ok(start >= 0 && end > start);
   const enabledPath = workerSource.slice(start, end);
