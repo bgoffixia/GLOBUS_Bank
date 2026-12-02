@@ -3,7 +3,7 @@
 Status: implementation tracker for the staged migration branch. This is not a production-readiness or live-banking certification.
 
 Source repository: `bgoffixia/GLOBUS_Bank`
-Migration branch: `migration/dutstar-cloudflare`
+Migration branch: `dutstar/express-route-parity`
 Current verified commit at tracker creation: `4ddbbb97c53c52e4b22be2379f4893b30275a901`
 Target: `https://www.bank.dutstar.online`
 Legacy production: GLOBUS remains unchanged.
@@ -14,7 +14,7 @@ Legacy production: GLOBUS remains unchanged.
 - Latest DUTSTAR verification run: passed (run 46052209263).
 - Typecheck, frontend production build, Worker/static-asset dry-run, and existing CI regression suite passed on the current branch head.
 - Worker source implements authenticated, read-only routes: `GET /api/session`, `GET /api/bank/me`, `GET /api/bank/dashboard`, `GET /api/bank/wallets`, and `GET /api/bank/transactions`.
-- Other `/api/*` routes deliberately return `503 BANKING_API_NOT_READY`.
+- The Worker now implements a substantial set of authenticated customer and admin routes. Remaining routes still fail closed rather than silently proxying to Express.
 - Customer read queries use verified Clerk JWT subject, parameterized SQL, a transaction-local customer context, and the non-login `dutstar_api` database role.
 - Live database audit confirms `dutstar_api` is NOLOGIN, NOSUPERUSER, NOBYPASSRLS. Its current grants are read-only and limited to the read-model tables. Seven read policies exist for profile, wallets, transactions, ledger entries, restrictions, sandbox requests, and exchange rates.
 - RLS is enabled on all 27 `bank_*` tables. Public API roles still have legacy table grants, but no broad customer policies; RLS therefore remains an important control and must be retested after any policy/grant change.
@@ -30,20 +30,39 @@ Legacy production: GLOBUS remains unchanged.
 | Dashboard | Read-only dashboard API implemented | Wire frontend to Worker API and test empty/new/existing accounts, restrictions, tiers, and error states |
 | Wallets and balances | Read-only wallet API implemented; balance derived from ledger | Reconcile all currencies and ledger-derived balances against source; verify pending/reserved amounts |
 | Transaction history and receipts | Read-only transaction API implemented | Verify filtering, pagination, receipt templates, PDF generation, privacy and historical compatibility |
-| Internal transfers | Not ported; source legacy API deliberately disabled | Implement simulation-only transfer workflow with PIN checks, atomic double-entry ledger, idempotency, limits, reversal and audit tests |
-| Deposits and withdrawals | Disabled; no verified live settlement | Port simulation request workflow only; live money movement requires separately approved regulated provider, settlement/reconciliation and compliance controls |
-| Transaction PIN | Not ported to Worker | Port secure hash/verify, rate limits, lockout, OTP recovery, session invalidation and audit tests |
-| Private Vault | Not ported to Worker | Port access entitlements, sessions, passcode verification/reset, encrypted records, expiry, abuse controls and private-file authorization |
-| Paystack Vault subscription | Not ported to Worker | Port checkout and webhook signature verification, event idempotency/replay protection, subscription reconciliation and failure handling |
-| Customer notifications | Not ported to Worker | Port notification APIs, delivery provider adapters, preferences, retries and deduplication |
-| Support conversations/messages | Not ported to Worker | Port customer-scoped read/write routes, attachment controls, staff access and audit trail |
+| Internal transfers | Legacy member-to-member endpoint explicitly retired with HTTP 410 | Keep retired unless a separately approved internal transfer product is specified; no external settlement is implied |
+| Deposits and withdrawals | Customer request + admin approval handlers and fixed-purpose SQL procedures added on `dutstar/express-route-parity`; internal ledger only | Apply migration after review; test approval/rejection, concurrent requests, reservations, ledger balancing and cross-customer isolation. No external payout or live settlement |
+| Transaction PIN | Customer PIN setup/change and request/admin verification use scrypt, failed-attempt counters and lockout | Complete reset parity and recovery tests; validate PIN flows with real authorized accounts |
+| Private Vault | Session, passcode initialization/unlock/reset, billing, encrypted notes read and wallet controls partially implemented | Port remaining passcode change, note mutation, email/receipt preferences, transfer alert, access management and private-file authorization |
+| Paystack Vault subscription | One-time checkout initialization, verification and signed webhook are implemented; recurring renewal is disabled | Port renewal management and lifecycle reconciliation; add provider-event replay and failure tests |
+| Customer notifications | Notification list/read/clear and email notification preferences partially implemented | Port push config/preferences/subscription lifecycle, delivery adapters, retries and deduplication |
+| Support conversations/messages | Customer conversation creation, list, messages and read state implemented | Port administrator support queue/reply/read workflows, staff access controls and audit trail |
 | Personal finance tools | Not ported to Worker | Port feature routes and data ownership controls; validate calculations and export privacy |
-| Admin workspace and customer management | Not ported to Worker | Establish DUTSTAR admin identity/roles, least privilege, MFA, dual control for sensitive actions, audit logs and admin-only routes |
+| Admin workspace and customer management | Verified Clerk primary-email allowlist, role permissions, summary/list reads, customer detail, audit/settings/restriction reads, restriction mutations and erasure workflow exist; ledger review added on this branch | Port remaining exchange-rate/wallet migration, Vault grants, customer mutations, funding review, transaction corrections/status, support admin and other route actions |
 | Account restrictions and tier controls | Read-only restriction display only | Port authorized admin workflows, effective dates, expiry, reason codes, notifications and audit logging |
 | Identity documents/private storage | Not ported; Replit storage dependency remains in source | Migrate to private R2 with owner-scoped short-lived access, file signature checks, size limits, retention and deletion tests |
 | Scheduled jobs | Not ported | Replace process timers with idempotent Cloudflare Cron/Workflows and explicit service authorization |
 | Encryption compatibility | Not verified end-to-end | Verify legacy ciphertext decrypts using the exact original key/AAD; establish versioned dual-read/write and tested rollback before data migration |
 | Observability and operations | Basic health endpoint only | Add structured redacted logs, metrics, alerts, request IDs, provider reconciliation monitoring and incident/rollback runbooks |
+
+
+## Current working-branch delivery — 2026-12-02
+
+Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-candidate branch. The original `bgoffixia/Globus` repository is unchanged.
+
+### Added in this branch
+- `POST /api/bank/ledger-requests`: authenticated deposit/withdrawal request submission, six-digit transaction PIN verification, PIN lockout, amount validation using integer minor units, idempotency, customer/wallet restrictions and saved withdrawal destination ownership checks.
+- `PATCH /api/bank/admin/ledger-requests/:requestId`: allowlisted admin, role permission `admin:funding:review`, administrator transaction PIN and fixed-purpose database review function.
+- Supabase migration `20261202101500_dutstar_customer_ledger_requests.sql`: signed-identity customer request procedure and administrator approval procedure. Approvals post balanced internal-ledger entries; withdrawals reserve balances until review.
+- Legacy `POST /api/bank/transfers`, `POST /api/bank/external-transfers`, and `POST /api/bank/incoming-external-transfers` explicitly return HTTP 410. They do not initiate external settlement.
+- Static security regression tests for the new customer and administrator ledger workflows.
+
+### Not yet complete or verified
+- This branch's new Supabase migration has **not** been applied to the production database.
+- CI/build/typecheck has **not yet been confirmed** for the latest commits.
+- Customer/admin route parity is still incomplete: Vault preference and note mutations, Paystack renewal management, push subscription lifecycle, international-transfer request parity, remaining customer support/admin operations, and the outstanding admin customer/wallet/transaction management endpoints remain to be ported.
+- No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
+
 
 ## Delivery sequence
 
