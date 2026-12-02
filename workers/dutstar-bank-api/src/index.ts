@@ -514,6 +514,55 @@ async function withAdminRestrictionsRead<T>(
   }
 }
 
+async function withAdminSupportRead<T>(
+  env: Env, kind: "conversations" | "messages", args: unknown[],
+): Promise<T | null> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 8_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const sql = kind === "conversations"
+      ? "SELECT private.dutstar_admin_support_conversations_read_v1($1,$2) AS payload"
+      : "SELECT private.dutstar_admin_support_messages_read_v1($1::uuid) AS payload";
+    const result = await client.query<{ payload: T | null }>(sql,args);
+    await client.query("COMMIT");
+    inTransaction = false;
+    return result.rows[0]?.payload ?? null;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
+async function withAdminSupportWrite<T>(
+  env: Env, kind: "reply" | "markRead", args: unknown[],
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 12_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const sql = kind === "reply"
+      ? "SELECT private.dutstar_admin_support_reply_v1($1,$2::uuid,$3) AS payload"
+      : "SELECT private.dutstar_admin_support_mark_read_v1($1::uuid) AS payload";
+    const result = await client.query<{ payload: T }>(sql,args);
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin support operation returned no result");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
 async function withAdminLedgerRequestsRead<T>(env: Env, userId: string | null): Promise<T> {
   if (!env.DB) throw new Error("Database is not configured");
   const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 8_000 });
@@ -1990,6 +2039,94 @@ export default {
         if (code === "42501") return json({ error: "LEDGER_REQUEST_RESTRICTED" }, 403);
         if (code === "22023") return json({ error: "LEDGER_REQUEST_CANNOT_BE_APPROVED" }, 409);
         return json({ error: "LEDGER_REVIEW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    if (url.pathname === "/api/bank/admin/support/conversations" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:support:read")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" }, 403);
+      }
+      const status = url.searchParams.get("status");
+      const search = url.searchParams.get("search")?.trim() || null;
+      if ((status !== null && !["open","closed"].includes(status)) || (search !== null && search.length > 100)) {
+        return json({ error: "INVALID_SUPPORT_FILTER" }, 400);
+      }
+      try {
+        const conversations = await withAdminSupportRead<unknown[]>(env,"conversations",[status,search]);
+        return jsonWithHeaders({ conversations: conversations ?? [] },200,{"cache-control":"no-store"});
+      } catch { return json({ error: "ADMIN_SUPPORT_INBOX_UNAVAILABLE" },503); }
+    }
+
+    const adminSupportMessagesMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/support\\/conversations\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/messages$/i);
+    if (adminSupportMessagesMatch && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:support:read")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" },403);
+      }
+      try {
+        const messages = await withAdminSupportRead<unknown[]>(env,"messages",[adminSupportMessagesMatch[1]]);
+        if (messages === null) return json({ error: "SUPPORT_CONVERSATION_NOT_FOUND" },404);
+        return jsonWithHeaders({ messages },200,{"cache-control":"no-store"});
+      } catch { return json({ error: "ADMIN_SUPPORT_MESSAGES_UNAVAILABLE" },503); }
+    }
+
+    if (adminSupportMessagesMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" },401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" },503); }
+      if (!authorization || !adminHasPermission(authorization,"admin:support:write")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" },403);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" },400); }
+      if (Object.keys(body).length !== 1 || typeof body.body !== "string" ||
+          body.body.trim().length < 1 || body.body.trim().length > 4000) {
+        return json({ error: "INVALID_SUPPORT_MESSAGE" },400);
+      }
+      try {
+        const message = await withAdminSupportWrite<unknown>(env,"reply",[
+          claims.sub,adminSupportMessagesMatch[1],body.body.trim(),
+        ]);
+        return json({ message },201);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "SUPPORT_CONVERSATION_NOT_FOUND" },404);
+        if (code === "22023") return json({ error: "INVALID_SUPPORT_MESSAGE" },400);
+        return json({ error: "ADMIN_SUPPORT_REPLY_UNAVAILABLE" },503);
+      }
+    }
+
+    const adminSupportReadMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/support\\/conversations\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/read$/i);
+    if (adminSupportReadMatch && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" },401);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" },503); }
+      if (!authorization || !adminHasPermission(authorization,"admin:support:read")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" },403);
+      }
+      try {
+        const result = await withAdminSupportWrite<{ markedRead: boolean }>(env,"markRead",[adminSupportReadMatch[1]]);
+        return json(result);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "SUPPORT_CONVERSATION_NOT_FOUND" },404);
+        return json({ error: "ADMIN_SUPPORT_READ_UPDATE_FAILED" },503);
       }
     }
 
