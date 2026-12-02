@@ -5208,6 +5208,62 @@ export default {
       }
       // The preview and conversion use the same live public FX provider. A
       // second rate lookup is required at confirmation to reject stale quotes.
+
+      if(adminCurrencyConvert&&Array.isArray(b.conversions)){
+        const conversions=b.conversions as Array<Record<string,unknown>>;
+        if(conversions.length<1||conversions.length>25)return json({error:"CONVERSIONS_MUST_CONTAIN_1_TO_25_WALLETS"},400);
+        const ids=conversions.map(x=>x.walletId);
+        if(ids.some(x=>typeof x!=="string"||!/^[0-9a-f-]{36}$/i.test(x))||new Set(ids).size!==ids.length)return json({error:"INVALID_OR_DUPLICATE_WALLET_ID"},400);
+        const toMinor=(value:unknown):string|null=>{
+          if(typeof value!=="string"&&typeof value!=="number")return null;
+          const raw=String(value).trim();
+          if(!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(raw))return null;
+          const clean=raw.replace(/,/g,""),parts=clean.split(".");
+          return (BigInt(parts[0])*100n+BigInt((parts[1]??"").padEnd(2,"0")||"0")).toString();
+        };
+        const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:20000});
+        let tx=false;
+        try{
+          await db.connect();
+          const q=await db.query("SELECT w.id,w.user_id,w.currency,w.status,u.account_status,coalesce(sum(CASE WHEN l.side='credit' THEN l.amount_minor ELSE -l.amount_minor END),0)::text balance_minor,(SELECT EXISTS(SELECT 1 FROM public.bank_transactions t WHERE t.status='pending' AND (t.from_wallet_id=w.id OR t.to_wallet_id=w.id))) has_pending,(SELECT EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=w.user_id AND (r.wallet_id IS NULL OR r.wallet_id=w.id) AND r.status='active' AND r.effective_at<=now() AND (r.expires_at IS NULL OR r.expires_at>now()))) has_restriction FROM public.bank_wallets w JOIN public.bank_users u ON u.id=w.user_id LEFT JOIN public.bank_ledger_entries l ON l.wallet_id=w.id WHERE w.id=ANY($1::uuid[]) GROUP BY w.id,u.account_status",[ids]);
+          const byId=new Map(q.rows.map((row:any)=>[row.id,row]));
+          const prepared:Array<{id:string;balance:string;rate:number;currency:string;key:string}>=[];
+          const rateCache=new Map<string,number>();
+          for(const item of conversions){
+            const wallet=byId.get(item.walletId) as any;
+            if(!wallet||wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n||wallet.has_pending||wallet.has_restriction)return json({error:"ONE_OR_MORE_WALLETS_NOT_ELIGIBLE",walletId:item.walletId},409);
+            const expected=typeof item.expectedBalanceMinor==="string"&&/^\d{1,18}$/.test(item.expectedBalanceMinor)?item.expectedBalanceMinor:toMinor(item.sourceAmount);
+            const providedRate=Number(item.exchangeRate);
+            if(!expected||expected!==wallet.balance_minor||!Number.isFinite(providedRate)||providedRate<=0)return json({error:"BALANCE_OR_RATE_INVALID_REFRESH_PREVIEW",walletId:item.walletId},409);
+            let rate=rateCache.get(wallet.currency);
+            if(rate===undefined){
+              const response=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));
+              if(!response.ok)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+              const data=await response.json() as {result?:string;time_last_update_unix?:number;rates?:Record<string,number>};
+              rate=data.rates?.USD;
+              if(data.result!=="success"||typeof rate!=="number"||!Number.isFinite(rate)||rate<=0||!data.time_last_update_unix||Date.now()/1000-data.time_last_update_unix>7*86400)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+              rateCache.set(wallet.currency,rate);
+            }
+            if(Math.abs(rate-providedRate)>Math.max(rate*0.0005,0.00000001))return json({error:"EXCHANGE_RATE_CHANGED_REFRESH_PREVIEW",walletId:item.walletId},409);
+            prepared.push({id:item.walletId as string,balance:expected,rate,currency:wallet.currency,key:"fxmig-"+(item.walletId as string)});
+          }
+          await db.query("BEGIN");tx=true;await db.query("SET LOCAL ROLE dutstar_admin_write");
+          const results=[];
+          for(const item of prepared){
+            const payload={walletId:item.id,expectedBalanceMinor:item.balance,rate:String(item.rate),idempotencyKey:item.key,reason};
+            const result=await db.query<{payload:unknown}>("SELECT private.dutstar_admin_finance_mutation_v1('convert_wallet',$1,NULL,$2::jsonb) payload",[claims.sub,JSON.stringify(payload)]);
+            results.push(result.rows[0]?.payload);
+          }
+          await db.query("COMMIT");tx=false;return json({converted:results.length,results});
+        }catch(error){
+          if(tx)try{await db.query("ROLLBACK")}catch{}
+          const c=typeof error==="object"&&error!==null&&"code"in error?String((error as {code?:unknown}).code):"";
+          if(c==="22023"||c==="22007")return json({error:"INVALID_CONVERSION_REQUEST"},400);
+          if(c==="42501")return json({error:"CONVERSION_RESTRICTED"},403);
+          if(c==="55000"||c==="23505"||c==="40001")return json({error:"CONVERSION_CONFLICT_REFRESH_PREVIEW"},409);
+          return json({error:"CURRENCY_CONVERSION_UNAVAILABLE"},503);
+        }finally{try{await db.end()}catch{}}
+      }
       const walletId=adminCurrencyPreview?url.searchParams.get("walletId"):b.walletId;
       if(typeof walletId!=="string"||!/^[0-9a-f-]{36}$/i.test(walletId))return json({error:"VALID_WALLET_ID_REQUIRED"},400);
       const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
