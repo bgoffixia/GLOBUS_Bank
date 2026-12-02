@@ -5117,7 +5117,8 @@ export default {
       let authorization;
       try{authorization=await getAdminAuthorization(claims.sub,env)}catch{return json({error:"ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE"},503);}
       if(!authorization)return json({error:"ADMIN_ACCESS_DENIED"},403);
-      const [,resource,rawId,matchedOperation]=adminMutationMatch;\n      const operation=resource==="wallets"&&!matchedOperation?"controls":matchedOperation;
+      const [,resource,rawId,matchedOperation]=adminMutationMatch;
+      const operation=resource==="wallets"&&!matchedOperation?"controls":matchedOperation;
       const action=resource==="users"?(operation==="status"?"customer_status":operation==="profile"?"customer_profile":operation==="account-tier"?"customer_tier":null)
         :resource==="wallets"&&operation==="controls"?"wallet_controls"
         :resource==="transactions"&&operation==="status"?"transaction_status"
