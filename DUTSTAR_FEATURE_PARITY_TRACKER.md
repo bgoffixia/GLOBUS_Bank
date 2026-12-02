@@ -66,7 +66,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ### Not yet complete or verified
 - This branch's new Supabase migration has **not** been applied to the production database.
-- Wrangler dry-run and Worker security regression tests passed at commit `7e6d76f9`; that successful run predates the latest admin-support additions. CI for the current branch head is still running, so current-head validation remains pending.
+- Wrangler dry-run and Worker security regression tests passed at commit `7372d916`, including the admin-support route additions. The latest bounded customer-ID search grant/test update is still running through CI, so current-head validation remains pending.
 - Customer/admin route parity is still incomplete: Vault preference and note mutations, Paystack renewal management, push subscription lifecycle, international-transfer request parity, remaining customer support/admin operations, and the outstanding admin customer/wallet/transaction management endpoints remain to be ported.
 - No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
 
