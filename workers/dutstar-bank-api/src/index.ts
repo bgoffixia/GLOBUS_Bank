@@ -95,7 +95,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
 }
 
 function base64UrlToBytes(value: string): Uint8Array {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replace(/[\s-]/g, "").toUpperCase();
   const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
@@ -151,7 +151,7 @@ async function bankDetailsCryptoKey(env: Env): Promise<CryptoKey> {
     } catch { /* try standard base64 or legacy passphrase derivation */ }
     if (!raw) {
       try {
-        const normalized = encoded.replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+        const normalized = encoded.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
         const candidate = base64UrlToBytes(normalized);
         const standard = btoa(String.fromCharCode(...candidate));
         if (candidate.length === 32 && (standard === encoded || standard.replace(/=+$/, "") === encoded)) raw = candidate;
@@ -161,7 +161,7 @@ async function bankDetailsCryptoKey(env: Env): Promise<CryptoKey> {
   if (!raw && new TextEncoder().encode(encoded).length >= 32) {
     const material = new Uint8Array(await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(`globus-private-data-key:v1\\0${encoded}`),
+      new TextEncoder().encode(\`globus-private-data-key:v1\0\${encoded}\`),
     ));
     raw = material;
   }
@@ -177,7 +177,7 @@ async function bankDetailsCryptoKey(env: Env): Promise<CryptoKey> {
 }
 
 function normalizeBankAccountNumber(value: string): string {
-  const normalized = value.replace(/[\\s-]/g, "").toUpperCase();
+  const normalized = value.replace(/[\s-]/g, "").toUpperCase();
   if (!/^[A-Z0-9]{5,34}$/.test(normalized)) throw new Error("INVALID_BANK_ACCOUNT_NUMBER");
   return normalized;
 }
@@ -211,7 +211,7 @@ type JwkSet = { keys: JsonWebKey[] };
 const jwksCache = new Map<string, { expiresAt: number; keys: JsonWebKey[] }>();
 
 function decodeBase64Url(value: string): Uint8Array {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replace(/[\s-]/g, "").toUpperCase();
   const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
