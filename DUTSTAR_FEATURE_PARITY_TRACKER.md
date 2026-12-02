@@ -64,6 +64,12 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Legacy `POST /api/bank/transfers`, `POST /api/bank/external-transfers`, and `POST /api/bank/incoming-external-transfers` explicitly return HTTP 410. They do not initiate external settlement.
 - Static security regression tests for the new customer and administrator ledger workflows.
 
+### Additional Vault parity port — 2026-12-02
+
+- Added administrator Vault entitlement grant/revocation endpoints at `POST /api/bank/admin/vault-entitlements` and `DELETE /api/bank/admin/vault-entitlements/:userId`. They require the allowlisted admin role, `admin:vault:write`, administrator transaction PIN, a reason, and fixed-purpose database procedures owned by `dutstar_admin_fn`; both actions are audited.
+- Added private Vault file metadata and owner-checked R2 routes for listing, uploading, metadata lookup, content download and deletion. Uploads require client-encrypted binary payloads, a 10 MiB limit, a live Vault session, private bucket access and customer RLS. No public URLs are issued.
+- Added additive migration `20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql`. It has not been applied to any production database.
+
 ### Not yet complete or verified
 - This branch's new Supabase migration has **not** been applied to the production database.
 - Wrangler dry-run and Worker security regression tests passed at commit `7372d916`, including the admin-support route additions. The latest bounded customer-ID search grant/test update is still running through CI, so current-head validation remains pending.
