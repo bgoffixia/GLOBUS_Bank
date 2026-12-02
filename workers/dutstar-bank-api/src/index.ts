@@ -26,6 +26,8 @@ export interface Env {
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
   RESEND_API_KEY?: string;
+  // Cloudflare Secrets Store account-level binding; resolve with await .get() at point of use.
+  BANK_DETAILS_ENCRYPTION_KEY?: { get(): Promise<string> };
   RESEND_FROM_EMAIL?: string;
   PRIVATE_FILES?: unknown;
 }
