@@ -1003,14 +1003,14 @@ test("Vault email and receipt preference parity requires a live entitled session
   assert.ok(!migration.includes("GRANT UPDATE ON TABLE"));
 });
 
-test("push preference updates keep security alerts mandatory and report push provider as unconfigured", () => {
+test("push preferences preserve each category setting and report push provider as unconfigured", () => {
   const start = workerSource.indexOf('url.pathname === "/api/bank/push/preferences"');
   const end = workerSource.indexOf("// Customer receipt preferences", start);
   assert.ok(start >= 0 && end > start);
   const route = workerSource.slice(start, end);
-  assert.ok(route.includes("push_security_alerts_enabled=true"));
-  assert.ok(route.includes("body.securityEnabled === false"));
-  assert.ok(route.includes('securityEnabled: true'));
+  assert.ok(route.includes("push_security_alerts_enabled=coalesce($4,push_security_alerts_enabled)"));
+  assert.ok(route.includes("body.securityEnabled ?? null"));
+  assert.ok(route.includes("securityEnabled: row.push_security_alerts_enabled !== false"));
   assert.ok(route.includes('configured: false'));
   assert.ok(!route.includes("bank_push_subscriptions"));
 });
