@@ -1542,7 +1542,7 @@ export default {
     // hashes reach the database; the narrow SQL functions validate expiry,
     // revocation, conversation ownership and the transfer reference atomically.
     const inquiryPathMatch = url.pathname.match(
-      /^\\/api\\/bank\\/transfer-inquiries\\/([^/]+)(?:\\/messages)?$/,
+      /^\/api\/bank\/transfer-inquiries\/([^/]+)(?:\/messages)?$/,
     );
     if (inquiryPathMatch && (request.method === "GET" || request.method === "POST")) {
       const token = inquiryPathMatch[1];

@@ -1282,7 +1282,7 @@ test("public API limiter uses strongly consistent SQLite Durable Object storage 
   assert.ok(workerSource.includes("DUTSTAR_PUBLIC_API_RATE_V1:"));
   assert.ok(limiter.includes("this.ctx.storage.sql.exec"));
   assert.ok(limiter.includes("ON CONFLICT(scope) DO UPDATE"));
-  assert.ok(limiter.includes("windowSeconds !== 900"));
+  assert.ok(limiter.includes("Number(windowSeconds) !== 900"));
   assert.ok(!limiter.includes("cf-connecting-ip"));
   const config = readFileSync(
     new URL("../../../workers/dutstar-bank-api/wrangler.jsonc", import.meta.url),
