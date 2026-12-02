@@ -5231,7 +5231,7 @@ export default {
       const allowed = grant ? ["transactionPin", "confirmed", "duration"] : ["transactionPin", "confirmed"];
       if (Object.keys(body).some((key) => !allowed.includes(key)) ||
           body.confirmed !== true ||
-          typeof body.transactionPin !== "string" || !/^\\d{6}$/.test(body.transactionPin) ||
+          typeof body.transactionPin !== "string" || !/^\d{6}$/.test(body.transactionPin) ||
           (grant && !["7d", "30d", "90d", "permanent"].includes(String(body.duration)))) {
         return json({ error: "INVALID_VAULT_ACCESS_REQUEST" }, 400);
       }
@@ -5664,7 +5664,7 @@ export default {
       catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"WALLET_NOT_FOUND":m==="INVALID"?"INVALID_CONVERSION":m==="RESTRICTED"?"CONVERSION_RESTRICTED":m==="CONFLICT"?"CONVERSION_CONFLICT":"CURRENCY_CONVERSION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
     }
 
-    const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)(?:\/(status|profile|account-tier|controls|date))?$/);
+    const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)(?:\/(status|profile|account-tier|access-controls|controls|date))?$/);
     if(adminMutationMatch && request.method==="PATCH"){
       const claims=await verifyClerkSession(request,env);
       if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
@@ -5674,7 +5674,7 @@ export default {
       const [,resource,rawId,matchedOperation]=adminMutationMatch;
       const operation=resource==="wallets"&&!matchedOperation?"controls":matchedOperation;
       const action=resource==="users"?(operation==="status"?"customer_status":operation==="profile"?"customer_profile":operation==="account-tier"?"customer_tier":null)
-        :resource==="wallets"&&operation==="controls"?"wallet_controls"
+        :resource==="wallets"&&(operation==="controls"||operation==="access-controls")?"wallet_controls"
         :resource==="transactions"&&operation==="status"?"transaction_status"
         :resource==="transactions"&&operation==="date"?"transaction_date":null;
       if(!action)return json({error:"ADMIN_ROUTE_NOT_FOUND"},404);
