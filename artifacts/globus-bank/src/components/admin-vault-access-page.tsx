@@ -190,7 +190,7 @@ export function AdminVaultAccessPage() {
             <div className="divide-y divide-[#edf0ed]">
               {searchQuery.data.items.map((record) => {
                 const isSelf = record.userId === user?.id;
-                const name = [record.firstName, record.lastName].filter(Boolean).join(" ") || "Globus member";
+                const name = [record.firstName, record.lastName].filter(Boolean).join(" ") || "DUTSTAR member";
                 return (
                   <article key={record.userId} className="flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
                     <div className="min-w-0 flex-1">

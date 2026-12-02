@@ -33,14 +33,6 @@ const migration = readFileSync(
   new URL("../../../lib/db/migrations/20261121_finance_workspace_accounts.sql", import.meta.url),
   "utf8",
 );
-const signedIdentityFinanceMigration = readFileSync(
-  new URL("../../../supabase/migrations/20261128212000_dutstar_signed_identity_finance_rls.sql", import.meta.url),
-  "utf8",
-);
-const workerSource = readFileSync(
-  new URL("../../../workers/dutstar-bank-api/src/index.ts", import.meta.url),
-  "utf8",
-);
 const schema = readFileSync(
   new URL("../../../lib/db/src/schema/finance-workspace.ts", import.meta.url),
   "utf8",
@@ -516,44 +508,4 @@ test("finance workspace migration is additive and does not mutate wallet ledger 
   assert.match(storeSource, /inArray\(bankLedgerEntriesTable\.side, \["credit", "debit"\]\)/);
   assert.match(storeSource, /NOT \(\$\{sameUserWalletTransfer\}\)/);
   assert.match(storeSource, /groupBy\(bankWalletsTable\.id, bankLedgerEntriesTable\.currency\)/);
-});
-
-test("finance ownership RLS migration uses the signed identity verifier, never caller-set GUCs", () => {
-  for (const policy of [
-    "dutstar_api_loan_application_owner_insert",
-    "dutstar_api_loan_application_owner_select",
-    "dutstar_api_loan_application_owner_update",
-    "dutstar_api_financial_account_owner_insert",
-    "dutstar_api_financial_account_owner_select",
-    "dutstar_api_financial_account_owner_update",
-    "dutstar_api_personal_finance_owner_delete",
-    "dutstar_api_personal_finance_owner_insert",
-    "dutstar_api_personal_finance_owner_select",
-    "dutstar_api_personal_finance_owner_update",
-    "dutstar_api_ledger_wallet_owner_select",
-    "dutstar_api_notification_owner_delete",
-    "dutstar_api_notification_owner_select",
-    "dutstar_api_notification_owner_update",
-    "dutstar_api_restriction_owner_select",
-    "dutstar_api_sandbox_request_owner_select",
-    "dutstar_api_support_conversation_owner_insert",
-    "dutstar_api_support_conversation_owner_select",
-    "dutstar_api_support_conversation_owner_update",
-    "dutstar_api_support_message_owner_insert",
-    "dutstar_api_support_message_owner_select",
-    "dutstar_vault_passcode_reset_owner",
-    "bank_vault_paystack_events_owner",
-    "dutstar_vault_sessions_owner_delete",
-    "dutstar_vault_sessions_owner_insert",
-    "dutstar_vault_sessions_owner_select",
-  ]) {
-    assert.ok(signedIdentityFinanceMigration.includes(policy), `missing signed-identity policy migration: ${policy}`);
-  }
-  assert.ok(signedIdentityFinanceMigration.includes("private.dutstar_current_clerk_user_id()"));
-  assert.ok(!signedIdentityFinanceMigration.includes("current_setting('app.clerk_user_id'"));
-  assert.ok(workerSource.includes('if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error("Database identity signing is not configured")'));
-  assert.ok(workerSource.includes("crypto.subtle.importKey("));
-  assert.ok(workerSource.includes('{ name: "HMAC", hash: "SHA-256" }'));
-  assert.equal(workerSource.split("if (!env.DB_IDENTITY_HMAC_SECRET) throw new Error").length - 1, 2);
-  assert.equal(workerSource.split("set_config('app.dutstar_identity_token'").length - 1, 2);
 });

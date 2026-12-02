@@ -1,4 +1,4 @@
-export const CUSTOMER_EMAIL_SENDER_DOMAIN = "globus.website";
+export const CUSTOMER_EMAIL_SENDER_DOMAIN = process.env.DUTSTAR_CUSTOMER_EMAIL_SENDER_DOMAIN?.trim().toLowerCase() || "globus.website";
 export const CUSTOMER_EMAIL_SENDER_DISPLAY_NAME = "DUTSTAR BANK";
 
 const RESERVED_LOCAL_PARTS = new Set([

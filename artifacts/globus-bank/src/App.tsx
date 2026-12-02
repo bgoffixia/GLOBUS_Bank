@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ClerkProvider, Show, useAuth, useClerk, useUser } from '@clerk/react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { ClerkProvider, Show, useClerk, useUser } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { setAuthTokenGetter } from '@workspace/api-client-react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { BankShell } from '@/components/bank-shell';
 import { Toaster } from '@/components/ui/toaster';
@@ -29,10 +29,7 @@ import { CurrencyCalculatorPage } from '@/pages/currency-calculator-page';
 import { PersonalFinancePage } from '@/pages/personal-finance/personal-finance';
 import { useLanguage } from '@/lib/i18n';
 import { AdminWorkspace } from '@/pages/admin-workspace';
-import { PrivateVaultPasscodeResetPage } from '@/pages/private-vault-passcode-reset-page';
-import { SettingsPage } from '@/pages/settings-page';
 import { CustomerSupportPage } from '@/components/support-messaging';
-import { TransferInquiryPage } from '@/components/transfer-inquiry-page';
 import {
   Redirect,
   Route,
@@ -44,10 +41,10 @@ import {
 
 const queryClient = new QueryClient();
 
-// Use the explicitly configured key in preview and production. Host-based
-// key discovery can reject isolated Pages preview hostnames and prevent the
-// React application from mounting before the landing page is rendered.
-const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const clerkPubKey = publishableKeyFromHost(
+  window.location.hostname,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+);
 
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 
@@ -71,10 +68,10 @@ const clerkAppearance = {
   options: {
     logoPlacement: 'inside' as const,
     logoLinkUrl: basePath || '/',
-    logoImageUrl: `${window.location.origin}${basePath}/dutstar-mark.svg`,
+    logoImageUrl: `${window.location.origin}${basePath}/dutstar-wordmark.svg`,
   },
   variables: {
-    colorPrimary: '#173b62',
+    colorPrimary: '#5b3ab2',
     colorForeground: '#203851',
     colorMutedForeground: '#728296',
     colorDanger: '#b64d45',
@@ -94,10 +91,10 @@ const clerkAppearance = {
     headerTitle: 'font-semibold tracking-tight text-[#18324f]',
     headerSubtitle: 'text-[#718196]',
     formFieldLabel: 'font-semibold text-[#435971]',
-    footerActionLink: 'font-semibold text-[#357b83]',
+    footerActionLink: 'font-semibold text-[#6d4ac0]',
     footerActionText: 'text-[#718196]',
     dividerText: 'text-[#8290a0]',
-    identityPreviewEditButton: 'text-[#357b83]',
+    identityPreviewEditButton: 'text-[#6d4ac0]',
     formFieldSuccessText: 'text-[#397a62]',
     alertText: 'text-[#a24940]',
     logoBox: 'mb-3',
@@ -105,7 +102,7 @@ const clerkAppearance = {
     socialButtonsBlock: 'hidden',
     dividerRow: 'hidden',
     socialButtonsBlockButton: 'hidden',
-    formButtonPrimary: 'bg-[#173b62] hover:bg-[#214c76] text-white',
+    formButtonPrimary: 'bg-[#5b3ab2] hover:bg-[#4c2e9b] text-white',
     formFieldInput: 'border-[#dfe6ec] bg-[#fbfcfd] text-[#30465f]',
     footerAction: 'text-[#718196]',
     dividerLine: 'bg-[#e4e9ed]',
@@ -117,12 +114,16 @@ const clerkAppearance = {
 };
 
 function HomeRedirect() {
-  // The public landing page must not wait for Clerk to finish initializing.
-  // Clerk can be delayed by network/proxy checks; gating both branches with
-  // <Show> leaves #root empty and makes the site look broken to visitors.
-  const { isLoaded, isSignedIn } = useUser();
-  if (isLoaded && isSignedIn) return <Redirect to="/dashboard" />;
-  return <HomePage />;
+  return (
+    <>
+      <Show when="signed-in">
+        <Redirect to="/dashboard" />
+      </Show>
+      <Show when="signed-out">
+        <HomePage />
+      </Show>
+    </>
+  );
 }
 
 function PasswordResetGate({ children }: { children: ReactNode }) {
@@ -218,35 +219,6 @@ function ClerkQueryClientCacheInvalidator() {
   return null;
 }
 
-function ClerkApiTokenBridge({ children }: { children: ReactNode }) {
-  const { getToken, isLoaded, isSignedIn } = useAuth();
-  const [readyFor, setReadyFor] = useState<'signed-in' | 'signed-out' | null>(null);
-
-  useLayoutEffect(() => {
-    if (!isLoaded) {
-      setReadyFor(null);
-      return;
-    }
-
-    if (!isSignedIn) {
-      setAuthTokenGetter(null);
-      setReadyFor('signed-out');
-      return;
-    }
-
-    // Install the Bearer-token provider before mounting any page that can
-    // issue an API query. Otherwise an early profile request can receive a
-    // cookie-only 401, which the profile query correctly treats as final.
-    setAuthTokenGetter(() => getToken());
-    setReadyFor('signed-in');
-    return () => setAuthTokenGetter(null);
-  }, [getToken, isLoaded, isSignedIn]);
-
-  const expectedState = isSignedIn ? 'signed-in' : 'signed-out';
-  if (!isLoaded || readyFor !== expectedState) return null;
-  return <>{children}</>;
-}
-
 function ClerkRoutes() {
   const [, setLocation] = useLocation();
   const { t } = useLanguage();
@@ -276,9 +248,8 @@ function ClerkRoutes() {
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
       <ClerkQueryClientCacheInvalidator />
-      <ClerkApiTokenBridge>
-        <PendingSignupProfilePersistence />
-        <Switch>
+      <PendingSignupProfilePersistence />
+      <Switch>
         <Route path="/" component={HomeRedirect} />
         <Route path="/home">
           <Show when="signed-in">
@@ -290,8 +261,6 @@ function ClerkRoutes() {
         </Route>
         <Route path="/sign-in/email" component={EmailRecoveryPage} />
         <Route path="/sign-in/recover" component={PasswordResetLinkPage} />
-        <Route path="/private-vault/reset-passcode" component={PrivateVaultPasscodeResetPage} />
-        <Route path="/transfer-inquiries/:token">{(params) => <TransferInquiryPage token={params.token} />}</Route>
         <Route path="/sign-in/*?" component={SignInPage} />
         <Route path="/sign-up/*?" component={SignUpPage} />
         <Route path="/dashboard"><ProtectedPage><DashboardPage /></ProtectedPage></Route>
@@ -311,7 +280,6 @@ function ClerkRoutes() {
         <Route path="/customer-id"><Redirect to="/profile" /></Route>
         <Route path="/receive"><Redirect to="/profile" /></Route>
         <Route path="/profile"><ProtectedPage><ProfilePage /></ProtectedPage></Route>
-        <Route path="/settings"><ProtectedPage><SettingsPage /></ProtectedPage></Route>
         <Route path="/private-vault"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
         <Route path="/private-vault/subscription"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
         <Route path="/private-vault/funding"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
@@ -322,11 +290,10 @@ function ClerkRoutes() {
         <Route path="/private-vault/alerts"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
         <Route path="/private-vault/notes"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
         <Route path="/private-vault/email-preferences"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
-        <Route path="/private-vault/support"><ProtectedPage><PrivateVaultPage /></ProtectedPage></Route>
+        <Route path="/settings"><Redirect to="/profile" /></Route>
         <Route path="/admin/vault-acces"><Redirect to="/admin/vault-access" /></Route>
         <Route path="/admin/vault-access"><ProtectedAdminPage /></Route>
         <Route path="/admin/support"><ProtectedAdminPage /></Route>
-        <Route path="/admin/support-settings"><ProtectedAdminPage /></Route>
         <Route path="/admin/users/:userId"><ProtectedAdminPage /></Route>
         <Route path="/admin/users"><ProtectedAdminPage /></Route>
         <Route path="/admin/accounts"><ProtectedAdminPage /></Route>
@@ -341,8 +308,7 @@ function ClerkRoutes() {
         <Route path="/fees"><DisclosurePage path="/fees" /></Route>
         <Route path="/contact"><DisclosurePage path="/contact" /></Route>
         <Route component={NotFound} />
-        </Switch>
-      </ClerkApiTokenBridge>
+      </Switch>
       <PwaInstallPrompt />
     </ClerkProvider>
   );

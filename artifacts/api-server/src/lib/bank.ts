@@ -219,10 +219,12 @@ export type BankCurrency = (typeof bankCurrencyEnum.enumValues)[number];
 const customerIdAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 export function generateCustomerId(): string {
-  return Array.from(
-    { length: 7 },
+  // New customer IDs are DUTSTAR-branded and remain seven characters so the
+  // existing customer_id column and historical identifiers stay compatible.
+  return `DUT${Array.from(
+    { length: 4 },
     () => customerIdAlphabet.charAt(randomInt(customerIdAlphabet.length)),
-  ).join("");
+  ).join("")}`;
 }
 
 async function ensureCustomerIdForUser(userId: string) {

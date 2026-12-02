@@ -1,68 +1,83 @@
-# Deploy Globus on Vercel
+# DUTSTAR Bank — Cloudflare deployment
 
-Globus is configured as a **Vercel multi-service project** from the repository root.
+## Target
 
-## Services and public routing
+- Customer site: `https://www.bank.dutstar.online`
+- Platform: Cloudflare Workers Static Assets + Cloudflare Containers
+- API: same-origin `/api/*`, forwarded by the Worker to a Node.js API container
+- Database: existing Supabase PostgreSQL through a server-side direct connection string
+- Authentication: existing production Clerk application; preserve all current Clerk users
+- Admin allowlist: `agbodave807@gmail.com`, `offixiatoolz@gmail.com`
 
-| Service | Root | Framework | Public route |
-|---|---|---|---|
-| `api-server` | `artifacts/api-server` | Express | `/api` and `/api/*` |
-| `globus-bank` | `artifacts/globus-bank` | Vite | All remaining paths (`/*`) |
-| `mockup-sandbox` | — | — | Excluded from this Vercel project |
+No Railway or Vercel deployment is used.
 
-The API rewrites are listed before the frontend catch-all. Both services receive the original path; the API app already mounts its router at `/api`.
+## Architecture
 
-## Vercel import
+1. Vite builds the React application into `artifacts/globus-bank/dist/public`.
+2. Cloudflare Workers Static Assets serves the frontend and SPA routes.
+3. The `dutstar-bank-api` Worker forwards `/api/*` to a single Cloudflare Container running the copied Express API on port 8080.
+4. The Worker requires a server-side Supabase PostgreSQL connection string and passes it into the API container as `SUPABASE_DATABASE_URL`. It accepts the existing Cloudflare secret `DATABASE_URL` or the newer `SUPABASE_DATABASE_URL`; use a direct or session-pooler connection string with SSL required. Hyperdrive bindings are Worker-only and are not assumed to be available inside the container.
+5. The container receives secrets at runtime from Worker bindings. Secrets are not included in the frontend bundle or committed to Git.
+6. An hourly Cloudflare Cron Trigger calls the authenticated maintenance endpoint for Private Vault expiry and reminder processing. The production container skips startup customer-ID backfills and does not run process-local maintenance timers.
+7. The existing `PRIVATE_FILES` R2 bucket binding is retained. The copied source still includes unused Replit sidecar-based private-object-storage helpers; they are not wired into the current API routes and must be ported to R2 before any document or payment-proof upload route is enabled.
 
-1. Import GitHub repository `bgoffixia/Globus`.
-2. Use the repository root as the project configuration directory so Vercel reads the root `vercel.json`.
-3. Select the multi-service project import option. Do not import only `artifacts/globus-bank` as a standalone project.
-4. The root `vercel.json` defines each service root and build command. The mockup sandbox is intentionally omitted.
+The Cloudflare `durable_object` Container scheduling policy is currently in public beta. The account must have access to Containers and the deployment must be preview-tested before production routing is changed.
 
-The repository is a pnpm workspace. Ensure Vercel installs dependencies from the workspace lockfile at the repository root and uses a Node.js version compatible with the repository (Node 24 is the intended version). If the import UI asks for a single root directory or a single framework, return to the multi-service import flow rather than choosing one service.
+Cloudflare Containers require outbound Internet access for the existing Supabase, Clerk, Resend and Paystack integrations. Container instances can stop and restart; all durable state remains in Supabase, never on container disk.
 
-## Environment variables
+## Required Cloudflare configuration
 
-Configure the required variables for the services that use them. Shared project variables may be available to both services; keep secrets server-side.
+### Public variables
 
-- `DATABASE_URL`: PostgreSQL connection string.
-- `CLERK_SECRET_KEY`: Clerk server secret.
-- `CLERK_PUBLISHABLE_KEY`: Clerk publishable key used by the API.
-- `VITE_CLERK_PUBLISHABLE_KEY`: Clerk publishable key exposed to the Vite client.
-- `BANK_DETAILS_ENCRYPTION_KEY`: 32-byte encryption key in the exact encoding expected by the application's key decoder.
-- `GLOBUS_ADMIN_CLERK_IDS`: authorized administrator Clerk user IDs, if configured by the application.
-- `GLOBUS_ADMIN_EMAILS`: authorized administrator email addresses, if configured by the application.
+- `CLERK_PUBLISHABLE_KEY`: existing production Clerk publishable key.
+- `DUTSTAR_APP_ORIGIN=https://www.bank.dutstar.online`
+- `DUTSTAR_ADMIN_EMAILS=agbodave807@gmail.com,offixiatoolz@gmail.com`
+- `DUTSTAR_ADMIN_CLERK_IDS`: optional, verified Clerk user IDs if ID-based admin grants are used.
+- `DUTSTAR_SECURITY_EMAIL_FROM=no-reply@globus.website`: uses the existing verified `globus.website` Resend domain while email templates display DUTSTAR Bank.
+- `DUTSTAR_CUSTOMER_EMAIL_SENDER_DOMAIN=globus.website`: existing verified sender domain; replace only after a DUTSTAR domain is verified in Resend.
+- `PAYSTACK_VAULT_RECURRING_ENABLED`: leave false until Paystack recurring setup is verified end to end.
 
-Use separate Preview and Production database credentials where possible. Never put private credentials in variables prefixed with `VITE_`. Add any additional provider credentials required by enabled integrations.
+### Worker secrets
 
-## Database and authentication
+- `CLERK_SECRET_KEY`: secret key for the existing production Clerk application.
+- `SESSION_SECRET`: existing secret used by Private Vault session handling; it is passed through unchanged.
+- `PAYSTACK_WEBHOOK_SECRET`: existing webhook verification secret; it is passed through unchanged.
+- `BANK_DETAILS_ENCRYPTION_KEY`: required only for the saved-bank-account encryption module. It is not currently listed among the existing Worker secrets; do not invent or rotate a key if existing encrypted records may exist.
+- `DUTSTAR_MAINTENANCE_SECRET`: long random secret used only by the scheduled maintenance request.
+- `RESEND_API_KEY`: Resend API key. It is not currently listed among the existing Worker secrets and must be configured before Resend email delivery can work.
+- `PAYSTACK_SECRET_KEY`: Paystack secret key.
+- `DATABASE_URL` or `SUPABASE_DATABASE_URL`: existing `DATABASE_URL` is already configured on the current Worker; the new code supports it as a fallback. Use a direct Supabase PostgreSQL or session-pooler URL with SSL required. The value is never exposed to the browser.
 
-1. Provision PostgreSQL and set `DATABASE_URL` for Preview and Production.
-2. Apply the repository's Drizzle migrations using the project's migration workflow before sending production traffic.
-3. Configure Clerk's allowed application domains, sign-in/sign-up URLs, and redirect URLs for the Vercel preview and production domains.
-4. Back up the encryption key securely. Losing it may make previously encrypted bank-detail data unreadable.
-5. Verify connection pooling and database connection limits for serverless/elastic compute.
+The existing `DUTSTAR` Resend API key is present in the Resend account but its secret value is not available through the key-list operation; the Cloudflare Worker currently has no `RESEND_API_KEY` secret. Add the existing key to Worker secrets before email delivery can be tested.
 
-## Service communication and bindings
+The frontend build needs the public `VITE_CLERK_PUBLISHABLE_KEY` repository variable. `VITE_CLERK_PROXY_URL` is set to `https://www.bank.dutstar.online/api/__clerk`. Never put Clerk secret, database, encryption, Resend or Paystack secrets in a `VITE_*` variable.
 
-The browser frontend currently calls the API through same-origin relative `/api` paths. The public Vercel rewrites route those requests to `api-server`, so no service binding is currently necessary. No API-to-frontend or sandbox-to-other-service call was identified in the inspected source. If server-side service-to-service calls are added later, declare a binding on the calling service and read the injected environment variable at runtime.
+## Database and identity safeguards
 
-## Runtime considerations
+- No production migration is run by Worker startup or this branch.
+- Startup customer-ID backfill is disabled for the Cloudflare container.
+- Existing Supabase data and Clerk users are not recreated or deleted.
+- New verified-email accounts receive a seven-character customer ID beginning with `DUT`; existing customer IDs are left unchanged. Wallet reference labels use the DUTSTAR `DUT-` prefix.
+- Validate the copied Globus schema against the existing DUTSTAR production schema on a production-equivalent Supabase branch before any cutover.
+- Preserve the existing encryption key. Changing the key without a separately tested re-encryption plan can make previously encrypted customer details unreadable.
+- Validate the allowlist against verified primary Clerk email addresses and server-side authorization.
 
-- The Express entrypoint currently performs customer-ID backfill on startup and starts interval-based Private Vault expiration and expiry-reminder jobs. Serverless/elastic service instances are not guaranteed to remain alive, so interval jobs will not run reliably. Move scheduled work to Vercel Cron or a dedicated persistent worker and protect scheduled endpoints.
-- Confirm the customer-ID backfill is idempotent and safe if more than one instance starts concurrently.
-- Review Replit-specific object storage and connector integrations. They may need a Vercel-compatible object-storage service or another replacement.
-- The mockup sandbox is excluded and will not be deployed as part of this project.
+## Before production cutover
 
-## Post-deployment checks
-
-- Open `/api/healthz` and confirm it reports healthy.
-- Load the frontend and refresh nested client-side routes.
-- Test Clerk sign-in/sign-out and session persistence.
-- Test database-backed and simulated wallet/transfer flows.
-- Verify administrator authorization.
-- Review service-specific Vercel logs for startup, database, and authentication errors.
+1. Confirm the existing `DATABASE_URL` secret (or a new `SUPABASE_DATABASE_URL` secret) points to the intended Supabase project and that the container can establish a TLS-protected database connection.
+2. Confirm all required Worker secrets are present without exposing their values.
+3. Confirm the Clerk production publishable/secret keys, custom domain, email verification and redirect URLs.
+4. Confirm the Resend sender address and customer sender domain are verified.
+5. Confirm Paystack webhook signature verification and the recurring feature flag state.
+6. Run CI and browser sign-in/sign-up tests. Database integration suites (identity resolution, financial-access and ledger invariants) require a disposable PostgreSQL test database with the matching migrations and are not run against production.
+7. Run a read-only production schema compatibility check before applying any reviewed migration.
+8. Deploy to an isolated preview with a non-production database first; verify cold starts, API routing, authentication, dashboard, support, vault and scheduled maintenance.
+9. During cutover, remove the existing more-specific `www.bank.dutstar.online/api/*` route to the old Worker, then attach `www.bank.dutstar.online/*` to this Worker so its API proxy and static assets both receive traffic. Validate DNS, route attachment and TLS for `www.bank.dutstar.online`. Do not route `bank.dutstar.online` unless explicitly requested.
 
 ## Financial product scope
 
-The repository's current product documentation describes Globus as **simulation-only**: balances and transfers are fictional, and no real money is moved. Deploying the application does not authorize real-money banking or payment activity. Real-money services require appropriate licensing or an authorized partner, regulated payment integrations, KYC/AML controls, webhook verification, reconciliation, security review, and operational safeguards.
+The copied app's balances and member transfers are internal ledger records. They are not proof of external bank settlement, custody, deposit, payout or transfer. Do not enable real-money claims or external payment flows without an authorized regulated partner, applicable licensing, KYC/AML controls, provider verification, reconciliation and security review.
+
+## Current branch status
+
+This configuration and code are prepared on `dutstar/fresh-globus-copy` for review. The production Worker, DNS route, Supabase schema and Clerk account have not been changed by these commits. The Worker/Container image has not yet been deployed or smoke-tested against the production database.

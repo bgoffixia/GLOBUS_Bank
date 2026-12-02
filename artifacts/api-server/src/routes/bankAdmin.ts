@@ -1,5 +1,4 @@
 import { Router, type IRouter, type Request, type RequestHandler } from "express";
-import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { clerkClient, getAuth } from "@clerk/express";
 import { rateLimit } from "express-rate-limit";
 import {
@@ -122,24 +121,14 @@ import {
   bankAuditLogsTable,
   bankAdminSettingsTable,
   bankExchangeRatesTable,
-  bankSavedPaymentMethodsTable,
-  bankVaultTransactionNotesTable,
-  bankNotificationsTable,
-  bankPushSubscriptionsTable,
-  bankVaultAdminEntitlementsTable,
-  bankSandboxRequestsTable,
-  bankIdentityDocumentsTable,
-  bankPersonalFinanceRecordsTable,
-  bankFinancialAccountsTable,
-  bankFinanceLoanApplicationsTable,
-  bankVaultPaystackEventsTable,
   bankInternationalTransferRequestsTable,
   bankLedgerEntriesTable,
   bankRestrictionsTable,
+  bankSandboxRequestsTable,
   bankTransactionsTable,
   bankUsersTable,
+  bankVaultAdminEntitlementsTable,
   bankVaultSessionsTable,
-  bankVaultPasscodeResetTokensTable,
   bankSupportConversationsTable,
   bankSupportMessagesTable,
   bankWalletsTable,
@@ -155,8 +144,6 @@ import {
   normalizeCustomerEmailSenderDisplayName,
 } from "../lib/customer-email-sender";
 import { sendPasswordResetEmail } from "../lib/password-reset-email";
-import { deleteIdentityDocumentObject } from "../lib/identityDocumentStorage";
-import { deleteVaultSubscriptionProof } from "../lib/vault-subscription-proof-storage";
 import {
   balanceForWallet,
   bankOperationRestrictionError,
@@ -181,7 +168,6 @@ import {
   vaultSubscriptionStatus,
 } from "../lib/bank-vault";
 import {
-  normalizeSupportUrl,
   notifyTransferRecipient,
   sendPushToUser,
   storeNotification,
@@ -190,24 +176,6 @@ import {
   minorAmountToDecimal,
 } from "../lib/vault-subscription";
 import { withCustomerReceiptTemplate } from "../lib/customer-receipt-template";
-import { getVaultPasscodeResetSenderAddress } from "../lib/vault-passcode-reset-email";
-import { sendVaultPasscodeResetEmail } from "../lib/vault-passcode-reset-smtp";
-import { sendResendEmail } from "../lib/resend-email";
-
-async function deleteCustomerPrivateObjects(input: {
-  identityDocumentPaths: string[];
-  vaultSubscriptionProofPath: string | null;
-  userId: string;
-}): Promise<void> {
-  await Promise.all([
-    ...input.identityDocumentPaths.map((objectPath) =>
-      deleteIdentityDocumentObject(objectPath),
-    ),
-    ...(input.vaultSubscriptionProofPath
-      ? [deleteVaultSubscriptionProof(input.vaultSubscriptionProofPath, input.userId)]
-      : []),
-  ]);
-}
 
 const router: IRouter = Router();
 const supportMessageLimiter = rateLimit({
@@ -216,26 +184,6 @@ const supportMessageLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many support replies. Try again in a few minutes." },
-});
-const testTransactionAlertLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  limit: 5,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  // Key the cooldown to the signed-in administrator, not the shared office/mobile IP.
-  keyGenerator: (req) => getAuth(req).userId || req.ip || "unknown-admin",
-  handler: (req, res) => {
-    const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
-    const retryAfterSeconds = resetTime
-      ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
-      : 60 * 60;
-    res.setHeader("Retry-After", String(retryAfterSeconds));
-    res.setHeader("Cache-Control", "no-store");
-    res.status(429).json({
-      error: "A test transaction alert was already requested recently.",
-      retryAfterSeconds,
-    });
-  },
 });
 
 const adminAuditOperationLabels: Array<[string, string]> = [
@@ -249,7 +197,6 @@ const adminAuditOperationLabels: Array<[string, string]> = [
   ["/bank/admin/users/:userId/vault-access/grant", "Private Vault admin grant"],
   ["/bank/admin/users/:userId/vault-access/revoke", "Private Vault admin grant revocation"],
   ["/bank/admin/users/:userId/transaction-pin/reset", "customer transaction PIN reset"],
-  ["/bank/admin/users/:userId/vault-passcode-reset", "Private Vault passcode reset-link request"],
   ["/bank/admin/users/:userId/password-reset", "customer password reset"],
   ["/bank/admin/users/:userId/status", "customer account status change"],
   ["/bank/admin/users/:userId/profile", "customer profile update"],
@@ -271,7 +218,6 @@ const adminAuditDetailFields = [
   "vaultPlanCode",
   "testingModeDisabled",
   "transferAccessGranted",
-  "supportAccessGranted",
   "adminAccountTier",
   "direction",
   "currency",
@@ -485,7 +431,7 @@ function adminRestrictionResponse(input: {
     customerId: customer.customerId,
     userName:
       [customer.firstName, customer.lastName].filter(Boolean).join(" ") ||
-      "Globus member",
+      "DUTSTAR member",
     email: customer.email,
     walletId: restriction.walletId,
     walletCurrency: wallet?.currency ?? null,
@@ -540,7 +486,7 @@ function ledgerPostingsBalanced(
 
 const requireSignedIn: RequestHandler = (req, res, next) => {
   if (!getAuth(req).userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   next();
@@ -549,7 +495,7 @@ const requireSignedIn: RequestHandler = (req, res, next) => {
 const requireAdmin: RequestHandler = async (req, res, next) => {
   const userId = getAuth(req).userId;
   if (!userId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   try {
@@ -587,8 +533,7 @@ async function getOrCreateAdminSettings() {
     .values({
       id: "operations",
       customerEmailSenderDomain: CUSTOMER_EMAIL_SENDER_DOMAIN,
-      customerEmailSenderDisplayName: "Incoming Transfer",
-      transferAlertEmailFrom: "transfer-comfirmation@globus.website",
+      customerEmailSenderDisplayName: CUSTOMER_EMAIL_SENDER_DISPLAY_NAME,
     })
     .onConflictDoNothing();
   const [settings] = await db
@@ -604,9 +549,6 @@ function adminSettingsPayload(settings: Awaited<ReturnType<typeof getOrCreateAdm
   return {
     customerEmailSenderDomain: settings.customerEmailSenderDomain,
     customerEmailSenderDisplayName: settings.customerEmailSenderDisplayName,
-    transferAlertEmailFrom: settings.transferAlertEmailFrom,
-    defaultSupportUrl: settings.defaultSupportUrl,
-    supportEmail: settings.supportEmail,
     fundingLimit: settings.fundingLimit,
     secondApprovalThreshold: settings.secondApprovalThreshold,
     frozenIncomingPolicy: "allow_frozen" as const,
@@ -657,93 +599,9 @@ router.get("/bank/admin/access", requireSignedIn, async (req, res): Promise<void
     GetAdminAccessResponse.parse({
       allowed,
       roles: allowed ? ["super_administrator"] : [],
-      permissions: allowed ? [
-        "admin:overview:read", "admin:audit:read", "admin:restrictions:read",
-        "admin:restrictions:write", "admin:customers:read", "admin:customers:write",
-        "admin:customers:erase:read", "admin:customers:erase:request", "admin:customers:erase:approve",
-        "admin:accounts:read", "admin:accounts:write", "admin:transactions:read",
-        "admin:transactions:write", "admin:credits:issue", "admin:funding:review",
-        "admin:settings:read", "admin:settings:write", "admin:support:read",
-        "admin:support:write", "admin:vault:read", "admin:vault:write",
-        "admin:roles:read", "admin:roles:write", "admin:security:read",
-        "admin:security:write",
-      ] : [],
     }),
   );
 });
-
-router.post(
-  "/bank/admin/test-transaction-alert-email",
-  requireAdmin,
-  testTransactionAlertLimiter,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const clerkUserId = getAuth(req).userId;
-    if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access administrator tools." });
-      return;
-    }
-    const actor = await ensureBankUser(clerkUserId);
-    const recipientAddress = "offixiatoolz@gmail.com";
-    const reference = `TEST-GB-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const subject = "[TEST ONLY] GLOBUS BANK Transaction Alert";
-    const message = [
-      "GLOBUS BANK — TEST TRANSACTION ALERT",
-      "",
-      "THIS IS A SIMULATED EMAIL FOR SYSTEM TESTING ONLY.",
-      "No real transaction was initiated, processed, or posted.",
-      "No funds have been transferred or deducted.",
-      "",
-      "Transaction type: Debit (simulated)",
-      "Amount: NGN 5,000.00 (fictional test amount)",
-      "Status: TEST ONLY — NOT A REAL TRANSACTION",
-      `Reference: ${reference}`,
-      "",
-      "This message does not represent an actual account activity.",
-      "Thank you,",
-      "GLOBUS BANK",
-    ].join("\n");
-    try {
-      const apiKey = process.env.RESEND_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({ error: "The email delivery service is not configured." });
-        return;
-      }
-      const transferSenderSettings = await getOrCreateAdminSettings();
-      const transferSenderAddress =
-        transferSenderSettings.transferAlertEmailFrom || "transfer-comfirmation@globus.website";
-      const emailSent = await sendResendEmail(
-        {
-          from: `Incoming Transfer <${transferSenderAddress}>`,
-          to: recipientAddress,
-          subject,
-          text: message,
-          html: `<main style="font-family:Arial,sans-serif;color:#17314f"><h2>GLOBUS BANK — TEST TRANSACTION ALERT</h2><p><strong>TEST ONLY:</strong> This is a simulated email. No real transaction was initiated, processed, or posted. No funds have been transferred or deducted.</p><p>Transaction type: Debit (simulated)<br>Amount: NGN 5,000.00 (fictional test amount)<br>Status: TEST ONLY — NOT A REAL TRANSACTION<br>Reference: ${reference}</p></main>`,
-        },
-        `globus-admin-test-transfer-alert-${reference}`,
-      );
-      if (!emailSent) {
-        res.status(502).json({ error: "The test transfer-alert email was rejected or could not be delivered. Check the transfer email sender and Resend logs." });
-        return;
-      }
-      await db.insert(bankAuditLogsTable).values({
-        actorUserId: actor.id,
-        targetUserId: actor.id,
-        action: "send_admin_test_transaction_alert_email",
-        reason: `Sent a clearly labeled simulated transaction-alert email to ${recipientAddress}; reference ${reference}. No financial transaction was created.`,
-      });
-      res.json({
-        sent: true,
-        recipient: recipientAddress,
-        reference,
-        message: "Test transaction alert email accepted by Resend. No real transaction occurred.",
-      });
-    } catch (error) {
-      req.log.error({ error }, "Admin test transaction alert email failed");
-      res.status(502).json({ error: "The test email could not be sent. Check the mail service logs." });
-    }
-  },
-);
 
 router.put("/bank/admin/exchange-rates", requireAdmin, async (req, res): Promise<void> => {
   const parsed = UpsertBankExchangeRateBody.safeParse(req.body);
@@ -761,7 +619,7 @@ router.put("/bank/admin/exchange-rates", requireAdmin, async (req, res): Promise
   }
   const clerkUserId = getAuth(req).userId;
   if (!clerkUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const actor = await ensureBankUser(clerkUserId);
@@ -1080,7 +938,7 @@ router.get("/bank/admin/accounts", requireAdmin, async (req, res): Promise<void>
         customerId: row.customerId,
         memberName:
           [row.firstName, row.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         email: row.email,
         currency: row.currency,
         balance: formatMinorAmount(BigInt(row.balance)),
@@ -1265,7 +1123,7 @@ async function legacyWalletCurrencyMigrationPreview() {
       userId: row.userId,
       customerId: row.customerId,
       memberName:
-        [row.firstName, row.lastName].filter(Boolean).join(" ") || "Globus member",
+        [row.firstName, row.lastName].filter(Boolean).join(" ") || "DUTSTAR member",
       email: row.email,
       currency: row.currency,
       sourceAmount: formatMinorAmount(balance, row.currency),
@@ -1634,7 +1492,7 @@ router.patch(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -1769,7 +1627,7 @@ router.patch(
         customerId: result.user.customerId,
         memberName:
           [result.user.firstName, result.user.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         email: result.user.email,
         currency: result.wallet.currency,
         balance: formatMinorAmount(result.balance),
@@ -1876,27 +1734,6 @@ router.put("/bank/admin/settings", requireAdmin, async (req, res): Promise<void>
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const existingSettings = await getOrCreateAdminSettings();
-  const defaultSupportUrl =
-    parsed.data.defaultSupportUrl === undefined
-      ? existingSettings.defaultSupportUrl
-      : parsed.data.defaultSupportUrl === null
-        ? null
-        : normalizeSupportUrl(parsed.data.defaultSupportUrl);
-  if (parsed.data.defaultSupportUrl && !defaultSupportUrl) {
-    res.status(400).json({ error: "The default support URL must be a valid HTTPS URL." });
-    return;
-  }
-  const supportEmail =
-    parsed.data.supportEmail === undefined
-      ? existingSettings.supportEmail
-      : parsed.data.supportEmail === null
-        ? null
-        : parsed.data.supportEmail.trim();
-  if (supportEmail && !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(supportEmail)) {
-    res.status(400).json({ error: "Enter a valid support email address or leave it blank." });
-    return;
-  }
   const customerEmailSenderDisplayName =
     normalizeCustomerEmailSenderDisplayName(
       parsed.data.customerEmailSenderDisplayName,
@@ -1909,7 +1746,7 @@ router.put("/bank/admin/settings", requireAdmin, async (req, res): Promise<void>
   }
   const clerkUserId = getAuth(req).userId;
   if (!clerkUserId) {
-    res.status(401).json({ error: "Sign in to access your Globus account." });
+    res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
     return;
   }
   const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -1958,10 +1795,7 @@ router.put("/bank/admin/settings", requireAdmin, async (req, res): Promise<void>
     .insert(bankAdminSettingsTable)
     .values({
       id: "operations",
-      customerEmailSenderDisplayName: "Incoming Transfer",
-      transferAlertEmailFrom: existingSettings.transferAlertEmailFrom || "transfer-comfirmation@globus.website",
-      defaultSupportUrl,
-      supportEmail,
+      customerEmailSenderDisplayName,
       fundingLimit: formatMinorAmount(fundingLimitMinor),
       secondApprovalThreshold: formatMinorAmount(approvalThresholdMinor),
       vaultPlan1mPriceMinor: vaultPlan1mPriceMinor.toString(),
@@ -1972,10 +1806,7 @@ router.put("/bank/admin/settings", requireAdmin, async (req, res): Promise<void>
     .onConflictDoUpdate({
       target: bankAdminSettingsTable.id,
       set: {
-        customerEmailSenderDisplayName: "Incoming Transfer",
-        transferAlertEmailFrom: existingSettings.transferAlertEmailFrom || "transfer-comfirmation@globus.website",
-        defaultSupportUrl,
-        supportEmail,
+        customerEmailSenderDisplayName,
         fundingLimit: formatMinorAmount(fundingLimitMinor),
         secondApprovalThreshold: formatMinorAmount(approvalThresholdMinor),
         vaultPlan1mPriceMinor: vaultPlan1mPriceMinor.toString(),
@@ -1990,7 +1821,7 @@ router.put("/bank/admin/settings", requireAdmin, async (req, res): Promise<void>
     actorUserId,
     targetUserId: actorUserId,
     action: "update_admin_settings",
-    reason: `Transfer-alert sender ${settings.customerEmailSenderDisplayName} <${settings.transferAlertEmailFrom}>; funding cap ${settings.fundingLimit}; second approval threshold ${settings.secondApprovalThreshold}; unverified dashboard notice and Paystack Vault plan pricing updated. ${reason}`,
+    reason: `Transfer-alert display name ${settings.customerEmailSenderDisplayName}; funding cap ${settings.fundingLimit}; second approval threshold ${settings.secondApprovalThreshold}; unverified dashboard notice and Paystack Vault plan pricing updated. ${reason}`,
   });
   res.json(
     UpdateAdminSettingsResponse.parse(adminSettingsPayload(settings)),
@@ -2469,7 +2300,6 @@ router.get("/bank/admin/users", requireAdmin, async (req, res): Promise<void> =>
       profileSetupCompletedAt: bankUsersTable.profileSetupCompletedAt,
       testingModeDisabled: bankUsersTable.testingModeDisabled,
       transferAccessGranted: bankUsersTable.transferAccessGranted,
-      supportAccessGranted: bankUsersTable.supportAccessGranted,
       adminAccountTier: bankUsersTable.adminAccountTier,
       vaultSubscriptionStatus: bankUsersTable.vaultSubscriptionStatus,
       vaultSubscriptionExpiresAt: bankUsersTable.vaultSubscriptionExpiresAt,
@@ -2493,7 +2323,6 @@ router.get("/bank/admin/users", requireAdmin, async (req, res): Promise<void> =>
       bankUsersTable.profileSetupCompletedAt,
       bankUsersTable.testingModeDisabled,
       bankUsersTable.transferAccessGranted,
-      bankUsersTable.supportAccessGranted,
       bankUsersTable.adminAccountTier,
       bankUsersTable.vaultSubscriptionStatus,
       bankUsersTable.vaultSubscriptionExpiresAt,
@@ -2800,8 +2629,6 @@ router.get(
     ]);
     const effectiveAccountStatus =
       user.accountStatus === "suspended" ||
-      user.accountStatus === "deletion_pending" ||
-      user.accountStatus === "deleted" ||
       activeRestrictions.some((restriction) => restriction.type === "suspend_user")
         ? "suspended"
         : user.accountStatus === "restricted" || activeRestrictions.length > 0
@@ -2846,7 +2673,6 @@ router.get(
             user.profileSetupCompletedAt?.toISOString() ?? null,
           testingModeDisabled: user.testingModeDisabled,
           transferAccessGranted: user.transferAccessGranted,
-          supportAccessGranted: user.supportAccessGranted,
           vaultSubscriptionStatus: vaultSubscriptionStatus(
             user.vaultSubscriptionStatus,
             user.vaultSubscriptionExpiresAt,
@@ -2871,7 +2697,6 @@ router.get(
           user.profileSetupCompletedAt?.toISOString() ?? null,
         testingModeDisabled: user.testingModeDisabled,
         transferAccessGranted: user.transferAccessGranted,
-        supportAccessGranted: user.supportAccessGranted,
         transactionPinConfigured: !!user.transactionPinHash,
         transactionCount: Number(transactionCountRows[0]?.value ?? 0),
         wallets,
@@ -2915,7 +2740,7 @@ router.post(
     }
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -2948,226 +2773,6 @@ router.post(
   },
 );
 
-
-router.post(
-  "/bank/admin/users/:userId/vault-passcode-reset",
-  requireAdmin,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const userId = typeof req.params.userId === "string" ? req.params.userId.trim() : "";
-    if (!userId || userId.length > 256 || req.body?.confirmed !== true) {
-      res.status(400).json({ error: "Confirm the Private Vault passcode reset request." });
-      return;
-    }
-
-    const authenticatedClerkId = getAuth(req).userId;
-    if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access administrative controls." });
-      return;
-    }
-    if (authenticatedClerkId === userId) {
-      res.status(400).json({ error: "Administrators cannot send themselves a customer reset link." });
-      return;
-    }
-
-    const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
-    const [target] = await db
-      .select({ id: bankUsersTable.id })
-      .from(bankUsersTable)
-      .where(eq(bankUsersTable.id, userId))
-      .limit(1);
-    if (!target) {
-      res.status(404).json({ error: "Customer account not found." });
-      return;
-    }
-
-    let recipientEmail: string | undefined;
-    try {
-      const identity = await clerkClient.users.getUser(target.id);
-      const primary = identity.emailAddresses.find(
-        (email) => email.id === identity.primaryEmailAddressId,
-      );
-      if (primary?.verification?.status === "verified") {
-        recipientEmail = primary.emailAddress;
-      }
-    } catch {
-      recipientEmail = undefined;
-    }
-    if (!recipientEmail) {
-      res.status(409).json({ error: "The customer has no verified primary email address. No reset link was sent." });
-      return;
-    }
-
-    const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + 30 * 60 * 1000);
-    const configuredOrigin =
-      process.env.DUTSTAR_APP_ORIGIN?.trim() ||
-      process.env.GLOBUS_APP_ORIGIN?.trim() ||
-      process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() ||
-      process.env.REPLIT_DEV_DOMAIN?.trim() ||
-      "www.global-internetbanking.globus.website";
-    let resetUrl: URL;
-    try {
-      const originUrl = new URL(
-        configuredOrigin.includes("://") ? configuredOrigin : `https://${configuredOrigin}`,
-      );
-      if (originUrl.protocol !== "https:") {
-        throw new Error("Secure reset application origin is unavailable.");
-      }
-      resetUrl = new URL("/private-vault/reset-passcode", originUrl.origin);
-      resetUrl.searchParams.set("token", rawToken);
-    } catch {
-      await db
-        .insert(bankAuditLogsTable)
-        .values({
-          actorUserId,
-          targetUserId: target.id,
-          action: "private_vault_passcode_reset_email_failed",
-          reason: "Secure sender or application-origin configuration was unavailable; no reset token was issued.",
-        });
-      res.status(503).json({ error: "Secure reset email configuration is unavailable. No reset link was sent." });
-      return;
-    }
-
-    let failedOperation:
-      | "invalidate_previous_tokens"
-      | "insert_reset_token"
-      | "insert_audit_log" = "invalidate_previous_tokens";
-    try {
-      await db.transaction(async (tx) => {
-        failedOperation = "invalidate_previous_tokens";
-        await tx
-          .update(bankVaultPasscodeResetTokensTable)
-          .set({ usedAt: now })
-          .where(
-            and(
-              eq(bankVaultPasscodeResetTokensTable.userId, target.id),
-              isNull(bankVaultPasscodeResetTokensTable.usedAt),
-            ),
-          );
-
-        failedOperation = "insert_reset_token";
-        await tx.insert(bankVaultPasscodeResetTokensTable).values({
-          userId: target.id,
-          tokenHash,
-          expiresAt,
-          requestedByUserId: actorUserId,
-          createdAt: now,
-        });
-
-        failedOperation = "insert_audit_log";
-        await tx.insert(bankAuditLogsTable).values({
-          actorUserId,
-          targetUserId: target.id,
-          action: "request_private_vault_passcode_reset",
-          reason: "Administrator issued a single-use Private Vault passcode reset link to the customer's verified primary email. Vault access status and entitlements were not modified.",
-        });
-      });
-    } catch (error: unknown) {
-      const diagnosticId = randomUUID();
-      const dbError =
-        typeof error === "object" && error !== null
-          ? error as Record<string, unknown>
-          : {};
-      const rootCause =
-        typeof dbError.cause === "object" && dbError.cause !== null
-          ? dbError.cause as Record<string, unknown>
-          : {};
-      const rootCauseMessage =
-        typeof rootCause.message === "string"
-          ? rootCause.message
-              .replace(/'[^']{1,300}'/g, "'[redacted]'")
-              .replace(/(?:postgres(?:ql)?:\/\/)[^\s]+/gi, "[database-url-redacted]")
-              .slice(0, 240)
-          : undefined;
-      const safeDiagnostic = {
-        diagnosticId,
-        operation: failedOperation,
-        errorName: error instanceof Error ? error.name : "UnknownError",
-        errorMessage:
-          error instanceof Error && !error.message.startsWith("Failed query:")
-            ? error.message
-                .replace(/'[^']{1,300}'/g, "'[redacted]'")
-                .slice(0, 240)
-            : undefined,
-        causeName:
-          typeof rootCause.name === "string" ? rootCause.name : undefined,
-        causeCode:
-          typeof rootCause.code === "string" ? rootCause.code : undefined,
-        causeMessage: rootCauseMessage,
-        code: typeof dbError.code === "string" ? dbError.code : undefined,
-        constraint: typeof dbError.constraint === "string" ? dbError.constraint : undefined,
-        table: typeof dbError.table === "string" ? dbError.table : undefined,
-        column: typeof dbError.column === "string" ? dbError.column : undefined,
-        schema: typeof dbError.schema === "string" ? dbError.schema : undefined,
-      };
-      console.error("[vault-passcode-reset] transaction failed", safeDiagnostic);
-      res.status(503).json({
-        error: "The reset request could not be recorded. No email was sent.",
-        diagnosticId,
-      });
-      return;
-    }
-
-    let emailSent = false;
-    try {
-      const resendApiKey = process.env.RESEND_API_KEY?.trim();
-      const senderAddress = process.env.DUTSTAR_SECURITY_EMAIL_FROM?.trim() || process.env.GLOBUS_SECURITY_EMAIL_FROM?.trim() || "security@globus.website";
-      if (!resendApiKey) throw new Error("Resend API key is not configured.");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderAddress)) {
-        throw new Error("The configured security sender address is invalid.");
-      }
-      const emailResponse = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: `DUTSTAR BANK Security <${senderAddress}>`,
-          to: [recipientEmail],
-          subject: "Reset your DUTSTAR BANK Private Vault passcode",
-          text: `A Private Vault passcode reset was requested for your account.\n\nUse this one-time link within 30 minutes:\n${resetUrl.toString()}\n\nIf you did not expect this email, contact DUTSTAR BANK support. Resetting the passcode does not change your Private Vault access status.`,
-        }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!emailResponse.ok) {
-        const errorBody = await emailResponse.text().catch(() => "");
-        throw new Error(`Resend rejected the reset email (${emailResponse.status}): ${errorBody.slice(0, 500)}`);
-      }
-      emailSent = true;
-    } catch (error) {
-      req.log.error({ error }, "Resend could not deliver the Private Vault passcode reset email");
-    }
-
-    if (!emailSent) {
-      await db
-        .update(bankVaultPasscodeResetTokensTable)
-        .set({ usedAt: new Date() })
-        .where(eq(bankVaultPasscodeResetTokensTable.tokenHash, tokenHash));
-      await db.insert(bankAuditLogsTable).values({
-        actorUserId,
-        targetUserId: target.id,
-        action: "private_vault_passcode_reset_email_failed",
-        reason: "Reset-link email delivery failed; the token was invalidated.",
-      });
-      res.status(503).json({ error: "The reset link could not be delivered. Request a new link after checking email delivery configuration." });
-      return;
-    }
-
-    await db.insert(bankAuditLogsTable).values({
-      actorUserId,
-      targetUserId: target.id,
-      action: "private_vault_passcode_reset_email_sent",
-      reason: "Reset link sent to the verified primary email address; token expires in 30 minutes.",
-    });
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ sent: true, expiresAt: expiresAt.toISOString() });
-  },
-);
-
 router.post(
   "/bank/admin/users/:userId/password-reset",
   requireAdmin,
@@ -3186,7 +2791,7 @@ router.post(
     }
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     if (authenticatedClerkId === params.data.userId) {
@@ -3339,7 +2944,7 @@ router.patch(
 
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -3458,7 +3063,7 @@ router.patch(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -3677,7 +3282,6 @@ router.patch(
         .set({
           testingModeDisabled: parsed.data.testingModeDisabled,
           transferAccessGranted: parsed.data.transferAccessGranted,
-          supportAccessGranted: parsed.data.supportAccessGranted,
           updatedAt: new Date(),
         })
         .where(eq(bankUsersTable.id, target.id))
@@ -3685,14 +3289,13 @@ router.patch(
           id: bankUsersTable.id,
           testingModeDisabled: bankUsersTable.testingModeDisabled,
           transferAccessGranted: bankUsersTable.transferAccessGranted,
-          supportAccessGranted: bankUsersTable.supportAccessGranted,
         });
       if (!updated) return null;
       await tx.insert(bankAuditLogsTable).values({
         actorUserId,
         targetUserId: updated.id,
         action: "update_customer_access_controls",
-        reason: `${generatedAdminAuditReason(req)} Support access grants only dedicated support-thread access, never Private Vault access.`,
+        reason: `${generatedAdminAuditReason(req)} Neither setting grants Private Vault access.`,
       });
       return updated;
     });
@@ -3705,7 +3308,6 @@ router.patch(
         userId: result.id,
         testingModeDisabled: result.testingModeDisabled,
         transferAccessGranted: result.transferAccessGranted,
-        supportAccessGranted: result.supportAccessGranted,
       }),
     );
   },
@@ -3831,7 +3433,7 @@ router.post(
 
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -4039,7 +3641,7 @@ router.post(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -4218,7 +3820,7 @@ router.get(
           userId: user.id,
           memberName:
             [user.firstName, user.lastName].filter(Boolean).join(" ") ||
-            "Globus member",
+            "DUTSTAR member",
           email: user.email,
           type: request.type,
           currency: request.currency,
@@ -4425,7 +4027,7 @@ router.patch(
         userId: result.user.id,
         memberName:
           [result.user.firstName, result.user.lastName].filter(Boolean).join(" ") ||
-          "Globus member",
+          "DUTSTAR member",
         email: result.user.email,
         type: result.request.type,
         currency: result.request.currency,
@@ -4648,7 +4250,7 @@ router.post(
     }
     const clerkUserId = getAuth(req).userId;
     if (!clerkUserId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(clerkUserId)).id;
@@ -5204,7 +4806,7 @@ router.post(
         userId: request.userId,
         category: "transfer",
         title: "Transfer recorded",
-        body: `${formatMinorAmount(request.sourceAmountMinor, request.sourceCurrency)} ${request.sourceCurrency} was recorded in Globus after review.`,
+        body: `${formatMinorAmount(request.sourceAmountMinor, request.sourceCurrency)} ${request.sourceCurrency} was recorded in DUTSTAR after review.`,
         reference: transaction.reference,
       });
       return { transaction: updated, request, notification };
@@ -5268,7 +4870,7 @@ router.patch(
     }
     const authenticatedClerkId = getAuth(req).userId;
     if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access your Globus account." });
+      res.status(401).json({ error: "Sign in to access your DUTSTAR account." });
       return;
     }
     const actorUserId = (await ensureBankUser(authenticatedClerkId)).id;
@@ -5393,8 +4995,8 @@ router.patch(
             parsed.data.status === "pending"
               ? "The transfer was reopened for review. No wallet balance changed."
               : parsed.data.status === "failed" || parsed.data.status === "rejected"
-                ? "The transfer was not posted to the Globus wallet."
-                : "The transfer status was updated in Globus.";
+                ? "The transfer was not posted to the DUTSTAR wallet."
+                : "The transfer status was updated in DUTSTAR.";
           notification = await storeNotification(tx, {
             userId: transaction.fromUserId,
             category: "transfer",
@@ -5551,9 +5153,6 @@ router.get(
     if (parsed.data.status) {
       filters.push(eq(bankSupportConversationsTable.status, parsed.data.status));
     }
-    if (parsed.data.category) {
-      filters.push(eq(bankSupportConversationsTable.category, parsed.data.category));
-    }
     if (parsed.data.search?.trim()) {
       const needle = `%${parsed.data.search.trim()}%`;
       filters.push(
@@ -5577,8 +5176,6 @@ router.get(
         lastName: bankUsersTable.lastName,
         customerEmail: bankUsersTable.email,
         subject: bankSupportConversationsTable.subject,
-        category: bankSupportConversationsTable.category,
-        transferReference: bankSupportConversationsTable.transferReference,
         status: bankSupportConversationsTable.status,
         adminUnread: bankSupportConversationsTable.adminUnread,
         lastMessagePreview: sql<string | null>`(
@@ -5608,11 +5205,9 @@ router.get(
           userId: conversation.userId,
           customerName:
             [conversation.firstName, conversation.lastName].filter(Boolean).join(" ") ||
-            "Globus member",
+            "DUTSTAR member",
           customerEmail: conversation.customerEmail,
           subject: conversation.subject,
-          category: conversation.category as "general" | "private_vault" | "transfer",
-          transferReference: conversation.transferReference,
           status: conversation.status as "open" | "closed",
           adminUnread: conversation.adminUnread,
           lastMessagePreview: conversation.lastMessagePreview,
@@ -5758,294 +5353,6 @@ router.post(
       return;
     }
     res.json(MarkAdminSupportConversationReadResponse.parse({ markedRead: true }));
-  },
-);
-
-
-// Permanently erase a customer's personal data while retaining only the
-// minimum pseudonymous account linkage required for financial ledger integrity.
-router.post(
-  "/bank/admin/users/:userId/delete",
-  requireAdmin,
-  async (req, res): Promise<void> => {
-    res.setHeader("Cache-Control", "no-store");
-    const userId = typeof req.params.userId === "string" ? req.params.userId.trim() : "";
-    const confirmation = req.body?.confirmation;
-    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
-    if (!userId || userId.length > 256 || confirmation !== "DELETE" || reason.length < 10 || reason.length > 500) {
-      res.status(400).json({ error: "Enter DELETE and provide a deletion reason of 10–500 characters." });
-      return;
-    }
-
-    const authenticatedClerkId = getAuth(req).userId;
-    if (!authenticatedClerkId) {
-      res.status(401).json({ error: "Sign in to access administrative controls." });
-      return;
-    }
-    if (authenticatedClerkId === userId) {
-      res.status(400).json({ error: "Administrators cannot delete their own account." });
-      return;
-    }
-
-    const actor = await ensureBankUser(authenticatedClerkId);
-    const [target] = await db
-      .select({
-        id: bankUsersTable.id,
-        email: bankUsersTable.email,
-        accountStatus: bankUsersTable.accountStatus,
-        vaultSubscriptionProofObjectPath: bankUsersTable.vaultSubscriptionProofObjectPath,
-      })
-      .from(bankUsersTable)
-      .where(eq(bankUsersTable.id, userId))
-      .limit(1);
-    if (!target) {
-      res.status(404).json({ error: "Customer account not found." });
-      return;
-    }
-    const protectedAdminEmails = (process.env.DUTSTAR_ADMIN_EMAILS ?? process.env.GLOBUS_ADMIN_EMAILS ?? "")
-      .split(",")
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean);
-    const protectedAdminIds = (process.env.DUTSTAR_ADMIN_CLERK_IDS ?? process.env.GLOBUS_ADMIN_CLERK_IDS ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean);
-    if (protectedAdminIds.includes(target.id) || protectedAdminEmails.includes(target.email.toLowerCase())) {
-      res.status(409).json({ error: "Allowlisted administrator accounts cannot be deleted through customer management." });
-      return;
-    }
-
-    const identityDocuments = await db
-      .select({ objectPath: bankIdentityDocumentsTable.objectPath })
-      .from(bankIdentityDocumentsTable)
-      .where(eq(bankIdentityDocumentsTable.userId, target.id));
-    const identityDocumentPaths = [...new Set(
-      identityDocuments.map((document) => document.objectPath).filter((path) => Boolean(path?.trim())),
-    )];
-
-    const now = new Date();
-    const tombstoneEmail = `erased+${createHash("sha256").update(target.id).digest("hex").slice(0, 24)}@invalid.local`;
-    try {
-      await db.transaction(async (tx) => {
-        // Remove customer-authored support content and private Vault reset/session material.
-        const conversations = await tx
-          .select({ id: bankSupportConversationsTable.id })
-          .from(bankSupportConversationsTable)
-          .where(eq(bankSupportConversationsTable.userId, target.id));
-        if (conversations.length) {
-          await tx.delete(bankSupportMessagesTable).where(
-            inArray(bankSupportMessagesTable.conversationId, conversations.map((item) => item.id)),
-          );
-          await tx.delete(bankSupportConversationsTable).where(eq(bankSupportConversationsTable.userId, target.id));
-        }
-        await tx.delete(bankVaultSessionsTable).where(eq(bankVaultSessionsTable.userId, target.id));
-        await tx.delete(bankVaultPasscodeResetTokensTable).where(eq(bankVaultPasscodeResetTokensTable.userId, target.id));
-        await tx.delete(bankSavedPaymentMethodsTable).where(eq(bankSavedPaymentMethodsTable.userId, target.id));
-        await tx.delete(bankVaultTransactionNotesTable).where(eq(bankVaultTransactionNotesTable.userId, target.id));
-        await tx.delete(bankNotificationsTable).where(eq(bankNotificationsTable.userId, target.id));
-        await tx.delete(bankPushSubscriptionsTable).where(eq(bankPushSubscriptionsTable.userId, target.id));
-        await tx.delete(bankVaultAdminEntitlementsTable).where(eq(bankVaultAdminEntitlementsTable.userId, target.id));
-        await tx.delete(bankRestrictionsTable).where(eq(bankRestrictionsTable.userId, target.id));
-        await tx.update(bankWalletsTable).set({
-          transfersEnabled: false,
-          depositsEnabled: false,
-          withdrawalsEnabled: false,
-          restrictionReason: null,
-          restrictionNotes: null,
-          restrictedByUserId: null,
-          restrictedAt: null,
-          updatedAt: now,
-        }).where(eq(bankWalletsTable.userId, target.id));
-        await tx.update(bankSandboxRequestsTable).set({
-          savedPaymentMethodId: null,
-          paymentMethod: null,
-          paymentMethodSummary: null,
-        }).where(eq(bankSandboxRequestsTable.userId, target.id));
-        await tx.delete(bankPersonalFinanceRecordsTable).where(eq(bankPersonalFinanceRecordsTable.userId, target.id));
-        await tx.delete(bankFinancialAccountsTable).where(eq(bankFinancialAccountsTable.userId, target.id));
-        await tx.delete(bankFinanceLoanApplicationsTable).where(eq(bankFinanceLoanApplicationsTable.userId, target.id));
-        await tx.delete(bankSandboxRequestsTable).where(eq(bankSandboxRequestsTable.userId, target.id));
-        await tx.update(bankVaultPaystackEventsTable)
-          .set({ userId: null })
-          .where(eq(bankVaultPaystackEventsTable.userId, target.id));
-
-        // Financial transactions/ledger entries are intentionally retained where
-        // statutory, accounting, dispute, or fraud-retention rules require them.
-        await tx.update(bankUsersTable).set({
-          preferredReceiptTemplate: "standard",
-          email: tombstoneEmail,
-          customerId: null,
-          firstName: null,
-          lastName: null,
-          address: null,
-          phone: null,
-          country: null,
-          cityOfOrigin: null,
-          dateOfBirth: null,
-          occupation: null,
-          profileSetupCompletedAt: null,
-          adminAccountTier: null,
-          transactionPinHash: null,
-          transactionPinFailedAttempts: 0,
-          transactionPinLockedUntil: null,
-          vaultPasscodeHash: null,
-          vaultPasscodeFailedAttempts: 0,
-          vaultPasscodeLockedUntil: null,
-          vaultSubscriptionRequestedAt: null,
-          vaultSubscriptionReviewedAt: null,
-          vaultSubscriptionReviewedByUserId: null,
-          vaultSubscriptionReason: null,
-          vaultSubscriptionExpiresAt: null,
-          vaultSubscriptionExpiryReminderSentFor: null,
-          vaultSubscriptionExpiryReminderClaimedAt: null,
-          vaultSubscriptionPaymentReference: null,
-          vaultSubscriptionPaymentStatus: "none",
-          vaultSubscriptionPaymentInitializedAt: null,
-          vaultSubscriptionPaymentVerifiedAt: null,
-          vaultPaystackCustomerCode: null,
-          vaultPaystackSubscriptionCode: null,
-          vaultEmailBannerTheme: "navy",
-          vaultEmailBannerHeadline: "A Globus transfer notice",
-          vaultEmailBannerBackgroundColor: "#12385d",
-          vaultEmailSupportUrl: null,
-          vaultEmailSupportLabel: "Contact support",
-          vaultEmailSenderLocalPart: null,
-          verificationStatus: "not_started",
-          verificationNote: null,
-          accountRestrictionReason: null,
-          accountRestrictionNotes: null,
-          accountRestrictedByUserId: null,
-          accountRestrictedAt: null,
-          acceptedTermsAt: null,
-          transferAccessGranted: false,
-          supportAccessGranted: false,
-          testingModeDisabled: true,
-          vaultSubscriptionStatus: "inactive",
-          vaultSubscriptionPlan: null,
-          vaultSubscriptionAmountMinor: null,
-          vaultSubscriptionAutoRenew: false,
-          vaultPaystackPlanCode: null,
-          vaultEmailAlertsEnabled: false,
-          vaultEmailIncludeSupportLink: false,
-          pushTransferAlertsEnabled: false,
-          pushWalletAlertsEnabled: false,
-          pushSecurityAlertsEnabled: false,
-          accountStatus: "deletion_pending",
-          updatedAt: now,
-        }).where(eq(bankUsersTable.id, target.id));
-        await tx.insert(bankAuditLogsTable).values({
-          actorUserId: actor.id,
-          targetUserId: target.id,
-          action: "customer_personal_data_erasure_requested",
-          reason: reason.slice(0, 500),
-        });
-      });
-    } catch {
-      res.status(500).json({ error: "Customer data erasure could not be prepared. No success was recorded." });
-      return;
-    }
-
-    try {
-      await deleteCustomerPrivateObjects({
-        identityDocumentPaths,
-        vaultSubscriptionProofPath: target.vaultSubscriptionProofObjectPath,
-        userId: target.id,
-      });
-      await db.transaction(async (tx) => {
-        await tx.delete(bankIdentityDocumentsTable).where(eq(bankIdentityDocumentsTable.userId, target.id));
-        await tx.update(bankUsersTable).set({
-          vaultSubscriptionProofObjectPath: null,
-          vaultSubscriptionProofContentType: null,
-          vaultSubscriptionProofSizeBytes: null,
-          vaultSubscriptionProofFileName: null,
-          vaultSubscriptionProofUploadedAt: null,
-          updatedAt: new Date(),
-        }).where(eq(bankUsersTable.id, target.id));
-      });
-    } catch {
-      res.status(202).json({
-        deleted: false,
-        pending: true,
-        storageCleanupRequired: true,
-        userId: target.id,
-        error: "Application profile data was scrubbed, but uploaded identity or Vault proof files could not be removed. Ensure the existing private object storage configuration is available, then retry this erasure request.",
-      });
-      return;
-    }
-
-    // Revoke only the target customer's active Clerk sessions before identity deletion.
-    // This is deliberately scoped to target.id; no other member's sessions are queried or revoked.
-    const activeSessions: Array<{ id: string }> = [];
-    let sessionOffset = 0;
-    try {
-      while (true) {
-        const sessionPage = await clerkClient.sessions.getSessionList({
-          userId: target.id,
-          status: "active",
-          limit: 500,
-          offset: sessionOffset,
-        });
-        activeSessions.push(...sessionPage.data.map((session) => ({ id: session.id })));
-        if (sessionPage.data.length < 500) break;
-        sessionOffset += sessionPage.data.length;
-      }
-    } catch {
-      res.status(202).json({
-        deleted: false,
-        pending: true,
-        userId: target.id,
-        error: "Personal data has been scrubbed, but the customer's active sessions could not be listed for revocation. Retry after checking the identity-provider connection. Other customers' sessions were not changed.",
-      });
-      return;
-    }
-
-    let sessionRevocationFailures = 0;
-    for (let index = 0; index < activeSessions.length; index += 25) {
-      const batch = activeSessions.slice(index, index + 25);
-      const outcomes = await Promise.allSettled(
-        batch.map((session) => clerkClient.sessions.revokeSession(session.id)),
-      );
-      sessionRevocationFailures += outcomes.filter((outcome) => outcome.status === "rejected").length;
-    }
-    if (sessionRevocationFailures > 0) {
-      res.status(202).json({
-        deleted: false,
-        pending: true,
-        userId: target.id,
-        sessionsRevoked: activeSessions.length - sessionRevocationFailures,
-        error: "Personal data has been scrubbed, but not all of this customer's active sessions could be revoked. Retry after checking the identity-provider connection. Other customers' sessions were not changed.",
-      });
-      return;
-    }
-
-    try {
-      await clerkClient.users.deleteUser(target.id);
-      await db.update(bankUsersTable)
-        .set({ accountStatus: "deleted", updatedAt: new Date() })
-        .where(eq(bankUsersTable.id, target.id));
-      res.json({
-        deleted: true,
-        userId: target.id,
-        retainedRecords: "Financial ledger and transaction records may be retained where legally required; personal profile and Vault authentication data were erased.",
-      });
-    } catch (error: unknown) {
-      const status = typeof error === "object" && error !== null && "status" in error
-        ? Number((error as { status?: unknown }).status)
-        : 0;
-      if (status === 404) {
-        await db.update(bankUsersTable)
-          .set({ accountStatus: "deleted", updatedAt: new Date() })
-          .where(eq(bankUsersTable.id, target.id));
-        res.json({ deleted: true, userId: target.id, retainedRecords: "Required financial records may remain in pseudonymous form." });
-        return;
-      }
-      res.status(202).json({
-        deleted: false,
-        pending: true,
-        userId: target.id,
-        error: "Personal data has been scrubbed from the application profile, but identity-provider deletion is pending. Retry this operation after checking the Clerk connection.",
-      });
-    }
   },
 );
 

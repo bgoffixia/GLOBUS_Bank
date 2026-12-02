@@ -24,7 +24,7 @@ self.addEventListener("activate", (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key.startsWith("dutstar-app-shell-") && key !== CACHE_NAME)
+          .filter((key) => key.startsWith("globus-app-shell-") && key !== CACHE_NAME)
           .map((key) => caches.delete(key)),
       );
       // Do not take control of already-open tabs during activation. They keep
@@ -103,7 +103,7 @@ self.addEventListener("push", (event) => {
       icon: new URL("dutstar-mark.svg", self.registration.scope).toString(),
       badge: new URL("dutstar-mark.svg", self.registration.scope).toString(),
       data: { url: targetUrl },
-      tag: typeof payload.notificationId === "string" ? payload.notificationId : "dutstar-account-update",
+      tag: typeof payload.notificationId === "string" ? payload.notificationId : "globus-account-update",
     }),
   );
 });

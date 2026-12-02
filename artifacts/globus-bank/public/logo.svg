@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">DUTSTAR BANK</title>
-  <desc id="desc">Bank building emoji on a navy background.</desc>
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#123d78"/><stop offset="1" stop-color="#071b3d"/></linearGradient></defs>
-  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bg)"/>
-  <text x="256" y="360" text-anchor="middle" font-size="300" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif">🏦</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 120" role="img" aria-label="DUTSTAR Bank"><g transform="translate(4 4)"><rect width="108" height="108" rx="26" fill="#34206f"/><path d="M54 12l10 28 28 10-28 10-10 28-10-28-28-10 28-10 10-28z" fill="#f4d77d"/><circle cx="54" cy="50" r="10" fill="#fff"/></g><text x="132" y="64" fill="#34206f" font-family="Inter,Arial,sans-serif" font-size="48" font-weight="800" letter-spacing="1">DUTSTAR</text><text x="135" y="94" fill="#8b6a28" font-family="Inter,Arial,sans-serif" font-size="18" font-weight="700" letter-spacing="7">BANK</text></svg>

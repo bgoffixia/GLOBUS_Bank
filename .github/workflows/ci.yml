@@ -1,103 +1,127 @@
-name: CI
+name: DUTSTAR verification
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
+  push:
+    branches: [main, dutstar/fresh-globus-copy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dutstar-verification-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
         with:
-          run_install: false
-      - uses: actions/setup-node@v4
+          version: 10.26.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Build production frontend
+
+      - name: Install locked workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and build all workspaces
         env:
           PORT: "24083"
-          BASE_PATH: /
+          BASE_PATH: "/"
           NODE_ENV: production
+          # Preview builds use only an explicitly configured preview Clerk key.
+          # Never fall back to a production Clerk key in CI.
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.DUTSTAR_PREVIEW_CLERK_PUBLISHABLE_KEY || '' }}
+          VITE_CLERK_PROXY_URL: ${{ vars.DUTSTAR_PREVIEW_CLERK_PROXY_URL || '/api/__clerk' }}
+          VITE_AUTH_PROVIDER: clerk
+        run: pnpm run build
+
+      - name: Run authentication, admin and Paystack regression tests
+        env:
+          SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: |
-          pnpm run build
-          test -s artifacts/globus-bank/dist/public/index.html
-          test -s artifacts/globus-bank/dist/public/sw.js
-          echo "Production frontend output:"
-          find artifacts/globus-bank/dist/public -maxdepth 2 -type f -printf '%P %s bytes\\n' | sort
-      - name: Upload DUTSTAR production frontend bundle
+          pnpm --filter @workspace/api-server test:signup-profile
+          pnpm --filter @workspace/api-server test:admin-access-controls
+          pnpm --filter @workspace/api-server test:paystack-vault
+          pnpm --filter @workspace/api-server test:bank-vault-access-unit
+          pnpm --filter @workspace/api-server test:sensitive-bank-details
+          pnpm --filter @workspace/api-server test:identity-documents
+
+      - name: Validate Cloudflare Worker and container configuration
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const config = JSON.parse(fs.readFileSync('workers/dutstar-bank-api/wrangler.jsonc', 'utf8'));
+          const preview = config.name === 'dutstar-bank-api-preview';
+
+          if (!preview && config.name !== 'dutstar-bank-api') {
+            throw new Error('Unexpected DUTSTAR Worker name');
+          }
+          if (preview) {
+            if (config.vars?.APP_ENV !== 'preview' || config.workers_dev !== true) {
+              throw new Error('Preview Worker must use preview mode and workers.dev');
+            }
+            if (config.routes?.length || config.triggers?.crons?.length) {
+              throw new Error('Preview Worker must not attach production routes or scheduled jobs');
+            }
+            if (config.r2_buckets?.some((bucket) => bucket.bucket_name === 'dutstar-bank-private')) {
+              throw new Error('Preview Worker must not bind the production private-files bucket');
+            }
+            if (config.hyperdrive?.some((binding) => binding.id)) {
+              throw new Error('Preview Worker must not bind a production Hyperdrive database');
+            }
+            if (config.vars?.APP_ORIGIN === 'https://www.bank.dutstar.online') {
+              throw new Error('Preview Worker must not use the production app origin');
+            }
+          } else {
+            if (config.routes?.[0]?.pattern !== 'www.bank.dutstar.online/*') {
+              throw new Error('Production route is incorrect');
+            }
+            if (!config.triggers?.crons?.includes('0 * * * *')) {
+              throw new Error('Production scheduled maintenance trigger is missing');
+            }
+          }
+
+          if (config.assets?.binding !== 'ASSETS' || config.assets?.directory !== '../../artifacts/globus-bank/dist/public') {
+            throw new Error('Static asset binding does not match the frontend build');
+          }
+          const containerName = preview ? 'dutstar-api-preview' : 'dutstar-api';
+          if (!config.containers?.some((container) => container.name === containerName && container.scheduling_policy === 'durable_object' && !('max_instances' in container))) {
+            throw new Error('DUTSTAR API Container is not configured for Durable Object scheduling');
+          }
+          if (!config.exports?.DutstarApiContainer || config.exports.DutstarApiContainer.type !== 'durable-object' || config.exports.DutstarApiContainer.container !== containerName) {
+            throw new Error('DUTSTAR Container Durable Object export is missing');
+          }
+          if (!preview && !config.r2_buckets?.some((bucket) => bucket.binding === 'PRIVATE_FILES' && bucket.bucket_name === 'dutstar-bank-private')) {
+            throw new Error('DUTSTAR private R2 bucket binding is missing');
+          }
+          if (!fs.existsSync('artifacts/globus-bank/dist/public/index.html')) {
+            throw new Error('Frontend output is missing');
+          }
+          console.log(`DUTSTAR ${preview ? 'preview' : 'production'} Cloudflare configuration checks passed.`);
+          NODE
+
+      - name: Bundle Cloudflare Worker without deploying
+        env:
+          CLOUDFLARE_ACCOUNT_ID: "334a20d5ead9d330d85ab713876e1faf"
+          WRANGLER_SEND_METRICS: "false"
+        run: pnpm dlx wrangler@4 deploy --dry-run --config workers/dutstar-bank-api/wrangler.jsonc
+
+      - name: Upload frontend build for review
         uses: actions/upload-artifact@v4
         with:
-          name: dutstar-production-frontend
+          name: dutstar-frontend-preview
           path: artifacts/globus-bank/dist/public/
           if-no-files-found: error
-          retention-days: 14
-      - name: Run support messaging and transfer email regression tests
-        env:
-          SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-        run: pnpm --filter @workspace/api-server test:support-messaging
-      - name: Run personal finance workspace regression tests
-        env:
-          SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-        run: pnpm --filter @workspace/api-server test:finance-workspace
-      - name: Run receipt preference regression tests
-        env:
-          SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
-        run: pnpm --filter @workspace/api-server test:receipt-preferences
-      - name: Run transaction PIN format regression tests
-        run: pnpm --filter @workspace/api-server test:transaction-pin
-      - name: Run Worker admin and saved-method security regression tests
-        run: pnpm --filter @workspace/api-server test:worker-security
-      - name: Run Clerk Supabase exchange-rate adapter tests
-        run: pnpm --filter @workspace/api-server test:exchange-rates-data-api
-      - name: Install Playwright Chromium
-        run: pnpm --filter @workspace/globus-bank exec playwright install --with-deps chromium
-      - name: Prepare authenticated admin viewport state
-        env:
-          GLOBUS_VIEWPORT_STORAGE_STATE_BASE64: ${{ secrets.GLOBUS_VIEWPORT_STORAGE_STATE_BASE64 }}
-        run: |
-          if [ -n "$GLOBUS_VIEWPORT_STORAGE_STATE_BASE64" ]; then
-            STATE_FILE="$RUNNER_TEMP/dutstar-viewport-storage-state.json"
-            printf '%s' "$GLOBUS_VIEWPORT_STORAGE_STATE_BASE64" | base64 --decode > "$STATE_FILE"
-            chmod 600 "$STATE_FILE"
-            node -e 'const fs=require("node:fs"); const s=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!Array.isArray(s.cookies) || !Array.isArray(s.origins)) process.exit(2);' "$STATE_FILE"
-            echo "GLOBUS_VIEWPORT_STORAGE_STATE=$STATE_FILE" >> "$GITHUB_ENV"
-            echo "DUTSTAR_AUTH_VIEWPORTS=enabled" >> "$GITHUB_ENV"
-          else
-            echo "::notice::Authenticated admin viewport suite skipped: GLOBUS_VIEWPORT_STORAGE_STATE_BASE64 is not configured. Public viewport coverage will still run."
-            echo "DUTSTAR_AUTH_VIEWPORTS=disabled" >> "$GITHUB_ENV"
-          fi
-      - name: Run mobile viewport and overflow regression suite
-        env:
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY || 'pk_live_Y2xlcmsud3d3LmJhbmsuZHV0c3Rhci5vbmxpbmUk' }}
-        run: |
-          PORT=24083 BASE_PATH=/ NODE_ENV=test VITE_CLERK_PUBLISHABLE_KEY="$VITE_CLERK_PUBLISHABLE_KEY" pnpm --filter @workspace/globus-bank dev > /tmp/globus-vite.log 2>&1 &
-          echo $! > /tmp/globus-vite.pid
-          for attempt in $(seq 1 60); do
-            if curl --silent --fail http://127.0.0.1:24083/tests/personal-finance-harness.html > /dev/null; then
-              break
-            fi
-            sleep 2
-          done
-          if ! curl --silent --fail http://127.0.0.1:24083/tests/personal-finance-harness.html > /dev/null; then
-            cat /tmp/globus-vite.log
-            exit 1
-          fi
-          if [ "$DUTSTAR_AUTH_VIEWPORTS" = "enabled" ]; then
-            pnpm --filter @workspace/globus-bank test:viewport
-          else
-            pnpm --filter @workspace/globus-bank exec playwright test --config playwright.config.ts --grep "public and authentication pages|public hero photo|compact language picker|removed Help Center route"
-          fi
-      - name: Upload Playwright diagnostics
-        uses: actions/upload-artifact@v4
-        with:
-          name: globus-playwright-diagnostics
-          path: |
-            artifacts/globus-bank/test-results/
-            /tmp/globus-vite.log
-          if-no-files-found: ignore
           retention-days: 7

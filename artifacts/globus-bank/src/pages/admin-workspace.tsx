@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { useAuth, useClerk, useUser } from '@clerk/react';
+import { useClerk, useUser } from '@clerk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'wouter';
 import {
   Activity, ArrowLeft, ArrowRight, ArrowUpRight, Banknote,
   Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Download,
-  FileClock, KeyRound, Landmark, LayoutDashboard, LockKeyhole, LogOut, Menu, Search,
-  Mail, MessageSquareText, Settings2, Shield, ShieldCheck, SlidersHorizontal, Users, WalletCards, X,
+  FileClock, Landmark, LayoutDashboard, LockKeyhole, LogOut, Menu, Search,
+  MessageSquareText, Settings2, Shield, ShieldCheck, SlidersHorizontal, Users, WalletCards, X,
 } from 'lucide-react';
 import {
   getGetAdminAccessQueryKey, getGetAdminSummaryQueryKey, getGetAdminSettingsQueryKey,
@@ -17,7 +17,7 @@ import {
   getListAdminRestrictionsQueryKey,
   getListAdminTransactionsQueryKey, getListAdminTransactionStatusHistoryQueryKey,
   getListAdminUsersQueryKey,
-  useCreateAdminRestriction, useCreateAdminTransactionCorrection,
+  useCreateAdminFunding, useCreateAdminRestriction, useCreateAdminTransactionCorrection,
   useConvertAdminWalletCurrenciesToUsd, useGetAdminWalletCurrencyMigrationPreview,
   useGetAdminAccess,
   useGetAdminSettings, useGetAdminSummary, useGetAdminTransactionDetail,
@@ -52,13 +52,11 @@ const nav = [
   { path: '/admin/users', label: 'Members', icon: Users },
   { path: '/admin/vault-access', label: 'Vault Access', icon: ShieldCheck },
   { path: '/admin/support', label: 'Support inbox', icon: MessageSquareText },
-  { path: '/admin/support-settings', label: 'Support config', icon: Settings2 },
   { path: '/admin/accounts', label: 'Accounts', icon: WalletCards },
   { path: '/admin/transactions', label: 'Transactions', icon: Activity },
   { path: '/admin/funding', label: 'Funding', icon: Banknote },
   { path: '/admin/wallets', label: 'Wallet controls', icon: LockKeyhole },
   { path: '/admin/restrictions', label: 'Restrictions', icon: Shield },
-  { path: '/admin/erasure', label: 'Data erasure', icon: ShieldCheck },
   { path: '/admin/audit', label: 'Audit log', icon: FileClock },
   { path: '/admin/settings', label: 'Settings', icon: Settings2 },
   { path: '/admin/logout', label: 'Sign out', icon: LogOut },
@@ -98,8 +96,8 @@ function ledgerPostingState(entries: Array<{ currency: string; side: 'debit' | '
 }
 function nameOf(user: Pick<AdminUser, 'firstName' | 'lastName'> | { firstName?: string | null; lastName?: string | null }) { return [user.firstName, user.lastName].filter(Boolean).join(' ') || 'DUTSTAR member'; }
 function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) { return <label className={`block ${className}`}><span className="mb-1.5 block text-[10px] font-bold uppercase tracking-[.11em] text-[#71848b]">{label}</span>{children}</label>; }
-function Panel({ title, eyebrow, note, children, action, id }: { title: string; eyebrow?: string; note?: string; children: ReactNode; action?: ReactNode; id?: string }) {
-  return <section id={id} className={`${box} overflow-hidden`}><div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#e8eeeb] px-5 py-4 sm:px-6"><div>{eyebrow && <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#468383]">{eyebrow}</p>}<h2 className="mt-1 text-[15px] font-bold tracking-[-.02em] text-[#263e4b]">{title}</h2>{note && <p className="mt-1 text-[10px] leading-4 text-[#7c8e92]">{note}</p>}</div>{action}</div>{children}</section>;
+function Panel({ title, eyebrow, note, children, action }: { title: string; eyebrow?: string; note?: string; children: ReactNode; action?: ReactNode }) {
+  return <section className={`${box} overflow-hidden`}><div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#e8eeeb] px-5 py-4 sm:px-6"><div>{eyebrow && <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#468383]">{eyebrow}</p>}<h2 className="mt-1 text-[15px] font-bold tracking-[-.02em] text-[#263e4b]">{title}</h2>{note && <p className="mt-1 text-[10px] leading-4 text-[#7c8e92]">{note}</p>}</div>{action}</div>{children}</section>;
 }
 function Heading({ kicker, title, subtitle, action }: { kicker: string; title: string; subtitle: string; action?: ReactNode }) {
   return <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#4f8888]">{kicker}</p><h1 className="mt-1 font-[family-name:var(--app-font-sans)] text-[28px] font-extrabold tracking-[-.055em] text-[#203b4c] sm:text-[34px]">{title}</h1><p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#71858b]">{subtitle}</p></div>{action}</div>;
@@ -114,104 +112,6 @@ function Empty({ title, text }: { title: string; text: string }) { return <div c
 function Pager({ page, pages, onChange }: { page: number; pages: number; onChange: (page: number) => void }) { return <div className="flex items-center justify-between border-t border-[#e8eeeb] px-5 py-3 text-[10px] text-[#75878b]"><span>Page {page} of {Math.max(1, pages)}</span><div className="flex gap-2"><button className={quietButton} disabled={page <= 1} onClick={() => onChange(page - 1)}><ChevronLeft size={14} />Previous</button><button className={quietButton} disabled={page >= pages} onClick={() => onChange(page + 1)}>Next<ChevronRight size={14} /></button></div></div>; }
 function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) { return <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-[#142a35]/55 p-3 backdrop-blur-[2px]" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><section role="dialog" aria-modal="true" className="my-auto max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-[20px] border border-[#dce5e5] bg-[#fffefa] shadow-2xl"><header className="flex items-center justify-between border-b border-[#e7eeeb] px-5 py-4"><h2 className="text-[15px] font-bold text-[#263f4b]">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-2 text-[#687d82] hover:bg-[#edf3ef]"><X size={16} /></button></header><div className="p-5">{children}</div></section></div>; }
 function StatusPill({ status }: { status: string }) { const tone = ['active', 'approved', 'completed'].includes(status) ? 'good' : ['suspended', 'restricted', 'rejected', 'failed', 'expired'].includes(status) ? 'bad' : ['pending', 'pending_review', 'additional_information_required'].includes(status) ? 'warn' : 'neutral'; return <Pill tone={tone}>{human(status)}</Pill>; }
-
-
-function CustomerErasurePage() {
-  const { getToken } = useAuth();
-  const [items, setItems] = useState<Array<{
-    requestId: string; targetUserId: string; reason: string; status: string;
-    legalHold: boolean; requestedByEmail: string; requestedAt: string;
-    approvedByEmail?: string | null; approvedAt?: string | null;
-  }>>([]);
-  const [targetUserId, setTargetUserId] = useState(() => new URLSearchParams(window.location.search).get('userId') ?? '');
-  const [reason, setReason] = useState('');
-  const [holdReason, setHoldReason] = useState('');
-  const [selectedId, setSelectedId] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-
-  async function callApi(path: string, method = 'GET', body?: unknown) {
-    const token = await getToken();
-    if (!token) throw new Error('Your administrator session has expired. Sign in again.');
-    const response = await fetch(path, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.message || payload.error || `Request failed (${response.status})`);
-    return payload;
-  }
-  async function refresh() {
-    setBusy(true); setError('');
-    try {
-      const payload = await callApi('/api/bank/admin/erasure-requests');
-      setItems(Array.isArray(payload.requests) ? payload.requests : []);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load erasure requests.'); }
-    finally { setBusy(false); }
-  }
-  useEffect(() => { void refresh(); }, []);
-  async function submitRequest(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setError(''); setNotice('');
-    try {
-      await callApi('/api/bank/admin/erasure-requests', 'POST', { targetUserId: targetUserId.trim(), reason: reason.trim() });
-      setTargetUserId(''); setReason(''); setNotice('Erasure request recorded for independent review. No customer data has been deleted.');
-      await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not submit request.'); }
-    finally { setBusy(false); }
-  }
-  async function approve(id: string) {
-    if (!window.confirm('Record independent approval? This does not execute deletion.')) return;
-    setBusy(true); setError(''); setNotice('');
-    try { await callApi(`/api/bank/admin/erasure-requests/${id}/approve`, 'POST', {}); setNotice('Approval recorded. No data has been deleted.'); await refresh(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Approval failed.'); }
-    finally { setBusy(false); }
-  }
-  async function changeHold(id: string, action: 'hold' | 'release') {
-    if (holdReason.trim().length < 10) { setError('Enter a reason of at least 10 characters for the legal-hold action.'); return; }
-    setBusy(true); setError(''); setNotice('');
-    try {
-      await callApi(`/api/bank/admin/erasure-requests/${id}/legal-hold`, 'POST', { action, reason: holdReason.trim() });
-      setHoldReason(''); setNotice(action === 'hold' ? 'Legal hold applied.' : 'Legal hold released; request returned to pending review.'); await refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Legal-hold update failed.'); }
-    finally { setBusy(false); }
-  }
-  return <div className="space-y-5">
-    <Heading kicker="Privacy governance" title="Customer data erasure" subtitle="Controlled request, independent approval and legal-hold review. Approval does not itself delete customer data." action={<button className={quietButton} onClick={() => void refresh()} disabled={busy}>Refresh</button>} />
-    <Panel title="Submit an erasure request" note="Use the customer’s internal DUTSTAR user ID. A second authorized administrator must approve.">
-      <form onSubmit={submitRequest} className="grid gap-3 p-5 md:grid-cols-2">
-        <Field label="Customer user ID"><input className={input} value={targetUserId} onChange={e => setTargetUserId(e.target.value)} required maxLength={128} /></Field>
-        <Field label="Reason"><input className={input} value={reason} onChange={e => setReason(e.target.value)} required minLength={10} maxLength={500} /></Field>
-        <div className="md:col-span-2"><button className={button} disabled={busy || targetUserId.trim().length < 1 || reason.trim().length < 10}>Submit for independent review</button></div>
-      </form>
-    </Panel>
-    {error && <div role="alert" className="rounded-xl border border-[#e7c5bd] bg-[#fff4f1] p-3 text-[12px] text-[#8b4539]">{error}</div>}
-    {notice && <div role="status" className="rounded-xl border border-[#cfe0d6] bg-[#f1f8f3] p-3 text-[12px] text-[#315e49]">{notice}</div>}
-    <Panel title="Erasure review queue" note="The queue displays up to the latest 100 requests. Customer records and financial ledgers are not removed by these controls.">
-      <div className="divide-y divide-[#e8eeeb]">
-        {items.map(item => <article key={item.requestId} className="space-y-3 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><p className="text-[12px] font-bold text-[#263e4b]">{item.targetUserId}</p><p className="mt-1 text-[10px] text-[#788b91]">Requested by {item.requestedByEmail} · {dateTime(item.requestedAt)}</p></div>
-            <div className="flex items-center gap-2"><StatusPill status={item.status} />{item.legalHold && <Pill tone="bad">Legal hold</Pill>}</div>
-          </div>
-          <p className="text-[11px] leading-5 text-[#536b75]">{item.reason}</p>
-          {item.approvedByEmail && <p className="text-[10px] text-[#71848b]">Approved by {item.approvedByEmail} · {dateTime(item.approvedAt)}</p>}
-          <div className="flex flex-wrap gap-2">
-            {item.status === 'pending_approval' && <button className={quietButton} disabled={busy} onClick={() => void approve(item.requestId)}>Approve (independent)</button>}
-            {item.status !== 'completed' && item.status !== 'failed' && <button className={quietButton} disabled={busy} onClick={() => setSelectedId(selectedId === item.requestId ? '' : item.requestId)}>{item.legalHold ? 'Manage legal hold' : 'Apply legal hold'}</button>}
-          </div>
-          {selectedId === item.requestId && <div className="grid gap-2 rounded-lg bg-[#f4f7f5] p-3 sm:grid-cols-[1fr_auto_auto]">
-            <input className={input} placeholder="Reason (at least 10 characters)" value={holdReason} onChange={e => setHoldReason(e.target.value)} maxLength={500} />
-            {!item.legalHold && <button className={quietButton} disabled={busy} onClick={() => void changeHold(item.requestId, 'hold')}>Apply hold</button>}
-            {item.legalHold && <button className={quietButton} disabled={busy} onClick={() => void changeHold(item.requestId, 'release')}>Release hold</button>}
-          </div>}
-        </article>)}
-        {!items.length && <p className="p-6 text-center text-[11px] text-[#7c8e92]">{busy ? 'Loading requests…' : 'No erasure requests found, or your role cannot view this queue.'}</p>}
-      </div>
-    </Panel>
-  </div>;
-}
 
 export function AdminWorkspace() {
   const [path] = useLocation();
@@ -240,7 +140,7 @@ export function AdminWorkspace() {
   }, [access.data?.allowed, access.isError, queryClient]);
   const isDetail = /^\/admin\/users\/[^/]+$/.test(path);
   const page = path === '/admin' ? 'overview' : isDetail ? 'member-detail' : path.split('/')[2] || 'overview';
-  const pageTitles: Record<string, string> = { overview: t('Operations overview'), users: t('Member directory'), 'vault-access': t('Private Vault access'), support: t('Support inbox'), 'support-settings': t('Support configuration'), accounts: t('Currency accounts'), transactions: t('Transaction activity'), funding: t('User funding'), wallets: t('Wallet controls'), restrictions: t('Restrictions'), erasure: t('Customer data erasure'), audit: t('Audit trail'), settings: t('Operations settings'), 'member-detail': t('Member record') };
+  const pageTitles: Record<string, string> = { overview: t('Operations overview'), users: t('Member directory'), 'vault-access': t('Private Vault access'), support: t('Support inbox'), accounts: t('Currency accounts'), transactions: t('Transaction activity'), funding: t('User funding'), wallets: t('Wallet controls'), restrictions: t('Restrictions'), audit: t('Audit trail'), settings: t('Operations settings'), 'member-detail': t('Member record') };
   if (path === '/admin/logout') return <WorkspaceFrame active="logout" title={t('Sign out')} authorized={access.data?.allowed === true}><LogoutPage /></WorkspaceFrame>;
   if (access.isLoading) return <WorkspaceFrame active={page} title={t('Operations workspace')} authorized={false}><div className="grid gap-4 md:grid-cols-3">{[0, 1, 2].map(x => <div key={x} className={`${box} h-36 animate-pulse bg-[#edf2ef]`} />)}</div></WorkspaceFrame>;
   if (access.isError || !access.data?.allowed) return <WorkspaceFrame active={page} title={t('Operations workspace')} authorized={false}><div className={`${box} mx-auto max-w-xl p-8 text-center`}><Shield size={28} className="mx-auto text-[#9b6157]" /><h1 className="mt-4 text-xl font-bold text-[#263e4b]">{t('Operations access restricted')}</h1><p className="mt-2 text-[12px] leading-5 text-[#7a8c91]">{t('This workspace is available to authorized DUTSTAR operations administrators.')}</p><button onClick={() => access.refetch()} className={`${button} mt-5`}>{t('Check access again')}</button></div></WorkspaceFrame>;
@@ -249,12 +149,10 @@ export function AdminWorkspace() {
     {page === 'users' && <UsersPage />}
     {page === 'vault-access' && <AdminVaultAccessPage />}
     {page === 'support' && <AdminSupportInbox />}
-    {page === 'support-settings' && <SupportConfigurationPage />}
     {page === 'member-detail' && <MemberDetail userId={path.split('/')[3] || ''} />}
     {page === 'accounts' && <AccountsPage />}
     {page === 'wallets' && <AccountsPage controlsOnly />}
     {page === 'restrictions' && <RestrictionsPage />}
-    {page === 'erasure' && <CustomerErasurePage />}
     {page === 'transactions' && <TransactionsPage />}
     {page === 'funding' && <FundingPage />}
     {page === 'audit' && <AuditPage />}
@@ -265,7 +163,6 @@ export function AdminWorkspace() {
 
 function WorkspaceFrame({ children, active, title, authorized }: { children: ReactNode; active: string; title: string; authorized: boolean }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [desktopNavExpanded, setDesktopNavExpanded] = useState(true);
   const { user } = useUser();
   const { t } = useLanguage();
   const email = user?.primaryEmailAddress?.emailAddress || '';
@@ -276,7 +173,7 @@ function WorkspaceFrame({ children, active, title, authorized }: { children: Rea
       : href === '/admin/users'
         ? active === 'users' || active === 'member-detail'
         : active === href.split('/')[2];
-  const navigationLink = (item: (typeof nav)[number], onNavigate?: () => void, compact = false) => {
+  const navigationLink = (item: (typeof nav)[number], onNavigate?: () => void) => {
     const Icon = item.icon;
     return (
       <Link
@@ -285,44 +182,43 @@ function WorkspaceFrame({ children, active, title, authorized }: { children: Rea
         onClick={onNavigate}
         aria-current={isActive(item.path) ? 'page' : undefined}
         data-testid={`admin-nav-${item.path === '/admin' ? 'overview' : item.path.slice('/admin/'.length).replaceAll('/', '-')}`}
-        title={compact ? t(item.label) : undefined}
-        className={`flex w-full items-center ${compact ? 'justify-center px-2' : 'gap-3 px-3'} rounded-[9px] py-[9px] text-[11px] font-semibold transition-colors ${
+        className={`flex w-full items-center gap-3 rounded-[9px] px-3 py-[9px] text-[11px] font-semibold transition-colors ${
           isActive(item.path) ? 'bg-[#d9c27f] text-[#1d3c48]' : 'text-[#c1d2d1] hover:bg-white/[.07] hover:text-white'
         }`}
       >
         <Icon size={15} strokeWidth={1.8} />
-        {!compact && <span className="flex-1">{t(item.label)}</span>}
+        <span className="flex-1">{t(item.label)}</span>
       </Link>
     );
   };
-  const navContent = (onNavigate?: () => void, compact = false) => <nav aria-label={t('Administration navigation')} className={`min-h-0 flex-1 space-y-0.5 overflow-y-auto ${compact ? 'px-1.5' : 'px-2.5'}`}>{nav.map(item => navigationLink(item, onNavigate, compact))}</nav>;
+  const navContent = (onNavigate?: () => void) => <nav aria-label={t('Administration navigation')} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5">{nav.map(item => navigationLink(item, onNavigate))}</nav>;
   const identityCard = <div className="flex items-center gap-2.5 rounded-[9px] bg-white/[.045] p-2.5">
     <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#d7e8e3] text-[10px] font-bold text-[#244a54]">{initials}</div>
     <div className="min-w-0 flex-1"><p className="truncate text-[10px] font-bold text-white">{user?.fullName || t('Administrator')}</p><p className="truncate text-[9px] text-[#9eb5b6]">{email || t('Authorized operator')}</p></div>
   </div>;
   return <div className="admin-viewport bg-[#f1f5f0] text-[#243d4b]">
-    <aside className={`admin-sidebar hidden h-full shrink-0 flex-col bg-[#102a43] text-[#dbe8e5] transition-[width] duration-200 lg:flex ${desktopNavExpanded ? 'w-[208px]' : 'w-[62px]'}`}>
-      <div className={`flex h-[66px] items-center border-b border-white/[.09] ${desktopNavExpanded ? 'gap-3 px-4' : 'justify-center px-2'}`}>
-        <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="DUTSTAR Bank" className="h-9 w-10 shrink-0 object-contain" />
-        {desktopNavExpanded && <div className="leading-none"><p className="text-[15px] font-extrabold tracking-[-.06em] text-white">DUTSTAR</p><p className="mt-1.5 text-[8px] font-bold tracking-[.22em] text-[#dfc87f]">BANK · OPERATIONS</p></div>}
+    <aside className="admin-sidebar hidden h-full w-[218px] shrink-0 flex-col bg-[#173b49] text-[#dbe8e5] lg:flex">
+      <div className="flex h-[66px] items-center gap-3 border-b border-white/[.09] px-5">
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[#d9c27f] text-[#173b49]"><span className="font-[family-name:var(--app-font-sans)] text-[19px] font-extrabold">G</span></div>
+        <div className="leading-none"><p className="text-[15px] font-extrabold tracking-[-.06em] text-white">DUTSTAR</p><p className="mt-1.5 text-[8px] font-bold tracking-[.22em] text-[#dfc87f]">BANK · OPERATIONS</p></div>
       </div>
-      {desktopNavExpanded && <div className="mx-3.5 my-4 rounded-[10px] border border-white/[.09] bg-white/[.045] px-3 py-2.5">
+      <div className="mx-3.5 my-4 rounded-[10px] border border-white/[.09] bg-white/[.045] px-3 py-2.5">
         <p className="flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.12em] text-[#9fcec1]"><span className={`h-1.5 w-1.5 rounded-full ${authorized ? 'bg-[#7cc6aa]' : 'bg-[#c19c50]'}`} />{authorized ? 'Operations live' : 'Access protected'}</p>
         <p className="mt-1 text-[10px] text-[#a9c0c1]">Administrative workspace</p>
-      </div>}
-      {desktopNavExpanded && <p className="px-5 pb-2 text-[8px] font-bold uppercase tracking-[.17em] text-[#839fa4]">Workspace</p>}
-      {navContent(undefined, !desktopNavExpanded)}
-      {desktopNavExpanded && <div className="mx-3.5 mb-3 rounded-[9px] border border-white/[.08] bg-white/[.035] p-3">
+      </div>
+      <p className="px-5 pb-2 text-[8px] font-bold uppercase tracking-[.17em] text-[#839fa4]">Workspace</p>
+      {navContent()}
+      <div className="mx-3.5 mb-3 rounded-[9px] border border-white/[.08] bg-white/[.035] p-3">
         <div className="flex items-center gap-2 text-[#c7d6d4]"><ShieldCheck size={14} /><span className="text-[10px] font-semibold">Protected workspace</span></div>
         <p className="mt-1.5 pl-[22px] text-[9px] text-[#8fa9aa]">Financial changes are audited</p>
-      </div>}
-      <div className="border-t border-white/[.09] p-2">{desktopNavExpanded ? identityCard : <div className="mx-auto grid h-8 w-8 place-items-center rounded-full bg-[#d7e8e3] text-[10px] font-bold text-[#244a54]">{initials}</div>}</div>
+      </div>
+      <div className="border-t border-white/[.09] p-3">{identityCard}</div>
     </aside>
     <div className="admin-main-column">
       <header className="z-30 border-b border-[#e1e9e4] bg-[#f7f9f5]/95 shadow-[0_2px_10px_rgba(28,53,69,.025)] backdrop-blur">
         <div className="flex min-h-[58px] items-center justify-between gap-3 px-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <button type="button" aria-label="Toggle navigation" aria-expanded={mobileMenuOpen || desktopNavExpanded} aria-controls="admin-mobile-navigation" onClick={() => { if (window.matchMedia('(min-width: 1024px)').matches) setDesktopNavExpanded(value => !value); else setMobileMenuOpen(true); }} data-testid="button-open-admin-navigation" className="rounded-md p-1.5 text-[#173b50] hover:bg-[#e8efea]"><Menu size={18} /></button>
+            <button type="button" aria-label="Open admin navigation" aria-expanded={mobileMenuOpen} aria-controls="admin-mobile-navigation" onClick={() => setMobileMenuOpen(true)} data-testid="button-open-admin-navigation" className="rounded-md p-1.5 text-[#3b6168] hover:bg-[#e8efea] lg:hidden"><Menu size={18} /></button>
             <div className="min-w-0"><p className="truncate text-[10px] text-[#859492]"><span className="hidden sm:inline">DUTSTAR Bank&nbsp; / &nbsp;</span><span className="font-semibold text-[#3e575b]">{title}</span></p></div>
           </div>
           <div className="flex min-w-0 items-center gap-2.5">
@@ -336,9 +232,9 @@ function WorkspaceFrame({ children, active, title, authorized }: { children: Rea
     </div>
     {mobileMenuOpen && <div className="fixed inset-0 z-[60] lg:hidden">
       <button type="button" aria-label="Close admin navigation" className="absolute inset-0 bg-[#183640]/35 backdrop-blur-[1px]" onClick={() => setMobileMenuOpen(false)} />
-      <aside id="admin-mobile-navigation" className="admin-sidebar absolute inset-y-0 left-0 flex w-[min(84vw,300px)] flex-col bg-[#102a43] text-[#dbe8e5] shadow-2xl">
+      <aside id="admin-mobile-navigation" className="admin-sidebar absolute inset-y-0 left-0 flex w-[min(84vw,300px)] flex-col bg-[#173b49] text-[#dbe8e5] shadow-2xl">
         <div className="flex h-[66px] items-center gap-3 border-b border-white/[.09] px-5">
-          <img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="DUTSTAR Bank" className="h-9 w-10 shrink-0 object-contain" />
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[#d9c27f] text-[#173b49]"><span className="font-[family-name:var(--app-font-sans)] text-[19px] font-extrabold">G</span></div>
           <div className="leading-none"><p className="text-[15px] font-extrabold tracking-[-.06em] text-white">DUTSTAR</p><p className="mt-1.5 text-[8px] font-bold tracking-[.22em] text-[#dfc87f]">BANK · OPERATIONS</p></div>
           <button type="button" aria-label="Close admin navigation" onClick={() => setMobileMenuOpen(false)} data-testid="button-close-admin-navigation" className="ml-auto rounded-md p-1.5 text-[#afc3c3] hover:bg-white/10"><X size={17} /></button>
         </div>
@@ -356,59 +252,28 @@ function Overview() {
   const summary = useGetAdminSummary({ query: { queryKey: getGetAdminSummaryQueryKey(), retry: false } });
   const requests = useListAdminLedgerRequests(undefined, { query: { queryKey: getListAdminLedgerRequestsQueryKey() } });
   const recent = summary.data?.recentActions || [];
-  const [testEmailPending, setTestEmailPending] = useState(false);
-  const [testEmailFeedback, setTestEmailFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-  const sendTestTransactionAlert = async () => {
-    if (testEmailPending || !window.confirm('Send a clearly labeled TEST ONLY transaction-alert email to offixiatoolz@gmail.com? This will not create or post a real transaction.')) return;
-    setTestEmailPending(true);
-    setTestEmailFeedback(null);
-    try {
-      const response = await fetch('/api/bank/admin/test-transaction-alert-email', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      const result = await response.json().catch(() => ({})) as { sent?: boolean; recipient?: string; reference?: string; message?: string; error?: string; retryAfterSeconds?: number };
-      if (!response.ok || result.sent !== true) {
-        if (response.status === 429 && typeof result.retryAfterSeconds === 'number') {
-          const minutes = Math.max(1, Math.ceil(result.retryAfterSeconds / 60));
-          throw new Error(`${result.error || 'Test email cooldown is active.'} Try again in about ${minutes} minute${minutes === 1 ? '' : 's'}.`);
-        }
-        throw new Error(result.error || 'The test email request was not accepted.');
-      }
-      setTestEmailFeedback({
-        tone: 'success',
-        text: `SMTP accepted the test email for ${result.recipient || 'the configured recipient'} (reference ${result.reference || 'not supplied'}). Check the inbox and spam folder; SMTP acceptance does not guarantee inbox delivery.`,
-      });
-    } catch (error) {
-      setTestEmailFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'The test email could not be sent.' });
-    } finally {
-      setTestEmailPending(false);
-    }
-  };
-  return <div data-testid="admin-operations-overview" className="min-w-0 w-full space-y-3"><div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="text-[8px] font-bold uppercase tracking-[.17em] text-[#578b85]">Administrator workspace</p><h1 className="mt-0.5 text-[21px] font-extrabold tracking-[-.045em] text-[#1c3a47] sm:text-[25px]">Operations overview</h1><p className="mt-0.5 max-w-2xl text-[10px] leading-4 text-[#788b89]">Account activity, member accounts and decisions awaiting review.</p></div><div className="flex max-w-full flex-wrap gap-1.5"><button type="button" onClick={sendTestTransactionAlert} disabled={testEmailPending} data-testid="button-send-test-transaction-alert" className={`${quietButton} px-2.5 py-2 text-[9px]`}><Mail size={12} />{testEmailPending ? 'Sending test…' : 'Send test email'}</button><Link href="/admin/users" className={`${button} px-2.5 py-2 text-[9px]`}><Users size={12} />Manage members</Link></div></div>
-    {testEmailFeedback && <p role={testEmailFeedback.tone === 'success' ? 'status' : 'alert'} className={`rounded-xl border p-3 text-[10px] leading-5 ${testEmailFeedback.tone === 'success' ? 'border-[#cfe3d7] bg-[#f0f8f2] text-[#356b55]' : 'border-[#f0d4cc] bg-[#fff7f3] text-[#9a5044]'}`}>{testEmailFeedback.text}</p>}
+  return <><Heading kicker="Administrator workspace" title="Operations overview" subtitle="A clear view of account activity, member accounts and decisions waiting for review." action={<Link href="/admin/users" className={button}><Users size={14} />Manage a member</Link>} />
     {summary.isError && <InlineError text="Summary totals could not be loaded." retry={() => summary.refetch()} />}
-    <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 sm:gap-2">{[
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[
       ['Registered members', summary.data?.registeredUsers, Users, 'All member profiles'],
       ['Active accounts', summary.data?.activeAccounts, WalletCards, 'Currency wallets ready'],
       ['Restricted accounts', summary.data?.restrictedAccounts, LockKeyhole, 'Controls currently applied'],
       ['Suspended accounts', summary.data?.suspendedAccounts, Shield, 'Accounts not currently available'],
       ['Pending operations', summary.data?.pendingOperations, FileClock, 'Requests awaiting review'],
       ['Transactions', summary.data?.ledgerTransactions, Activity, 'Posted and pending records'],
-    ].map(([label, value, Icon, hint]) => { const Mark = Icon as typeof Users; return <article key={String(label)} className={`${box} relative min-w-0 overflow-hidden rounded-xl p-2.5 sm:p-3.5`}><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[.08em] text-[#788b8d] sm:text-[10px] sm:tracking-[.1em]">{label as string}</p><p className="mt-1.5 font-mono text-[20px] font-semibold tracking-[-.06em] text-[#1f4050] sm:mt-1.5 sm:text-[24px]">{typeof value === 'number' ? value : '—'}</p><p className="mt-0.5 hidden text-[8px] text-[#89999a] sm:block">{hint as string}</p></div><span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#eaf3ee] text-[#4e8281] sm:h-8 sm:w-8"><Mark size={13} /></span></div></article>; })}</div>
-     <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+    ].map(([label, value, Icon, hint]) => { const Mark = Icon as typeof Users; return <article key={String(label)} className={`${box} relative overflow-hidden p-5`}><div className="flex items-start justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#788b8d]">{label as string}</p><p className="mt-2 font-mono text-[29px] font-semibold tracking-[-.06em] text-[#1f4050]">{typeof value === 'number' ? value : '—'}</p><p className="mt-1 text-[9px] text-[#89999a]">{hint as string}</p></div><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#eaf3ee] text-[#4e8281]"><Mark size={17} /></span></div></article>; })}</div>
+     <div className="mt-4 grid gap-4 lg:grid-cols-2">
        <Panel title="Total credits" eyebrow="Totals by currency"><div className="divide-y divide-[#edf0ed]">{summary.data?.creditsByCurrency.length ? summary.data.creditsByCurrency.map(row => <div key={row.currency} className="flex items-center justify-between px-5 py-3"><span className="text-[10px] font-semibold text-[#687f82]">{row.currency}</span><strong className="font-mono text-[12px] text-[#365960]">{money(row.amount, row.currency)}</strong></div>) : <p className="px-5 py-6 text-[10px] text-[#829291]">No credits have been posted.</p>}</div></Panel>
        <Panel title="Total debits" eyebrow="Totals by currency"><div className="divide-y divide-[#edf0ed]">{summary.data?.debitsByCurrency.length ? summary.data.debitsByCurrency.map(row => <div key={row.currency} className="flex items-center justify-between px-5 py-3"><span className="text-[10px] font-semibold text-[#687f82]">{row.currency}</span><strong className="font-mono text-[12px] text-[#365960]">{money(row.amount, row.currency)}</strong></div>) : <p className="px-5 py-6 text-[10px] text-[#829291]">No debits have been posted.</p>}</div></Panel>
      </div>
-    <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,.9fr)]">
+    <div className="mt-5 grid items-start gap-5 xl:grid-cols-[1.1fr_.9fr]">
         <Panel title="Withdrawal queue" eyebrow="Pending decisions" note="Select a member to review requests alongside their accounts, activity and restrictions." action={<Link href="/admin/users" className="text-[10px] font-bold text-[#478181]">Member directory <ArrowRight className="ml-1 inline" size={13} /></Link>}>
-          {requests.isLoading ? <Skeleton /> : requests.isError ? <InlineError text="Pending withdrawals are unavailable." retry={() => requests.refetch()} /> : requests.data?.length ? <div className="divide-y divide-[#edf0ed]">{requests.data.slice(0, 6).map(r => <div key={r.id} className="flex flex-col items-start justify-between gap-2 px-3 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:px-5 sm:py-4"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Pill tone="warn">{r.type}</Pill><span className="font-mono text-[9px] text-[#89999a]">{r.reference}</span></div><p className="mt-2 truncate text-[11px] font-semibold">{r.memberName} · {r.email}</p><p className="mt-1 text-[9px] text-[#809194]">{dateTime(r.createdAt)} · {human(r.status)}</p></div><div className="flex w-full items-center justify-between gap-2 sm:w-auto"><strong className="text-[11px] sm:text-[12px]">{money(r.amount, r.currency)}</strong><Link data-testid={`link-open-member-funding-${r.id}`} href={`/admin/users/${r.userId}?tab=funding`} className={quietButton}>Review <ArrowRight size={12} /></Link></div></div>)}</div> : <Empty title="Queue is clear" text="New withdrawal requests will appear here." />}
+          {requests.isLoading ? <Skeleton /> : requests.isError ? <InlineError text="Pending withdrawals are unavailable." retry={() => requests.refetch()} /> : requests.data?.length ? <div className="divide-y divide-[#edf0ed]">{requests.data.slice(0, 6).map(r => <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><Pill tone="warn">{r.type}</Pill><span className="font-mono text-[9px] text-[#89999a]">{r.reference}</span></div><p className="mt-2 truncate text-[11px] font-semibold">{r.memberName} · {r.email}</p><p className="mt-1 text-[9px] text-[#809194]">{dateTime(r.createdAt)} · {human(r.status)}</p></div><div className="flex items-center gap-2"><strong className="mr-1 text-[12px]">{money(r.amount, r.currency)}</strong><Link data-testid={`link-open-member-funding-${r.id}`} href={`/admin/users/${r.userId}?tab=funding`} className={quietButton}>Manage member <ArrowRight size={12} /></Link></div></div>)}</div> : <Empty title="Queue is clear" text="New withdrawal requests will appear here." />}
       </Panel>
       <Panel title="Recent administrative activity" eyebrow="Traceability"><div className="divide-y divide-[#edf0ed]">{recent.length ? recent.slice(0, 7).map((row: AdminAuditLog) => <div key={row.id} className="px-5 py-3.5"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[11px] font-bold text-[#334d58]">{human(row.action)}</p><time className="text-[9px] text-[#829294]">{dateTime(row.createdAt)}</time></div><p className="mt-1 text-[10px] text-[#76898c]">{row.actorName} · {row.targetName}</p><p className="mt-1 line-clamp-2 text-[9px] leading-4 text-[#8a999a]">{row.reason}</p></div>) : <Empty title="No recent actions" text="Administrative changes will be recorded here." />}</div></Panel>
     </div>
-    <div className={`${box} flex flex-wrap items-center justify-between gap-2 p-2.5 text-[9px] text-[#617b7d]`}><span className="flex items-center gap-3"><ShieldCheck size={16} className="text-[#4c8980]" /> Every change is attributable and recorded. Wallet activity is saved in DUTSTAR.</span></div>
-  </div>;
+    <div className={`${box} mt-5 flex flex-wrap items-center justify-between gap-3 p-4 text-[10px] text-[#617b7d]`}><span className="flex items-center gap-3"><ShieldCheck size={16} className="text-[#4c8980]" /> Every change is attributable and recorded. Wallet activity is saved in DUTSTAR.</span></div>
+  </>;
 }
 
 function UsersPage() {
@@ -420,67 +285,117 @@ function UsersPage() {
     ...(search.trim() ? { search: search.trim() } : {}),
     ...(status ? { accountStatus: status as ListAdminUsersParams['accountStatus'] } : {}),
     ...(vaultStatus ? { vaultSubscriptionStatus: vaultStatus as ListAdminUsersParams['vaultSubscriptionStatus'] } : {}),
-    page, limit: 25,
+    page,
+    limit: 25,
   }), [search, page, status, vaultStatus]);
   const users = useListAdminUsers(params, { query: { queryKey: getListAdminUsersQueryKey(params) } });
   const summary = useGetAdminSummary({ query: { queryKey: getGetAdminSummaryQueryKey(), retry: false } });
   const recentParams: ListAdminTransactionsParams = { page: 1, pageSize: 4 };
-  const recentTransactions = useListAdminTransactions(recentParams, { query: { queryKey: getListAdminTransactionsQueryKey(recentParams) } });
+  const recentTransactions = useListAdminTransactions(recentParams, {
+    query: { queryKey: getListAdminTransactionsQueryKey(recentParams) },
+  });
   const metrics = [
-    { label: 'Total members', value: summary.data?.registeredUsers ?? users.data?.total, icon: Users },
-    { label: 'Pending operations', value: summary.data?.pendingOperations, icon: FileClock },
-    { label: 'Active accounts', value: summary.data?.activeAccounts, icon: WalletCards },
-    { label: 'Ledger transactions', value: summary.data?.ledgerTransactions, icon: Activity },
+    { label: 'Total members', value: summary.data?.registeredUsers ?? users.data?.total, note: 'Registered member records', icon: Users },
+    { label: 'Pending operations', value: summary.data?.pendingOperations, note: 'Waiting for review', icon: FileClock },
+    { label: 'Active accounts', value: summary.data?.activeAccounts, note: 'Not restricted or suspended', icon: WalletCards },
+    { label: 'Ledger transactions', value: summary.data?.ledgerTransactions, note: 'Recorded account activity', icon: Activity },
   ];
 
-  return <div data-testid="admin-member-directory" className="min-w-0 w-full space-y-3">
-    <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0"><p className="text-[8px] font-bold uppercase tracking-[.17em] text-[#578b85]">Customer operations</p><h1 className="mt-0.5 text-[21px] font-extrabold tracking-[-.045em] text-[#1c3a47] sm:text-[25px]">Member directory</h1><p className="mt-0.5 text-[10px] text-[#788b89]">Member profiles, account standing and access controls.</p></div>
-      <Link data-testid="link-open-admin-funding" href="/admin/funding" className={`${button} px-2.5 py-2 text-[9px]`}><Banknote size={12} />Funding</Link>
-    </header>
+  return <div data-testid="admin-member-directory" className="space-y-4">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#578b85]">Customer operations</p>
+        <h1 className="mt-1 font-[family-name:var(--app-font-sans)] text-[26px] font-extrabold tracking-[-.055em] text-[#1c3a47] sm:text-[29px]">Member directory</h1>
+        <p className="mt-1 text-[11px] text-[#788b89]">Review customer profiles, account standing, and access.</p>
+      </div>
+      <Link data-testid="link-open-admin-funding" href="/admin/funding" className={button}><Banknote size={14} />Funding operations</Link>
+    </div>
+
     {summary.isError && <InlineError text="Workspace totals could not be loaded." retry={() => summary.refetch()} />}
-    <section aria-label="Member and account totals" className="grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
-      {metrics.map(({ label, value, icon: Icon }) => <article key={label} data-testid={`admin-metric-${label.toLowerCase().replaceAll(' ', '-')}`} className="min-w-0 rounded-[10px] border border-[#e0e8e2] bg-[#fffefa] px-2.5 py-2 shadow-[0_2px_8px_rgba(35,65,62,.025)] sm:px-3 sm:py-2.5"><div className="flex min-w-0 items-center justify-between gap-1"><span className="truncate text-[8px] font-semibold text-[#82918d]">{label}</span><Icon size={12} className="shrink-0 text-[#82a19a]" /></div><strong className="mt-1 block truncate font-mono text-[18px] font-semibold tracking-[-.04em] text-[#24424b] sm:text-[20px]">{typeof value === 'number' ? value.toLocaleString() : '—'}</strong></article>)}
+    <section aria-label="Member and account totals" className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+      {metrics.map(({ label, value, note, icon: Icon }) => (
+        <article key={label} data-testid={`admin-metric-${label.toLowerCase().replaceAll(' ', '-')}`} className="rounded-[11px] border border-[#e0e8e2] bg-[#fffefa] px-3.5 py-3 shadow-[0_2px_8px_rgba(35,65,62,.025)] sm:px-4">
+          <div className="flex items-center justify-between"><span className="text-[9px] font-semibold text-[#82918d]">{label}</span><Icon size={14} className="text-[#82a19a]" /></div>
+          <div className="mt-1.5 flex items-baseline gap-2"><strong className="font-mono text-[21px] font-semibold tracking-[-.04em] text-[#24424b]">{typeof value === 'number' ? value.toLocaleString() : '—'}</strong><span className="hidden text-[9px] text-[#7d918d] sm:inline">{note}</span></div>
+        </article>
+      ))}
     </section>
-    <div className="grid min-w-0 items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_230px]">
+
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_268px]">
       <section data-testid="admin-members-panel" className="min-w-0 overflow-hidden rounded-[12px] border border-[#dfe8e2] bg-[#fffefa] shadow-[0_3px_12px_rgba(35,65,62,.035)]">
-        <div className="flex min-w-0 items-center justify-between gap-2 border-b border-[#e9eeea] px-3 py-2.5"><div className="min-w-0"><div className="flex items-center gap-1.5"><h2 className="text-[12px] font-bold text-[#29434a]">Customer records</h2><span data-testid="admin-member-total" className="rounded-full bg-[#eef3ef] px-1.5 py-0.5 text-[8px] font-semibold text-[#70827e]">{users.data?.total ?? '—'}</span></div><p className="mt-0.5 truncate text-[8px] text-[#879592]">Identity, account standing and access · phone details masked</p></div><span className="shrink-0 text-[8px] text-[#879592]">Newest first</span></div>
-        <div className="grid min-w-0 grid-cols-2 gap-1.5 border-b border-[#e9eeea] bg-[#f8faf6] p-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,170px)_minmax(140px,180px)]">
-          <label className="relative col-span-2 min-w-0 sm:col-span-1"><Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8a9a9b]" /><input data-testid="input-admin-member-search" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className={`${input} h-8 min-w-0 pl-8 text-[10px]`} placeholder="Name, email or Customer ID" /></label>
-          <select data-testid="select-admin-account-status" aria-label="Filter by account state" value={status} onChange={e => { setStatus(e.target.value); setPage(1); }} className={`${input} h-8 min-w-0 px-2 text-[9px]`}><option value="">All account states</option><option value="active">Active</option><option value="restricted">Restricted</option><option value="suspended">Suspended</option></select>
-          <select data-testid="select-admin-vault-status" aria-label="Filter by Private Vault access" value={vaultStatus} onChange={e => { setVaultStatus(e.target.value); setPage(1); }} className={`${input} h-8 min-w-0 px-2 text-[9px]`}><option value="">All Vault access</option><option value="pending">Legacy pending</option><option value="active">Active Vault</option><option value="expired">Expired Vault</option><option value="rejected">Declined legacy</option><option value="inactive">No subscription</option></select>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e9eeea] px-4 py-3.5 sm:px-5">
+          <div><div className="flex items-center gap-2"><h2 className="text-[13px] font-bold text-[#29434a]">Customer records</h2><span data-testid="admin-member-total" className="rounded-full bg-[#eef3ef] px-2 py-0.5 text-[9px] font-semibold text-[#70827e]">{users.data?.total ?? '—'}</span></div><p className="mt-0.5 text-[9px] text-[#879592]">Member identity and account standing · phone details are masked in this list</p></div>
+          <span className="text-[9px] text-[#879592]">Sorted by most recent</span>
         </div>
-        {users.isLoading ? <Skeleton rows={5} /> : users.isError ? <InlineError text="Member records could not be loaded." retry={() => users.refetch()} /> : users.data?.items.length ? <>
-          <div data-testid="admin-member-card-grid" className="grid min-w-0 grid-cols-1 gap-2 p-2 sm:grid-cols-2 xl:grid-cols-3">
-            {users.data.items.map(member => {
-              const effectiveVaultStatus = member.vaultSubscriptionStatus === 'active' && member.vaultSubscriptionExpiresAt && Date.parse(member.vaultSubscriptionExpiresAt) <= Date.now() ? 'expired' : member.vaultSubscriptionStatus || 'inactive';
-              return <article key={member.id} data-testid={`row-admin-member-${member.id}`} data-member-card-rows="5" className="min-w-0 overflow-hidden rounded-[10px] border border-[#e4ebe5] bg-white p-2.5 shadow-[0_1px_5px_rgba(35,65,62,.025)]">
-                <div className="flex min-w-0 items-center gap-2"><div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e6f0e9] text-[9px] font-bold text-[#47755e]">{[member.firstName?.[0], member.lastName?.[0]].filter(Boolean).join('').toUpperCase() || 'G'}</div><div className="min-w-0 flex-1"><Link href={`/admin/users/${encodeURIComponent(member.id)}`} className="block truncate text-[10px] font-bold text-[#344c51] hover:text-[#2f675f] hover:underline">{nameOf(member)}</Link><p className="break-all text-[8px] leading-3 text-[#899793]">{member.email}</p><p className="truncate font-mono text-[7px] text-[#96a29e]">{member.customerId || 'No Customer ID'}</p></div><Link href={`/admin/users/${encodeURIComponent(member.id)}`} aria-label="Open record" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#dbe4e5] px-2 py-1.5 text-[8px] font-semibold text-[#425d69]">Open<ArrowRight size={10} /></Link></div>
-                <div className="mt-2 grid min-w-0 grid-cols-2 gap-x-2 gap-y-1.5 border-t border-[#edf1ed] pt-2"><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Account</p><div className="mt-0.5"><StatusPill status={member.accountStatus} /></div></div><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Tier</p><p data-testid={`member-account-tier-${member.id}`} className="mt-0.5 truncate text-[8px] font-semibold text-[#4a6565]">{member.accountTierName}</p></div></div>
-                <div className="mt-1.5 grid min-w-0 grid-cols-2 gap-x-2 border-t border-[#f0f3ef] pt-1.5"><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Private Vault</p><div className="mt-0.5"><StatusPill status={effectiveVaultStatus} /></div></div><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Wallets</p><p className="mt-0.5 text-[8px] font-semibold text-[#4a6565]">{member.walletCount}</p></div></div>
-                <div className="mt-1.5 grid min-w-0 grid-cols-2 gap-x-2 border-t border-[#f0f3ef] pt-1.5"><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Testing mode</p><p className="mt-0.5 text-[8px] font-semibold text-[#4a6565]">{member.testingModeDisabled ? 'Off' : 'On'}</p></div><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Transfer access</p><p className="mt-0.5 truncate text-[8px] font-semibold text-[#4a6565]">{member.transferAccessGranted ? 'Granted' : 'Not granted'}</p></div></div>
-                <div className="mt-1.5 grid min-w-0 grid-cols-2 gap-x-2 border-t border-[#f0f3ef] pt-1.5"><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Profile setup</p><p data-testid={`member-profile-setup-${member.id}`} className="mt-0.5 truncate text-[8px] font-semibold text-[#4a6565]">{member.profileSetupCompletedAt ? `Complete · ${date(member.profileSetupCompletedAt)}` : 'Missing'}</p></div><div className="min-w-0"><p className="text-[7px] font-bold uppercase tracking-[.08em] text-[#8a9995]">Created</p><p className="mt-0.5 truncate text-[8px] text-[#7a8e90]">{date(member.createdAt)}</p></div></div>
-              </article>;
-            })}
+        <div className="flex flex-wrap gap-2 border-b border-[#e9eeea] bg-[#f8faf6] p-3.5 sm:p-4">
+          <label className="relative min-w-[200px] flex-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9a9b]" />
+            <input data-testid="input-admin-member-search" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className={`${input} h-9 pl-9 text-[11px]`} placeholder="Name, email or DUTSTAR ID" />
+          </label>
+          <select data-testid="select-admin-account-status" aria-label="Filter by account state" value={status} onChange={e => { setStatus(e.target.value); setPage(1); }} className={`${input} h-9 w-auto min-w-[145px] text-[10px]`}>
+            <option value="">All account states</option><option value="active">Active</option><option value="restricted">Restricted</option><option value="suspended">Suspended</option>
+          </select>
+          <select data-testid="select-admin-vault-status" aria-label="Filter by Private Vault access" value={vaultStatus} onChange={e => { setVaultStatus(e.target.value); setPage(1); }} className={`${input} h-9 w-auto min-w-[165px] text-[10px]`}>
+            <option value="">All Vault access</option><option value="pending">Legacy pending requests</option><option value="active">Active Vault access</option><option value="expired">Expired Vault access</option><option value="rejected">Declined legacy requests</option><option value="inactive">No subscription</option>
+          </select>
+        </div>
+        {users.isLoading ? <Skeleton /> : users.isError ? <InlineError text="Member records could not be loaded." retry={() => users.refetch()} /> : users.data?.items.length ? <>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1040px] text-left">
+              <thead className="bg-[#f7f9f5] text-[8px] font-bold uppercase tracking-[.11em] text-[#899792]">
+                <tr>{['Member', 'Account', 'Account tier', 'Vault', 'Testing mode', 'Transfer access', 'Profile setup', 'Wallets', 'Created', ''].map((label, index) => <th key={`${label}-${index}`} className="px-3 py-2.5 sm:px-4">{label}</th>)}</tr>
+              </thead>
+              <tbody>{users.data.items.map(member => {
+                const vaultStatus = member.vaultSubscriptionStatus === 'active' && member.vaultSubscriptionExpiresAt && Date.parse(member.vaultSubscriptionExpiresAt) <= Date.now()
+                  ? 'expired'
+                  : member.vaultSubscriptionStatus || 'inactive';
+                return <tr key={member.id} data-testid={`row-admin-member-${member.id}`} className="border-t border-[#edf1ed] text-[10px] transition hover:bg-[#fafbf8]">
+                  <td className="px-3 py-3 sm:px-4"><div className="flex items-center gap-2.5"><div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e6f0e9] text-[9px] font-bold text-[#47755e]">{[member.firstName?.[0], member.lastName?.[0]].filter(Boolean).join('').toUpperCase() || 'G'}</div><div className="min-w-0"><Link href={`/admin/users/${encodeURIComponent(member.id)}`} className="block truncate text-[10px] font-bold text-[#344c51] hover:text-[#2f675f] hover:underline">{nameOf(member)}</Link><p className="truncate text-[9px] text-[#899793]">{member.email}</p><p className="mt-0.5 font-mono text-[8px] text-[#96a29e]">{member.customerId || 'No DUTSTAR ID'}</p></div></div></td>
+                  <td className="px-3 py-3"><StatusPill status={member.accountStatus} /></td>
+                  <td data-testid={`member-account-tier-${member.id}`} className="whitespace-nowrap px-3 py-3"><Pill tone={member.accountTierSource === 'default' ? 'neutral' : 'good'}>{member.accountTierName}</Pill>{member.adminAccountTier && <span className="mt-1 block text-[8px] text-[#7c8e92]">Admin base tier</span>}</td>
+                  <td className="px-3 py-3"><StatusPill status={vaultStatus} /></td>
+                  <td className="px-3 py-3"><Pill tone={member.testingModeDisabled ? 'good' : 'warn'}>{member.testingModeDisabled ? 'Off' : 'On'}</Pill></td>
+                  <td className="px-3 py-3"><Pill tone={member.transferAccessGranted ? 'good' : 'neutral'}>{member.transferAccessGranted ? 'Granted' : 'Not granted'}</Pill></td>
+                  <td data-testid={`member-profile-setup-${member.id}`} className="whitespace-nowrap px-3 py-3"><Pill tone={member.profileSetupCompletedAt ? 'good' : 'warn'}>{member.profileSetupCompletedAt ? `Complete · ${date(member.profileSetupCompletedAt)}` : 'Missing'}</Pill></td>
+                  <td className="px-3 py-3 font-mono text-[#526a67]">{member.walletCount}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-[#7a8e90]">{date(member.createdAt)}</td>
+                  <td className="whitespace-nowrap px-3 py-3"><Link href={`/admin/users/${encodeURIComponent(member.id)}`} className={quietButton}>Open record <ArrowRight size={12} /></Link></td>
+                </tr>;
+              })}</tbody>
+            </table>
           </div>
           <Pager page={page} pages={Math.ceil(users.data.total / Math.max(1, users.data.pageSize))} onChange={setPage} />
-        </> : <Empty title="No members match" text="Try another name, email, Customer ID, or access filter." />}
+        </> : <Empty title="No members match" text="Try another name, email, DUTSTAR ID, or access filter." />}
       </section>
-      <aside className="min-w-0 space-y-2">
-        <section data-testid="admin-recent-ledger" className="min-w-0 overflow-hidden rounded-[12px] border border-[#dfe8e2] bg-[#fffefa] shadow-[0_3px_12px_rgba(35,65,62,.035)]">
-          <div className="flex min-w-0 items-start justify-between gap-2 border-b border-[#e9eeea] px-3 py-2.5"><div className="min-w-0"><h2 className="text-[11px] font-bold text-[#29434a]">Recent ledger activity</h2><p className="mt-0.5 text-[8px] text-[#879592]">Latest recorded transactions</p></div><Link data-testid="link-view-admin-transactions" href="/admin/transactions" className="shrink-0 text-[8px] font-bold text-[#52857c]">View all</Link></div>
-          {recentTransactions.isLoading ? <Skeleton rows={3} /> : recentTransactions.isError ? <div className="p-3"><InlineError text="Recent transactions could not be loaded." retry={() => recentTransactions.refetch()} /></div> : recentTransactions.data?.items.length ? <div className="divide-y divide-[#edf1ed]">{recentTransactions.data.items.map(transaction => <article key={transaction.id} data-testid={`recent-ledger-${transaction.id}`} className="flex min-w-0 items-center gap-2 px-3 py-2"><div className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#e8f2eb] text-[#57816a]"><Activity size={12} /></div><div className="min-w-0 flex-1"><p className="truncate text-[8px] font-bold text-[#425958]">{transaction.description || human(transaction.type)}</p><p className="truncate text-[7px] text-[#899793]">{transaction.counterparty || transaction.reference}</p><div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1"><StatusPill status={transaction.status} /><time className="text-[7px] text-[#a0aaa6]">Customer date {customerTransactionDate(transaction.transactionDate, transaction.createdAt)}</time></div></div><span className="shrink-0 text-[8px] font-bold text-[#4b8067]">{money(transaction.amount, transaction.currency)}</span></article>)}</div> : <Empty title="No ledger activity" text="New transaction records will appear here." />}
-          <Link href="/admin/transactions" className="block w-full border-t border-[#e9eeea] py-2 text-center text-[8px] font-semibold text-[#63827b]">Open transaction management</Link>
+
+      <aside className="space-y-3">
+        <section data-testid="admin-recent-ledger" className="overflow-hidden rounded-[12px] border border-[#dfe8e2] bg-[#fffefa] shadow-[0_3px_12px_rgba(35,65,62,.035)]">
+          <div className="flex items-start justify-between border-b border-[#e9eeea] px-4 py-3.5">
+            <div><h2 className="text-[12px] font-bold text-[#29434a]">Recent ledger activity</h2><p className="mt-0.5 text-[9px] text-[#879592]">Latest recorded transactions</p></div>
+            <Link data-testid="link-view-admin-transactions" href="/admin/transactions" className="text-[9px] font-bold text-[#52857c] hover:text-[#315f59]">View all</Link>
+          </div>
+          {recentTransactions.isLoading ? <Skeleton rows={3} /> : recentTransactions.isError ? <div className="p-4"><InlineError text="Recent transactions could not be loaded." retry={() => recentTransactions.refetch()} /></div> : recentTransactions.data?.items.length ? <div className="divide-y divide-[#edf1ed]">
+            {recentTransactions.data.items.map(transaction => <article key={transaction.id} data-testid={`recent-ledger-${transaction.id}`} className="flex items-center gap-2.5 px-4 py-3">
+              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#e8f2eb] text-[#57816a]"><Activity size={13} /></div>
+              <div className="min-w-0 flex-1"><p className="truncate text-[9px] font-bold text-[#425958]">{transaction.description || human(transaction.type)}</p><p className="truncate text-[8px] text-[#899793]">{transaction.counterparty || transaction.reference}</p><div className="mt-1 flex flex-wrap items-center gap-1.5"><StatusPill status={transaction.status} /><time className="text-[8px] text-[#a0aaa6]">Customer date {customerTransactionDate(transaction.transactionDate, transaction.createdAt)}</time></div></div>
+              <span className="whitespace-nowrap text-[9px] font-bold text-[#4b8067]">{money(transaction.amount, transaction.currency)}</span>
+            </article>)}
+          </div> : <Empty title="No ledger activity" text="New transaction records will appear here." />}
+          <Link href="/admin/transactions" className="block w-full border-t border-[#e9eeea] py-2.5 text-center text-[9px] font-semibold text-[#63827b] hover:bg-[#f7faf6]">Open transaction management</Link>
         </section>
-        <section className="rounded-[10px] border border-[#e4e9df] bg-[#f7f8f0] px-3 py-2.5"><div className="flex items-center gap-2"><ShieldCheck size={13} /><p className="text-[9px] font-bold text-[#4b6158]">Protected operations</p></div><p className="mt-1.5 text-[8px] leading-[1.5] text-[#75857c]">Review member context and active restrictions before changing access. Administrative changes are recorded in the audit log.</p><Link data-testid="link-review-admin-audit" href="/admin/audit" className="mt-1.5 inline-flex text-[8px] font-bold text-[#63806e] hover:underline">Review audit log</Link></section>
+        <section className="rounded-[12px] border border-[#e4e9df] bg-[#f7f8f0] px-4 py-3.5">
+          <div className="flex items-center gap-2"><div className="grid h-7 w-7 place-items-center rounded-[8px] bg-[#e9eddc] text-[#7d895a]"><ShieldCheck size={14} /></div><p className="text-[10px] font-bold text-[#4b6158]">Protected operations</p></div>
+          <p className="mt-2 text-[9px] leading-[1.6] text-[#75857c]">Review member context and active restrictions before changing access. Administrative changes are recorded in the audit log.</p>
+          <Link data-testid="link-review-admin-audit" href="/admin/audit" className="mt-2 inline-flex text-[9px] font-bold text-[#63806e] hover:underline">Review audit log</Link>
+        </section>
       </aside>
     </div>
   </div>;
 }
+
 function MemberDetail({ userId }: { userId: string }) {
   const client = useQueryClient();
   const detail = useGetAdminUserDetail(userId, { query: { queryKey: getGetAdminUserDetailQueryKey(userId), enabled: !!userId } });
-  const [memberNavOpen, setMemberNavOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'accounts' | 'transactions' | 'funding' | 'wallets' | 'restrictions'>(() => {
     const requestedTab = new URLSearchParams(window.location.search).get('tab');
     return ['accounts', 'transactions', 'funding', 'wallets', 'restrictions'].includes(requestedTab || '')
@@ -493,7 +408,6 @@ function MemberDetail({ userId }: { userId: string }) {
   const [form, setForm] = useState({ reason: '', notes: '', transactionPin: '', firstName: '', lastName: '', address: '', phone: '', country: '', cityOfOrigin: '', dateOfBirth: '', occupation: '', decision: 'approved', userMessage: '', confirmed: false, expiresAt: '' });
   const [testingModeDisabled, setTestingModeDisabled] = useState(false);
   const [transferAccessGranted, setTransferAccessGranted] = useState(false);
-  const [supportAccessGranted, setSupportAccessGranted] = useState(false);
   const [accessControlsPin, setAccessControlsPin] = useState('');
   const [accessControlsConfirmed, setAccessControlsConfirmed] = useState(false);
   const [accessControlsError, setAccessControlsError] = useState('');
@@ -502,15 +416,12 @@ function MemberDetail({ userId }: { userId: string }) {
   const [accountTierConfirmed, setAccountTierConfirmed] = useState(false);
   const [accountTierError, setAccountTierError] = useState('');
   const [message, setMessage] = useState(''); const [error, setError] = useState('');
-  const [vaultResetBusy, setVaultResetBusy] = useState(false);
-  const [vaultResetError, setVaultResetError] = useState('');
   useEffect(() => {
     if (!detail.data) return;
     setTestingModeDisabled(detail.data.user.testingModeDisabled);
     setTransferAccessGranted(detail.data.user.transferAccessGranted);
-    setSupportAccessGranted(detail.data.user.supportAccessGranted ?? false);
     setAccountTierSelection(detail.data.user.adminAccountTier ?? 'default');
-  }, [detail.data?.user.testingModeDisabled, detail.data?.user.transferAccessGranted, detail.data?.user.supportAccessGranted, detail.data?.user.adminAccountTier]);
+  }, [detail.data?.user.testingModeDisabled, detail.data?.user.transferAccessGranted, detail.data?.user.adminAccountTier]);
   const refresh = async () => { await Promise.all([client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(userId) }), client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }), client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() })]); };
   const open = (kind: typeof modal) => { if (kind === 'profile' && detail.data) setForm({ ...form, firstName: u?.firstName || '', lastName: u?.lastName || '', address: detail.data.address || '', phone: detail.data.phone || '', country: u?.country || '', cityOfOrigin: detail.data.cityOfOrigin || '', dateOfBirth: detail.data.dateOfBirth || '', occupation: detail.data.occupation || '', transactionPin: '', confirmed: false }); else if (kind === 'status') setForm({ ...form, transactionPin: '', decision: u?.accountStatus === 'active' ? 'suspended' : 'active', confirmed: false }); else if (kind === 'vault-subscription') setForm({ ...form, decision: 'inactive', confirmed: false }); else setForm({ ...form, transactionPin: '', confirmed: false }); setError(''); setModal(kind); };
   const submit = async (e: FormEvent) => { e.preventDefault(); if (!u || !modal) return; setError(''); try {
@@ -546,7 +457,6 @@ function MemberDetail({ userId }: { userId: string }) {
         data: {
           testingModeDisabled,
           transferAccessGranted,
-          supportAccessGranted,
           transactionPin: accessControlsPin,
           confirmed: true,
         },
@@ -584,33 +494,6 @@ function MemberDetail({ userId }: { userId: string }) {
       setAccountTierError(err instanceof Error ? err.message : 'The account tier could not be updated.');
     }
   };
-
-  const sendVaultResetLink = async () => {
-    if (!u || vaultResetBusy) return;
-    if (!window.confirm(`Send a 30-minute Private Vault passcode reset link to ${u.email}?`)) return;
-    setVaultResetBusy(true);
-    setVaultResetError('');
-    try {
-      const response = await fetch(`/api/bank/admin/users/${encodeURIComponent(userId)}/vault-passcode-reset`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ confirmed: true }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'The reset link could not be sent.');
-      setMessage('A one-time Private Vault passcode reset link was sent to the customer’s verified primary email. It expires in 30 minutes. Vault access status was not changed.');
-    } catch (err) {
-      setVaultResetError(err instanceof Error ? err.message : 'The reset link could not be sent.');
-    } finally {
-      setVaultResetBusy(false);
-    }
-  };
-
-  const openErasureReview = () => {
-    window.location.assign(`/admin/erasure?userId=${encodeURIComponent(userId)}`);
-  };
-
   if (detail.isLoading) return <><Heading kicker="Member management" title="Loading member record" subtitle="Fetching the authorized account record." /><div className={box}><Skeleton /></div></>;
   if (detail.isError || !detail.data || !u) return <><Heading kicker="Member management" title="Member record unavailable" subtitle="The member record could not be loaded." /><InlineError text="Try loading this member record again." retry={() => detail.refetch()} /></>;
   const fullName = nameOf(u);
@@ -623,44 +506,24 @@ function MemberDetail({ userId }: { userId: string }) {
     { id: 'restrictions', label: 'Restrictions', icon: Shield },
   ] as const;
   return <div className="flex h-full min-h-0 flex-col overflow-hidden">
-     <div className="mb-2 flex shrink-0 items-center justify-between gap-3">
-       <div className="flex items-center gap-2"><Link href="/admin/users" data-testid="link-back-member-directory" className="inline-flex items-center gap-1.5 text-[9px] font-bold text-[#54777b]"><ArrowLeft size={12} />Members</Link><button type="button" aria-label={memberNavOpen ? 'Collapse customer navigation' : 'Expand customer navigation'} aria-expanded={memberNavOpen} onClick={() => setMemberNavOpen(value => !value)} className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#dce6e0] bg-white px-2 text-[9px] font-bold text-[#173b50] shadow-sm hover:bg-[#f1f5f0]"><Menu size={13} />Navigation</button></div>
-       <span className="text-[8px] font-semibold text-[#849493]">Customer record · audited actions</span>
+     <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
+       <Link href="/admin/users" data-testid="link-back-member-directory" className="inline-flex items-center gap-1.5 text-[9px] font-bold text-[#54777b]"><ArrowLeft size={12} />Members</Link>
+       <div className="flex flex-wrap gap-2"><button data-testid="button-edit-member-profile" onClick={() => open('profile')} className={quietButton}>Edit profile</button><button data-testid="button-member-account-status" onClick={() => open('status')} className={button}>{u.accountStatus === 'active' ? 'Restrict account' : 'Restore account'}</button></div>
      </div>
      <div className="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-2">
-       <div className="min-w-0"><p className="text-[8px] font-bold uppercase tracking-[.17em] text-[#4f8888]">Customer management · {u.customerId || 'Customer ID unavailable'}</p><h1 className="mt-0.5 truncate text-[21px] font-extrabold tracking-[-.045em] text-[#203b4c] sm:text-[24px]">{fullName}</h1><p className="truncate text-[10px] text-[#71858b]">{u.email}</p></div>
+       <div className="min-w-0"><p className="text-[8px] font-bold uppercase tracking-[.17em] text-[#4f8888]">Customer management · {u.customerId || 'DUTSTAR ID unavailable'}</p><h1 className="mt-0.5 truncate text-[21px] font-extrabold tracking-[-.045em] text-[#203b4c] sm:text-[24px]">{fullName}</h1><p className="truncate text-[10px] text-[#71858b]">{u.email}</p></div>
         <div className="flex flex-wrap gap-1.5"><StatusPill status={u.accountStatus} /><StatusPill status={u.vaultSubscriptionStatus || 'inactive'} /></div>
      </div>
      {message && <p role="status" data-testid="status-member-management" className="mb-2 shrink-0 rounded-lg border border-[#cfe4d7] bg-[#eef7f0] px-3 py-2 text-[10px] text-[#47755e]">{message}</p>}
-     <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-       {memberNavOpen && <aside aria-label="Customer management navigation" className="flex w-[116px] shrink-0 flex-col gap-1 overflow-y-auto rounded-xl border border-[#dce6e0] bg-[#102a43] p-2 text-white shadow-sm sm:w-[158px]">
-         <div className="mb-1 flex items-center gap-1.5 border-b border-white/10 px-1 pb-2"><img src={`${import.meta.env.BASE_URL}dutstar-mark.svg`} alt="DUTSTAR Bank" className="h-7 w-7 shrink-0 object-contain" /><span className="text-[8px] font-extrabold tracking-[.08em] text-white">DUTSTAR</span></div>
-         <p className="px-2 pb-1 pt-1 text-[8px] font-extrabold uppercase tracking-[.13em] text-[#a9c3d2]">Customer sections</p>
-         {memberTabs.map(tab => { const Icon = tab.icon; return <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} data-testid={`tab-member-${tab.id}`} onClick={() => setActiveTab(tab.id)} className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[8px] font-bold leading-tight transition sm:text-[9px] ${activeTab === tab.id ? 'bg-[#d9c27f] text-[#102a43] shadow-sm' : 'text-[#d6e3e8] hover:bg-white/10'}`}><Icon size={13} className="shrink-0" /><span className="min-w-0">{tab.label}</span></button>; })}
-       </aside>}
-       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-     <section aria-label="Quick member controls" className="mb-3 shrink-0 rounded-xl border border-[#dce6e0] bg-[#fbfcf8] p-2.5">
-       <div className="mb-2 flex items-center justify-between gap-2"><p className="text-[9px] font-extrabold uppercase tracking-[.14em] text-[#4f8888]">Quick controls</p><span className="text-[8px] font-semibold text-[#849493]">PIN-protected · audited</span></div>
-       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-5">
-         <button type="button" onClick={() => open('profile')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><Users size={13} />Edit profile</button>
-         <button type="button" onClick={() => open('status')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><Shield size={13} />{u.accountStatus === 'active' ? 'Restrict' : 'Restore'}</button>
-         <button type="button" onClick={() => open('pin')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><LockKeyhole size={13} />Reset PIN</button>
-         <button type="button" onClick={() => open('password-reset')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><KeyRound size={13} />Password reset</button>
-         <button type="button" onClick={() => void sendVaultResetLink()} disabled={vaultResetBusy} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef] disabled:opacity-50"><ShieldCheck size={13} />{vaultResetBusy ? 'Sending…' : 'Vault reset'}</button>
-         <button type="button" onClick={() => open('vault-subscription')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><LockKeyhole size={13} />Remove Vault</button>
-         <button type="button" onClick={() => { setActiveTab('overview'); window.setTimeout(() => document.getElementById('member-account-tier')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><WalletCards size={13} />Account tier</button>
-         <button type="button" onClick={() => { setActiveTab('overview'); window.setTimeout(() => document.getElementById('member-access-controls')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><Settings2 size={13} />Access rules</button>
-         <button type="button" onClick={() => setActiveTab('transactions')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><Activity size={13} />Activity</button>
-         <button type="button" onClick={() => setActiveTab('restrictions')} className="flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#e0e9e3] bg-white px-1 py-1.5 text-center text-[8px] font-semibold leading-tight text-[#49666c] hover:bg-[#eef5ef]"><ShieldCheck size={13} />Restrictions</button>
-       </div>
-       {vaultResetError && <p role="alert" className="mt-2 text-[9px] text-[#a45247]">{vaultResetError}</p>}
-     </section>
+     <nav aria-label="Member management sections" className="mb-3 flex shrink-0 gap-1 overflow-x-auto rounded-xl border border-[#dce6e0] bg-[#fbfcf8] p-1">
+       {memberTabs.map(tab => { const Icon = tab.icon; return <button key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id} data-testid={`tab-member-${tab.id}`} onClick={() => setActiveTab(tab.id)} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[9px] font-bold transition sm:px-3 sm:text-[10px] ${activeTab === tab.id ? 'bg-[#173b50] text-white shadow-sm' : 'text-[#60777a] hover:bg-[#edf4ef]'}`}><Icon size={13} />{tab.label}</button>; })}
+     </nav>
      <div role="tabpanel" className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-1">
        {activeTab === 'overview' && <div className="space-y-3 pb-3">
          <div className="grid items-start gap-3 xl:grid-cols-[1.25fr_.75fr]">
-             <Panel title="Member profile" eyebrow="Account record" action={<StatusPill status={u.accountStatus} />}><dl className="grid gap-x-5 gap-y-3 p-4 sm:grid-cols-3">{[['Email', u.email], ['Address', detail.data.address || 'Missing'], ['Phone', detail.data.phone || 'Not provided'], ['Country / region', u.country || 'Not provided'], ['City of origin', detail.data.cityOfOrigin || 'Missing'], ['Date of birth', detail.data.dateOfBirth || 'Missing'], ['Occupation / employment', detail.data.occupation || 'Missing'], ['Customer ID', u.customerId || '—'], ['Profile setup', detail.data.profileSetupCompletedAt ? `Complete · ${dateTime(detail.data.profileSetupCompletedAt)}` : 'Missing'], ['Testing mode', detail.data.testingModeDisabled ? 'Off' : 'On'], ['Transfer access', detail.data.transferAccessGranted ? 'Granted' : 'Not granted'], ['Support access', detail.data.supportAccessGranted ? 'Granted' : 'Not granted'], ['Wallet count', String(u.walletCount)], ['Total transactions', String(detail.data.transactionCount)], ['Restriction reason', u.accountRestrictionReason || '—']].map(([k, v]) => <div key={k}><dt className="text-[8px] font-bold uppercase tracking-[.12em] text-[#849493]">{k}</dt><dd data-testid={k === 'Address' ? 'admin-member-address' : undefined} className="mt-1 break-words text-[10px] font-semibold text-[#405b63]">{v}</dd></div>)}</dl></Panel>
+             <Panel title="Member profile" eyebrow="Account record" action={<StatusPill status={u.accountStatus} />}><dl className="grid gap-x-5 gap-y-3 p-4 sm:grid-cols-3">{[['Email', u.email], ['Address', detail.data.address || 'Missing'], ['Phone', detail.data.phone || 'Not provided'], ['Country / region', u.country || 'Not provided'], ['City of origin', detail.data.cityOfOrigin || 'Missing'], ['Date of birth', detail.data.dateOfBirth || 'Missing'], ['Occupation / employment', detail.data.occupation || 'Missing'], ['DUTSTAR ID', u.customerId || '—'], ['Profile setup', detail.data.profileSetupCompletedAt ? `Complete · ${dateTime(detail.data.profileSetupCompletedAt)}` : 'Missing'], ['Testing mode', detail.data.testingModeDisabled ? 'Off' : 'On'], ['Transfer access', detail.data.transferAccessGranted ? 'Granted' : 'Not granted'], ['Wallet count', String(u.walletCount)], ['Total transactions', String(detail.data.transactionCount)], ['Restriction reason', u.accountRestrictionReason || '—']].map(([k, v]) => <div key={k}><dt className="text-[8px] font-bold uppercase tracking-[.12em] text-[#849493]">{k}</dt><dd data-testid={k === 'Address' ? 'admin-member-address' : undefined} className="mt-1 break-words text-[10px] font-semibold text-[#405b63]">{v}</dd></div>)}</dl></Panel>
          </div>
-          <div id="member-account-tier" className="scroll-mt-3"><Panel title="Account tier" eyebrow="Customer classification">
+          <Panel title="Account tier" eyebrow="Customer classification">
             <form data-testid="admin-account-tier-form" onSubmit={saveAccountTier} className="grid gap-3 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e3eae5] bg-[#f9fbf7] p-3">
                 <div>
@@ -686,22 +549,8 @@ function MemberDetail({ userId }: { userId: string }) {
               {accountTierError && <p role="alert" data-testid="error-admin-account-tier" className="rounded-lg bg-[#fff1ef] px-3 py-2 text-[10px] text-[#a24940]">{accountTierError}</p>}
               <button data-testid="button-save-admin-account-tier" type="submit" disabled={accountTierMutation.isPending || accountTierPin.length !== 6 || !accountTierConfirmed} className={button}>{accountTierMutation.isPending ? 'Saving tier…' : 'Save account tier'}</button>
             </form>
-          </Panel></div>
-
-          <Panel title="Private Vault passcode recovery" eyebrow="Credential reset only">
-            <div className="space-y-3 p-4 sm:p-5">
-              <p className="text-[10px] leading-5 text-[#718588]">Send a single-use reset link to the customer’s verified primary email. The link expires after 30 minutes. Completing the reset changes only the passcode credential and lockout counters; it does not grant, revoke, activate, suspend, or otherwise change Private Vault access or subscription status.</p>
-              {vaultResetError && <p role="alert" className="rounded-lg bg-[#fff1ef] px-3 py-2 text-[10px] text-[#a24940]">{vaultResetError}</p>}
-              <p className="text-[9px] font-semibold text-[#718588]">Use the single Vault reset action in the quick controls above.</p>
-            </div>
           </Panel>
-          <Panel title="Customer data erasure" eyebrow="Staged · independent approval required">
-            <div className="space-y-3 p-4 sm:p-5">
-              <p className="text-[10px] leading-5 text-[#718588]">Permanent erasure is no longer available as a one-step action from the customer profile. Submit a request to the privacy review queue, check legal holds and retention obligations, and obtain approval from a different authorized administrator before any future erasure executor can run.</p>
-              <button type="button" onClick={openErasureReview} className={quietButton}>Open staged erasure review</button>
-            </div>
-          </Panel>
-          <div id="member-access-controls" className="scroll-mt-3"><Panel title="Customer access controls" eyebrow="Independent from Private Vault">
+          <Panel title="Customer access controls" eyebrow="Independent from Private Vault">
             <form data-testid="admin-access-control-form" onSubmit={saveAccessControls} className="grid gap-3 p-4 sm:p-5">
               <label className="flex items-start gap-2 rounded-xl border border-[#e3eae5] bg-[#f9fbf7] p-3 text-[10px] leading-4 text-[#526b70]">
                 <input data-testid="checkbox-testing-mode-disabled" type="checkbox" checked={testingModeDisabled} onChange={event => setTestingModeDisabled(event.target.checked)} className="mt-0.5 accent-[#43898a]" />
@@ -711,21 +560,17 @@ function MemberDetail({ userId }: { userId: string }) {
                 <input data-testid="checkbox-transfer-access-granted" type="checkbox" checked={transferAccessGranted} onChange={event => setTransferAccessGranted(event.target.checked)} className="mt-0.5 accent-[#43898a]" />
                 <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2"><span><strong className="block text-[#3c5960]">Grant separate transfer access</strong>Bypasses Vault subscription, the transfer toggle, and outgoing-transfer restriction. Account suspension, wallet freezes, transaction PIN, balance checks, and explicit pending/failed posting modes still apply.</span><Pill tone={transferAccessGranted ? 'good' : 'neutral'}>{transferAccessGranted ? 'Granted' : 'Not granted'}</Pill></span>
               </label>
-              <label className="flex items-start gap-2 rounded-xl border border-[#e3eae5] bg-[#f9fbf7] p-3 text-[10px] leading-4 text-[#526b70]">
-                <input data-testid="checkbox-support-access-granted" type="checkbox" checked={supportAccessGranted} onChange={event => setSupportAccessGranted(event.target.checked)} className="mt-0.5 accent-[#43898a]" />
-                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2"><span><strong className="block text-[#3c5960]">Grant dedicated support access</strong>Allows this customer to open and reply to Private Vault and transfer-recipient support threads without an active Vault subscription.</span><Pill tone={supportAccessGranted ? 'good' : 'neutral'}>{supportAccessGranted ? 'Granted' : 'Not granted'}</Pill></span>
-              </label>
               <Field label="Your six-digit transaction PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={accessControlsPin} onChange={event => setAccessControlsPin(event.target.value.replace(/\D/g, '').slice(0, 6))} className={input} autoComplete="current-password" /></Field>
               <label className="flex items-start gap-2 text-[10px] text-[#657a7e]"><input data-testid="checkbox-access-controls-confirmed" type="checkbox" checked={accessControlsConfirmed} onChange={event => setAccessControlsConfirmed(event.target.checked)} className="mt-0.5 accent-[#43898a]" />I confirm these settings apply only to this customer.</label>
               {accessControlsError && <p role="alert" className="rounded-lg bg-[#fff1ef] px-3 py-2 text-[10px] text-[#a24940]">{accessControlsError}</p>}
               <button type="submit" disabled={accessControlsMutation.isPending || accessControlsPin.length !== 6 || !accessControlsConfirmed} className={button}>{accessControlsMutation.isPending ? 'Saving controls…' : 'Save access controls'}</button>
             </form>
-          </Panel></div>
+          </Panel>
          <div className="grid items-start gap-3 xl:grid-cols-2">
-           <Panel title="Transaction PIN" eyebrow="Account security"><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-[9px] leading-4 text-[#718588]">PIN values are never visible to administrators.</p><p className="mt-1 text-[9px] font-semibold">Status: {detail.data.transactionPinConfigured ? 'Configured' : 'Not configured'}</p></div><span className="text-[9px] font-semibold text-[#82918f]">Use Quick controls above</span></div></Panel>
-           <Panel title="Password access" eyebrow="Account security"><div className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="max-w-lg text-[9px] leading-4 text-[#718588]">A reset ends active sessions and emails a secure recovery link. Administrators never view or assign passwords.</p><span className="text-[9px] font-semibold text-[#82918f]">Use Quick controls above</span></div></Panel>
+           <Panel title="Transaction PIN" eyebrow="Account security"><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div><p className="text-[9px] leading-4 text-[#718588]">PIN values are never visible to administrators.</p><p className="mt-1 text-[9px] font-semibold">Status: {detail.data.transactionPinConfigured ? 'Configured' : 'Not configured'}</p></div><button disabled={!detail.data.transactionPinConfigured} onClick={() => open('pin')} className={quietButton}>Reset PIN</button></div></Panel>
+           <Panel title="Password access" eyebrow="Account security"><div className="flex flex-wrap items-center justify-between gap-3 p-4"><p className="max-w-lg text-[9px] leading-4 text-[#718588]">A reset ends active sessions and emails a secure recovery link. Administrators never view or assign passwords.</p><button onClick={() => open('password-reset')} className={quietButton}>Require password reset</button></div></Panel>
          </div>
-            <Panel title="Private Vault access" eyebrow="Paystack-confirmed access" action={<StatusPill status={u.vaultSubscriptionStatus || 'inactive'} />}><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-0 text-[9px] leading-4 text-[#718588]"><p>{u.vaultSubscriptionStatus === 'pending' ? 'Legacy manual request: the member must start Paystack checkout; administrators cannot approve it.' : u.vaultSubscriptionExpiresAt ? `Access expires ${dateTime(u.vaultSubscriptionExpiresAt)}.` : 'Access activates automatically only after Paystack confirms the payment.'}</p>{u.vaultSubscriptionPlan && u.vaultSubscriptionStatus !== 'inactive' && <p className="mt-1">Plan: {human(u.vaultSubscriptionPlan)} · {moneyMinor(u.vaultSubscriptionAmountMinor)}</p>}{u.vaultSubscriptionReason && <p className="mt-1">Last access change: {u.vaultSubscriptionReason}</p>}</div>{u.vaultSubscriptionStatus === 'active' && <span className="text-[9px] font-semibold text-[#82918f]">{u.vaultSubscriptionAutoRenew ? 'Cancel renewal first' : 'Removal available in Quick controls'}</span>}</div></Panel>
+            <Panel title="Private Vault access" eyebrow="Paystack-confirmed access" action={<StatusPill status={u.vaultSubscriptionStatus || 'inactive'} />}><div className="flex flex-wrap items-center justify-between gap-3 p-4"><div className="min-w-0 text-[9px] leading-4 text-[#718588]"><p>{u.vaultSubscriptionStatus === 'pending' ? 'Legacy manual request: the member must start Paystack checkout; administrators cannot approve it.' : u.vaultSubscriptionExpiresAt ? `Access expires ${dateTime(u.vaultSubscriptionExpiresAt)}.` : 'Access activates automatically only after Paystack confirms the payment.'}</p>{u.vaultSubscriptionPlan && u.vaultSubscriptionStatus !== 'inactive' && <p className="mt-1">Plan: {human(u.vaultSubscriptionPlan)} · {moneyMinor(u.vaultSubscriptionAmountMinor)}</p>}{u.vaultSubscriptionReason && <p className="mt-1">Last access change: {u.vaultSubscriptionReason}</p>}</div>{u.vaultSubscriptionStatus === 'active' && <button disabled={Boolean(u.vaultSubscriptionAutoRenew)} onClick={() => open('vault-subscription')} className={quietButton}>{u.vaultSubscriptionAutoRenew ? 'Cancel renewal first' : 'Remove access'}</button>}</div></Panel>
          <Panel title="Administrative history" eyebrow={`${detail.data.administrativeHistory.length} recent events · immutable audit trail`}>{detail.data.administrativeHistory.length ? <div className="divide-y divide-[#edf0ed]">{detail.data.administrativeHistory.map(a => <div key={a.id} className="flex flex-wrap justify-between gap-2 px-4 py-2.5"><div><b className="text-[9px]">{human(a.action)}</b><p className="mt-0.5 text-[9px] text-[#75898b]">{a.actorName} · {a.reason}</p></div><span className="text-[8px] text-[#839394]">{dateTime(a.createdAt)}</span></div>)}</div> : <Empty title="No administrative actions" text="Account decisions and profile changes will appear here." />}</Panel>
        </div>}
        {activeTab === 'accounts' && <MemberAccountsOverview user={u} wallets={detail.data.wallets} />}
@@ -745,7 +590,7 @@ function MemberDetail({ userId }: { userId: string }) {
          </>}
         {error && <p role="alert" className="text-[10px] text-[#a45247]">{error}</p>}<div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setModal(null)} className={quietButton}>Cancel</button><button disabled={statusMutation.isPending || profileMutation.isPending || pinMutation.isPending || passwordMutation.isPending || vaultSubscriptionMutation.isPending || (modal === 'profile' && form.transactionPin.length !== 6) || ((modal === 'password-reset' || modal === 'vault-subscription') && !form.confirmed)} className={button}>{statusMutation.isPending || profileMutation.isPending || pinMutation.isPending || passwordMutation.isPending || vaultSubscriptionMutation.isPending ? 'Saving…' : 'Confirm & save'}</button></div>
      </form></Modal>}
-   </div></div></div>;
+   </div>;
 }
 
 function MemberAccountsOverview({ user, wallets }: { user: AdminUser; wallets: Wallet[] }) {
@@ -865,8 +710,8 @@ function AccountsPage({ controlsOnly = false, restrictedOnly = false, memberId, 
   return <div className="space-y-3">{!compact && <Heading kicker="Wallets are account records" title={title} subtitle="Each member has one wallet per currency. Wallets remain readable when restricted; incoming credits are permitted while sends and withdrawals are blocked." />}
     {memberId && memberDetail.data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(memberDetail.data.user)} · {memberDetail.data.user.customerId || memberDetail.data.user.email}</span><StatusPill status={memberDetail.data.user.accountStatus} /></div>}
     <Panel title={controlsOnly ? 'Wallet restrictions' : 'Member currency wallets'} eyebrow={`${memberId ? visibleAccounts.length : accounts.data?.total ?? 0} wallet records`}>
-      {!memberId && <div className="flex flex-wrap gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-4"><label className="relative min-w-[210px] flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9a9b]" /><input className={`${input} pl-9`} placeholder="Member, email or Customer ID" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label><select className={`${input} w-auto min-w-[130px]`} value={currency} onChange={e => { setCurrency(e.target.value); setPage(1); }}><option value="">All currencies</option>{historicalCurrencies.map(c => <option key={c} value={c}>{c}</option>)}</select><select className={`${input} w-auto min-w-[135px]`} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}><option value="">All wallet states</option><option value="active">Active</option><option value="restricted">Restricted</option></select></div>}
-       {accounts.isLoading || (memberId && memberDetail.isLoading) ? <Skeleton /> : accounts.isError ? <InlineError text="Wallet records could not be loaded." retry={() => accounts.refetch()} /> : visibleAccounts.length ? <><div className="overflow-x-auto"><table className={`w-full ${memberId ? 'min-w-[580px]' : 'min-w-[740px]'} text-left`}><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Currency', 'Wallet balance', 'Status', 'Restriction reason', ...(controlsOnly ? [''] : [])] : ['Member', 'Customer ID', 'Currency', 'Wallet balance', 'Status', 'Restriction reason', '']).map((t, index) => <th key={`${t}-${index}`} className="px-4 py-3">{t}</th>)}</tr></thead><tbody>{visibleAccounts.map(a => <tr key={a.id} className="border-t border-[#edf1ee] text-[10px]">{!memberId && <><td className="px-4 py-3"><Link className="font-bold text-[#315b65] hover:underline" href={`/admin/users/${a.userId}`}>{a.memberName}</Link><p className="mt-1 text-[9px] text-[#829292]">{a.email}</p></td><td className="px-4 py-3 font-mono">{a.customerId || '—'}</td></>}<td className="px-4 py-3"><span className="font-mono font-bold">{a.currency}</span><span className="ml-2 text-[9px] text-[#899799]">{currencyLabel[a.currency]}</span></td><td className="px-4 py-3 font-mono font-semibold">{money(a.balance, a.currency)}</td><td className="px-4 py-3"><StatusPill status={a.status} /></td><td className="max-w-[180px] truncate px-4 py-3 text-[#7e8e91]">{a.restrictionReason || '—'}</td>{(!memberId || controlsOnly) && <td className="px-4 py-3"><button data-testid={`button-wallet-control-${a.id}`} className={quietButton} onClick={() => { setTarget(a); setNext(a.status === 'active' ? 'restricted' : 'active'); setPin(''); setError(''); }}>{a.status === 'active' ? 'Freeze' : 'Unfreeze'}</button></td>}</tr>)}</tbody></table></div>{!memberId && <Pager page={page} pages={Math.ceil((accounts.data?.total ?? 0) / Math.max(1, accounts.data?.pageSize ?? 25))} onChange={setPage} />}</> : <Empty title="No wallets found" text="Adjust the filters to search the selected currency-wallet records." />}
+      {!memberId && <div className="flex flex-wrap gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-4"><label className="relative min-w-[210px] flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8a9a9b]" /><input className={`${input} pl-9`} placeholder="Member, email or DUTSTAR ID" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label><select className={`${input} w-auto min-w-[130px]`} value={currency} onChange={e => { setCurrency(e.target.value); setPage(1); }}><option value="">All currencies</option>{historicalCurrencies.map(c => <option key={c} value={c}>{c}</option>)}</select><select className={`${input} w-auto min-w-[135px]`} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}><option value="">All wallet states</option><option value="active">Active</option><option value="restricted">Restricted</option></select></div>}
+       {accounts.isLoading || (memberId && memberDetail.isLoading) ? <Skeleton /> : accounts.isError ? <InlineError text="Wallet records could not be loaded." retry={() => accounts.refetch()} /> : visibleAccounts.length ? <><div className="overflow-x-auto"><table className={`w-full ${memberId ? 'min-w-[580px]' : 'min-w-[740px]'} text-left`}><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Currency', 'Wallet balance', 'Status', 'Restriction reason', ...(controlsOnly ? [''] : [])] : ['Member', 'DUTSTAR ID', 'Currency', 'Wallet balance', 'Status', 'Restriction reason', '']).map((t, index) => <th key={`${t}-${index}`} className="px-4 py-3">{t}</th>)}</tr></thead><tbody>{visibleAccounts.map(a => <tr key={a.id} className="border-t border-[#edf1ee] text-[10px]">{!memberId && <><td className="px-4 py-3"><Link className="font-bold text-[#315b65] hover:underline" href={`/admin/users/${a.userId}`}>{a.memberName}</Link><p className="mt-1 text-[9px] text-[#829292]">{a.email}</p></td><td className="px-4 py-3 font-mono">{a.customerId || '—'}</td></>}<td className="px-4 py-3"><span className="font-mono font-bold">{a.currency}</span><span className="ml-2 text-[9px] text-[#899799]">{currencyLabel[a.currency]}</span></td><td className="px-4 py-3 font-mono font-semibold">{money(a.balance, a.currency)}</td><td className="px-4 py-3"><StatusPill status={a.status} /></td><td className="max-w-[180px] truncate px-4 py-3 text-[#7e8e91]">{a.restrictionReason || '—'}</td>{(!memberId || controlsOnly) && <td className="px-4 py-3"><button data-testid={`button-wallet-control-${a.id}`} className={quietButton} onClick={() => { setTarget(a); setNext(a.status === 'active' ? 'restricted' : 'active'); setPin(''); setError(''); }}>{a.status === 'active' ? 'Freeze' : 'Unfreeze'}</button></td>}</tr>)}</tbody></table></div>{!memberId && <Pager page={page} pages={Math.ceil((accounts.data?.total ?? 0) / Math.max(1, accounts.data?.pageSize ?? 25))} onChange={setPage} />}</> : <Empty title="No wallets found" text="Adjust the filters to search the selected currency-wallet records." />}
     </Panel>
      {target && <Modal title={next === 'restricted' ? 'Freeze wallet' : 'Unfreeze wallet'} close={() => setTarget(null)}><p className="mb-4 rounded-lg bg-[#f4f7f2] p-3 text-[10px] leading-5 text-[#708487]">{target.memberName} · {target.currency} · {money(target.balance, target.currency)}. Frozen wallets remain readable and can receive credits, but cannot send or withdraw.</p><form onSubmit={save} className="space-y-3"><Field label="Six-digit transaction PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>{error && <p role="alert" className="text-[10px] text-[#a45247]">{error}</p>}<label className="flex items-start gap-2 rounded-lg bg-[#f6f7f1] p-3 text-[10px] text-[#718386]"><input type="checkbox" required className="mt-0.5 accent-[#438481]" />I confirm this wallet status change and understand it is recorded to the audit trail.</label><div className="flex justify-end gap-2"><button type="button" className={quietButton} onClick={() => setTarget(null)}>Cancel</button><button disabled={update.isPending || pin.length !== 6} className={button}>{update.isPending ? 'Saving…' : 'Confirm wallet change'}</button></div></form></Modal>}
   </div>;
@@ -890,8 +735,6 @@ function localDateTimeValue(dateValue: Date) {
 
 function RestrictionsPage({ memberId, compact = false }: { memberId?: string; compact?: boolean } = {}) {
   const client = useQueryClient();
-  const adminAccess = useGetAdminAccess();
-  const canWriteRestrictions = adminAccess.data?.permissions.includes('admin:restrictions:write') ?? false;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -993,9 +836,9 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
     {memberId && detail.data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(detail.data.user)} · {detail.data.user.customerId || detail.data.user.email}</span><StatusPill status={detail.data.user.accountStatus} /></div>}
     {notice && <p role="status" className="mb-4 rounded-lg bg-[#eef7f0] p-3 text-[10px] text-[#47755e]">{notice}</p>}
     {error && <p role="alert" className="mb-4 rounded-lg bg-[#fff2ed] p-3 text-[10px] text-[#a45247]">{error}</p>}
-    {canWriteRestrictions && <Panel title="Create a restriction" eyebrow="Administrator confirmation" note="Restrictions are enforced by the server on financial requests and again before wallet balances are updated. Frozen wallets may still receive credits.">
+    <Panel title="Create a restriction" eyebrow="Administrator confirmation" note="Restrictions are enforced by the server on financial requests and again before wallet balances are updated. Frozen wallets may still receive credits.">
       <form onSubmit={createRestriction} className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
-        {!memberId && <><Field label="Find customer"><input className={input} value={memberSearch} onChange={event => { setMemberSearch(event.target.value); setUserId(''); setWalletId(''); }} placeholder="Name, email or Customer ID" /></Field>
+        {!memberId && <><Field label="Find customer"><input className={input} value={memberSearch} onChange={event => { setMemberSearch(event.target.value); setUserId(''); setWalletId(''); }} placeholder="Name, email or DUTSTAR ID" /></Field>
         <Field label="Customer"><select required className={input} value={userId} onChange={event => { setUserId(event.target.value); setWalletId(''); }}><option value="">Select a customer</option>{members.data?.items.map(user => <option key={user.id} value={user.id}>{nameOf(user)} · {user.customerId || user.email}</option>)}</select></Field></>}
         {memberId && <div className="rounded-lg border border-[#e3ebe6] bg-[#f8faf6] p-3 text-[10px] sm:col-span-2"><b>{selectedMember ? nameOf(selectedMember) : detail.isLoading ? 'Loading member…' : 'Member unavailable'}</b><span className="ml-2 text-[#7a8c8e]">{selectedMember?.customerId || selectedMember?.email}</span></div>}
         <Field label="Restriction"><select className={input} value={type} onChange={event => setType(event.target.value as BankRestrictionType)}>{Object.entries(restrictionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
@@ -1006,7 +849,7 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
         <label className="flex items-start gap-2 rounded-lg bg-[#f6f7f1] p-3 text-[10px] leading-5 text-[#718386] sm:col-span-2 xl:col-span-3"><input type="checkbox" required className="mt-1 accent-[#438481]" />I confirm this restriction and understand it will be enforced and permanently recorded in the administrative history.</label>
          <button disabled={create.isPending || !selectedMember || pin.length !== 6 || (type === 'freeze_wallet' && !walletId)} className={`${button} sm:col-span-2 xl:col-span-3`}>{create.isPending ? 'Recording…' : 'Confirm restriction'}</button>
       </form>
-    </Panel>}
+    </Panel>
     <Panel title="Restriction history" eyebrow={`${restrictions.data?.total ?? 0} records`}>
       <div className={`grid gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-4 ${memberId ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
         {!memberId && <Field label="Search customer, reason or wallet"><input className={input} value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Name, email, ID or wallet" /></Field>}
@@ -1014,11 +857,11 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
         <Field label="Record state"><select className={input} value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All states</option>{['active', 'scheduled', 'expired', 'removed'].map(value => <option key={value} value={value}>{human(value)}</option>)}</select></Field>
       </div>
        {restrictions.isLoading || (memberId && detail.isLoading) ? <Skeleton /> : restrictions.isError ? <InlineError text="Restriction records could not be loaded." retry={() => restrictions.refetch()} /> : matchingRestrictions.length ? <>
-        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Restriction / scope', 'Effective window', 'State', 'Reason / history', ''] : ['Customer', 'Restriction / scope', 'Effective window', 'State', 'Reason / history', '']).map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{matchingRestrictions.map(record => <tr key={record.id} className="border-t border-[#edf1ee] text-[10px] align-top">{!memberId && <td className="px-4 py-3"><Link className="font-bold text-[#315c66] hover:underline" href={`/admin/users/${record.userId}`}>{record.userName}</Link><p className="mt-1 text-[9px] text-[#829292]">{record.email} · {record.customerId || 'No Customer ID'}</p></td>}<td className="px-4 py-3"><b>{restrictionLabels[record.type]}</b><p className="mt-1 font-mono text-[9px] text-[#829292]">{record.walletCurrency ? `${record.walletCurrency} wallet` : 'Account-wide'}</p></td><td className="px-4 py-3 whitespace-nowrap">{dateTime(record.effectiveAt)}<p className="mt-1 text-[#829292]">{record.expiresAt ? `Until ${dateTime(record.expiresAt)}` : 'No expiry'}</p></td><td className="px-4 py-3"><StatusPill status={record.status} /><p className="mt-1 text-[9px] text-[#829292]">By {record.createdByName}</p></td><td className="max-w-[300px] whitespace-pre-wrap px-4 py-3 text-[#61777c]">{record.reason}{record.internalNotes && <p className="mt-1 text-[9px] text-[#849394]">Notes: {record.internalNotes}</p>}{record.removalReason && <p className="mt-1 text-[9px] text-[#849394]">Removal: {record.removalReason}</p>}</td><td className="px-4 py-3">{canWriteRestrictions && record.status !== 'removed' && <button className={quietButton} onClick={() => { setRemoveTarget(record); setRemoveError(''); setRemovePin(''); }}>Remove</button>}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{(memberId ? ['Restriction / scope', 'Effective window', 'State', 'Reason / history', ''] : ['Customer', 'Restriction / scope', 'Effective window', 'State', 'Reason / history', '']).map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody>{matchingRestrictions.map(record => <tr key={record.id} className="border-t border-[#edf1ee] text-[10px] align-top">{!memberId && <td className="px-4 py-3"><Link className="font-bold text-[#315c66] hover:underline" href={`/admin/users/${record.userId}`}>{record.userName}</Link><p className="mt-1 text-[9px] text-[#829292]">{record.email} · {record.customerId || 'No DUTSTAR ID'}</p></td>}<td className="px-4 py-3"><b>{restrictionLabels[record.type]}</b><p className="mt-1 font-mono text-[9px] text-[#829292]">{record.walletCurrency ? `${record.walletCurrency} wallet` : 'Account-wide'}</p></td><td className="px-4 py-3 whitespace-nowrap">{dateTime(record.effectiveAt)}<p className="mt-1 text-[#829292]">{record.expiresAt ? `Until ${dateTime(record.expiresAt)}` : 'No expiry'}</p></td><td className="px-4 py-3"><StatusPill status={record.status} /><p className="mt-1 text-[9px] text-[#829292]">By {record.createdByName}</p></td><td className="max-w-[300px] whitespace-pre-wrap px-4 py-3 text-[#61777c]">{record.reason}{record.internalNotes && <p className="mt-1 text-[9px] text-[#849394]">Notes: {record.internalNotes}</p>}{record.removalReason && <p className="mt-1 text-[9px] text-[#849394]">Removal: {record.removalReason}</p>}</td><td className="px-4 py-3">{record.status !== 'removed' && <button className={quietButton} onClick={() => { setRemoveTarget(record); setRemoveError(''); setRemovePin(''); }}>Remove</button>}</td></tr>)}</tbody></table></div>
         <Pager page={page} pages={Math.ceil(restrictions.data!.total / restrictions.data!.pageSize)} onChange={setPage} />
       </> : <Empty title="No restrictions found" text="No restriction records match the selected filters." />}
     </Panel>
-    {removeTarget && canWriteRestrictions && <Modal title="Remove one restriction" close={() => setRemoveTarget(null)}><form onSubmit={removeRestriction} className="space-y-3">
+    {removeTarget && <Modal title="Remove one restriction" close={() => setRemoveTarget(null)}><form onSubmit={removeRestriction} className="space-y-3">
       <p className="rounded-lg bg-[#f5f7f1] p-3 text-[10px] leading-5 text-[#718386]">This removes only “{restrictionLabels[removeTarget.type]}” for {removeTarget.userName}. Other active restrictions remain enforced.</p>
       <Field label="Administrator six-digit PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={removePin} onChange={event => setRemovePin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
       {removeError && <p role="alert" className="text-[10px] text-[#a45247]">{removeError}</p>}
@@ -1029,9 +872,9 @@ function RestrictionsPage({ memberId, compact = false }: { memberId?: string; co
 }
 
 function FundingPage({ memberId, compact = false }: { memberId?: string; compact?: boolean } = {}) {
-  const client = useQueryClient(); const { user } = useUser(); const { getToken } = useAuth();
-  const [search, setSearch] = useState(''); const [selected, setSelected] = useState(''); const [currency, setCurrency] = useState<CurrencyCode | ''>('');
-  const [amount, setAmount] = useState(''); const [description, setDescription] = useState(''); const [confirm, setConfirm] = useState(false); const [submitting, setSubmitting] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
+  const client = useQueryClient(); const { user } = useUser();
+  const [search, setSearch] = useState(''); const [selected, setSelected] = useState(''); const [direction, setDirection] = useState<'credit' | 'debit'>('credit'); const [currency, setCurrency] = useState<CurrencyCode | ''>('');
+  const [amount, setAmount] = useState(''); const [transactionDate, setTransactionDate] = useState(''); const [sender, setSender] = useState('DUTSTAR operations'); const [description, setDescription] = useState(''); const [reference, setReference] = useState(''); const [pin, setPin] = useState(''); const [confirm, setConfirm] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
   const fixedMember = useGetAdminUserDetail(memberId || '', { query: { queryKey: getGetAdminUserDetailQueryKey(memberId || ''), enabled: !!memberId } });
   const usersParams = useMemo(() => ({ ...(search.trim() ? { search: search.trim() } : {}), accountStatus: 'active' as const, limit: 30 }), [search]);
   const users = useListAdminUsers(usersParams, { query: { queryKey: getListAdminUsersQueryKey(usersParams), enabled: !memberId } });
@@ -1048,54 +891,39 @@ function FundingPage({ memberId, compact = false }: { memberId?: string; compact
   const walletSearch = memberId ? (fixedMember.data?.user.customerId || fixedMember.data?.user.email) : (selectedMember?.customerId || selectedMember?.email);
   const walletParams = { ...(walletSearch ? { search: walletSearch } : {}), page: 1, pageSize: 100 };
   const memberWallets = useListAdminAccounts(walletParams, { query: { queryKey: getListAdminAccountsQueryKey(walletParams), enabled: !!member } });
-  const review = useReviewAdminFunding();
+  const create = useCreateAdminFunding(); const review = useReviewAdminFunding();
   const requestReview = useReviewAdminLedgerRequest();
   const [reviewId, setReviewId] = useState(''); const [reviewKind, setReviewKind] = useState<'funding' | 'ledger'>('funding'); const [reviewDecision, setReviewDecision] = useState<'approve' | 'reject'>('approve'); const [reviewPin, setReviewPin] = useState('');
   const matchedWallets = (memberWallets.data?.items || []).filter(wallet => !memberId || wallet.userId === memberId);
   const selectedWallet = matchedWallets.find(w => w.currency === currency);
   const fundingCap = Math.min(100000000, Number(settings.data?.fundingLimit || 100000000));
-  const ready = !!member && member.accountStatus === 'active' && !!selectedWallet && selectedWallet.status === 'active' && Number(amount) > 0 && Number(amount) <= fundingCap && description.trim().length >= 8;
-  const submit = async () => {
-    if (!member || !selectedWallet || !currency) return;
-    setError(''); setSubmitting(true);
-    try {
-      const amountMatch = /^([0-9]+)(?:\.([0-9]{1,2}))?$/.exec(amount.trim());
-      if (!amountMatch) throw new Error('Enter a valid amount with up to two decimal places.');
-      const amountMinor = (BigInt(amountMatch[1]) * 100n + BigInt((amountMatch[2] || '').padEnd(2, '0'))).toString();
-      const token = await getToken();
-      if (!token) throw new Error('Your admin session has expired. Sign in again.');
-      const response = await fetch('/api/bank/admin/funding', {
-        method: 'POST',
-        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-        body: JSON.stringify({ targetUserId: member.id, walletId: selectedWallet.id, amountMinor, currency, reason: description.trim(), idempotencyKey: crypto.randomUUID() }),
-      });
-      const payload = await response.json() as { error?: string; reference?: string; duplicate?: boolean };
-      if (!response.ok) throw new Error(payload.error || 'Admin credit could not be issued.');
-      setSuccess('Admin credit ' + (payload.reference || '') + ' recorded for ' + nameOf(member) + '.');
-      setConfirm(false); setAmount(''); setDescription('');
-      await Promise.all([client.invalidateQueries({ queryKey: getListAdminTransactionsQueryKey() }), client.invalidateQueries({ queryKey: getListAdminLedgerRequestsQueryKey() }), client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() }), client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }), client.invalidateQueries({ queryKey: getListAdminAccountsQueryKey() }), ...(memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(memberId) })] : [])]);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Admin credit could not be issued.'); }
-    finally { setSubmitting(false); }
-  };
+  const ready = !!member && member.accountStatus !== 'suspended' && (member.accountStatus === 'active' || direction === 'credit') && !!selectedWallet && !(direction === 'debit' && selectedWallet.status === 'restricted') && Number(amount) > 0 && Number(amount) <= fundingCap && sender.trim() && description.trim() && pin.length === 6;
+  const submit = async () => { if (!member || !currency) return; setError(''); try { await create.mutateAsync({ userId: member.id, data: { direction, currency: currency as ActiveCurrencyCode, amount, senderName: sender.trim(), description: description.trim(), internalReference: reference.trim() || null, ...(transactionDate ? { transactionDate } : {}), transactionPin: pin, idempotencyKey: crypto.randomUUID() } }); setSuccess(`Funding instruction recorded for ${nameOf(member)}.`); setConfirm(false); setAmount(''); setTransactionDate(''); setDescription(''); setReference(''); setPin(''); await Promise.all([client.invalidateQueries({ queryKey: getListAdminTransactionsQueryKey() }), client.invalidateQueries({ queryKey: getListAdminLedgerRequestsQueryKey() }), client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() }), client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }), client.invalidateQueries({ queryKey: getListAdminAccountsQueryKey() }), ...(memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(memberId) })] : [])]); } catch (err) { setError(err instanceof Error ? err.message : 'Funding could not be recorded.'); } };
   const doReview = async (e: FormEvent) => { e.preventDefault(); setError(''); try { let affectedUserId: string | undefined; if (reviewKind === 'ledger') { const result = await requestReview.mutateAsync({ requestId: reviewId, data: { decision: reviewDecision, transactionPin: reviewPin } }); affectedUserId = result.userId; } else { await review.mutateAsync({ transactionId: reviewId, data: { decision: reviewDecision, transactionPin: reviewPin } }); } setReviewId(''); setReviewPin(''); await Promise.all([client.invalidateQueries({ queryKey: getListAdminTransactionsQueryKey() }), client.invalidateQueries({ queryKey: getListAdminLedgerRequestsQueryKey() }), client.invalidateQueries({ queryKey: getGetAdminSummaryQueryKey() }), client.invalidateQueries({ queryKey: getListAdminUsersQueryKey() }), client.invalidateQueries({ queryKey: getListAdminAccountsQueryKey() }), ...(memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(memberId) })] : []), ...(affectedUserId && affectedUserId !== memberId ? [client.invalidateQueries({ queryKey: getGetAdminUserDetailQueryKey(affectedUserId) })] : [])]); } catch (err) { setError(err instanceof Error ? err.message : 'The review could not be recorded.'); } };
   const pending = [...(transactions.data?.items || []), ...(adjustments.data?.items || [])];
-  return <div className="space-y-3">{!compact && <Heading kicker="Account funding controls" title="User funding" subtitle="Issue an audited wallet credit from the internal admin-adjustment source. Customer wallets are never debited." />}
+  return <div className="space-y-3">{!compact && <Heading kicker="Account funding controls" title="User funding" subtitle="Prepare an audited wallet credit or debit. Above the second-approval threshold, the entry waits for a different administrator's decision." />}
      {memberId && member && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(member)} · {member.customerId || member.email}</span><StatusPill status={member.accountStatus} /></div>}
-    <div className={`${box} mb-5 flex flex-wrap items-center gap-3 bg-[#eef5f0] p-4 text-[10px] leading-5 text-[#537477]`}><ShieldCheck size={17} />Funding cap: <b>{money(fundingCap, currency || 'USD')} per currency</b><span className="mx-1 h-4 border-l border-[#d3e2db]" />No customer wallet debit · Every credit is balanced and audited</div>
+    <div className={`${box} mb-5 flex flex-wrap items-center gap-3 bg-[#eef5f0] p-4 text-[10px] leading-5 text-[#537477]`}><ShieldCheck size={17} />Funding cap: <b>{money(fundingCap, currency || 'USD')} per currency</b><span className="mx-1 h-4 border-l border-[#d3e2db]" />Second approval threshold: <b>{settings.data?.secondApprovalThreshold ? money(settings.data.secondApprovalThreshold, currency || 'USD') : money(100000000, currency || 'USD')}</b></div>
     {error && <p role="alert" className="mb-4 rounded-lg bg-[#fff2ed] p-3 text-[10px] text-[#a45247]">{error}</p>}{success && <p role="status" className="mb-4 rounded-lg bg-[#eef7f0] p-3 text-[10px] text-[#47755e]">{success}</p>}
-    <div className="grid items-start gap-5 xl:grid-cols-[1fr_.78fr]"><Panel title="New funding instruction" eyebrow="Review before submission" note="Creates an audited credit against EQUITY_ADMIN_ADJUSTMENT. No customer wallet is debited."><form onSubmit={e => { e.preventDefault(); if (ready) setConfirm(true); }} className="grid gap-3 p-5 sm:grid-cols-2">
-       {!memberId && <><Field label="Find member"><div className="relative"><Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#849496]" /><input className={`${input} pl-9`} placeholder="Name, email or Customer ID" value={search} onChange={e => setSearch(e.target.value)} /></div></Field>
+    <div className="grid items-start gap-5 xl:grid-cols-[1fr_.78fr]"><Panel title="New funding instruction" eyebrow="Review before submission" note="No external financial service is connected. This creates a traceable, audited wallet adjustment."><form onSubmit={e => { e.preventDefault(); if (ready) setConfirm(true); }} className="grid gap-3 p-5 sm:grid-cols-2">
+       {!memberId && <><Field label="Find member"><div className="relative"><Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#849496]" /><input className={`${input} pl-9`} placeholder="Name, email or DUTSTAR ID" value={search} onChange={e => setSearch(e.target.value)} /></div></Field>
        <Field label="Selected member"><select required className={input} value={selected} onChange={e => { setSelected(e.target.value); setCurrency(''); }}><option value="">Choose a member</option>{users.data?.items.map(u => <option key={u.id} value={u.id}>{nameOf(u)} · {u.customerId || u.email}</option>)}</select></Field></>}
        {memberId && <div className="rounded-lg border border-[#e3ebe6] bg-[#f8faf6] p-3 text-[10px] sm:col-span-2"><b>{member ? nameOf(member) : fixedMember.isLoading ? 'Loading member…' : 'Member unavailable'}</b><span className="ml-2 text-[#7a8c8e]">{member?.customerId || member?.email}</span></div>}
+      <Field label="Direction"><select className={input} value={direction} onChange={e => setDirection(e.target.value as 'credit' | 'debit')}><option value="credit">Credit wallet</option><option value="debit">Debit wallet</option></select></Field>
       <Field label="Currency wallet"><select required className={input} value={currency} onChange={e => setCurrency(e.target.value as CurrencyCode | '')} disabled={!member || memberWallets.isLoading}><option value="">{!member ? 'Select a member first' : memberWallets.isLoading ? 'Loading wallets…' : 'Select a currency wallet'}</option>{matchedWallets.map(w => <option key={w.id} value={w.currency}>{w.currency} · {currencyLabel[w.currency]} · {money(w.balance, w.currency)} · {human(w.status)}</option>)}</select></Field>
       <Field label={`Amount (maximum ${fundingCap.toLocaleString()} ${currency || ''})`}><input required className={input} inputMode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" min="0.01" max={fundingCap} value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" /></Field>
-      <Field label="Reason for admin-issued credit"><input required minLength={8} maxLength={240} className={input} value={description} onChange={e => setDescription(e.target.value)} placeholder="Visible in member activity" /></Field>
-      <button disabled={!ready || submitting} className={`${button} sm:col-span-2`}>Review funding details <ArrowRight size={14} /></button>
+      <Field label="Customer transaction date (optional)"><input type="date" className={input} value={transactionDate} onChange={e => setTransactionDate(e.target.value)} /><span className="mt-1 block text-[9px] leading-4 text-[#849496]">Leave blank to use the time this record is saved.</span></Field>
+      {selectedWallet?.status === 'restricted' && direction === 'debit' && <p className="text-[10px] text-[#a45247] sm:col-span-2">This wallet is frozen; debit funding is unavailable until it is unfrozen. Credits remain permitted.</p>}
+      <Field label="Sender / funding label"><input required maxLength={120} className={input} value={sender} onChange={e => setSender(e.target.value)} /></Field>
+      <Field label="Description"><input required maxLength={240} className={input} value={description} onChange={e => setDescription(e.target.value)} placeholder="Visible in member activity" /></Field>
+      <Field label="Internal reference"><input maxLength={120} className={input} value={reference} onChange={e => setReference(e.target.value)} placeholder="Optional reference" /></Field>
+      <Field label="Administrator six-digit PIN" className="sm:col-span-2"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field>
+      <button disabled={!ready || create.isPending} className={`${button} sm:col-span-2`}>Review funding details <ArrowRight size={14} /></button>
     </form></Panel>
        <Panel title="Second administrator review" eyebrow="Pending funding & corrections" note="High-value adjustments require a different administrator to approve or reject."><div className="divide-y divide-[#edf0ed]">{pending.length ? pending.map(t => <PendingFunding key={t.id} transaction={t} currentEmail={user?.primaryEmailAddress?.emailAddress || ''} onReview={(id, decision) => { setReviewKind('funding'); setReviewId(id); setReviewDecision(decision); setReviewPin(''); }} />) : <Empty title="No adjustments awaiting approval" text="Entries requiring a second approval will appear here until reviewed." />}</div></Panel>
     </div>
         <Panel title="Withdrawal requests" eyebrow="Customer requests" note="Approved withdrawals update the requested wallet; each decision is recorded automatically."><div className="divide-y divide-[#edf0ed]">{requests.isLoading ? <Skeleton rows={2} /> : requests.isError ? <InlineError text="Withdrawal queue unavailable." retry={() => requests.refetch()} /> : requests.data?.length ? requests.data.map(r => <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"><div><p className="text-[11px] font-bold">{r.memberName} · {human(r.type)}</p><p className="mt-1 font-mono text-[9px] text-[#819092]">{r.reference} · {dateTime(r.createdAt)}</p></div><div className="flex items-center gap-2"><b className="text-[11px]">{money(r.amount, r.currency)}</b><button className={quietButton} onClick={() => { setReviewKind('ledger'); setReviewId(r.id); setReviewDecision('approve'); setReviewPin(''); }} data-request-id={r.id}>Review</button></div></div>) : <Empty title="No withdrawals to review" text="New withdrawal requests will be listed here." />}</div></Panel>
-      {confirm && member && <Modal title="Confirm internal funding" close={() => setConfirm(false)}><div className="rounded-xl bg-[#f4f7f1] p-4"><p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#7b8d8d]">Funding instruction</p><div className="mt-3 flex justify-between gap-3 text-[11px]"><span>{nameOf(member)} · {member.customerId || member.email}</span><b className="font-mono">ADMIN CREDIT</b></div><p className="mt-3 font-mono text-[24px] font-semibold">{money(amount, currency)}</p><p className="mt-2 text-[10px] text-[#718588]">Reason: {description}</p><p className="mt-2 text-[10px] text-[#718588]">Accounting source: <b>EQUITY_ADMIN_ADJUSTMENT</b> · No customer debit</p></div><label className="mt-4 flex gap-2 text-[10px] leading-5 text-[#708487]"><input type="checkbox" id="fund-confirm" className="mt-1 accent-[#438481]" />I confirm these values are correct and understand this balance change is recorded and audited.</label><div className="mt-4 flex justify-end gap-2"><button className={quietButton} onClick={() => setConfirm(false)}>Back to edit</button><button className={button} onClick={() => { const el = document.getElementById('fund-confirm') as HTMLInputElement; if (el?.checked) void submit(); }}>{submitting ? 'Issuing…' : 'Confirm & issue credit'}</button></div></Modal>}
+      {confirm && member && <Modal title="Confirm internal funding" close={() => setConfirm(false)}><div className="rounded-xl bg-[#f4f7f1] p-4"><p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#7b8d8d]">Funding instruction</p><div className="mt-3 flex justify-between gap-3 text-[11px]"><span>{nameOf(member)} · {member.customerId || member.email}</span><b className="font-mono">{direction.toUpperCase()}</b></div><p className="mt-3 font-mono text-[24px] font-semibold">{money(amount, currency)}</p><p className="mt-2 text-[10px] text-[#718588]">{description} · {sender}</p><p className="mt-2 text-[10px] text-[#718588]">Customer transaction date: <b>{transactionDate || 'Recorded date'}</b></p></div><label className="mt-4 flex gap-2 text-[10px] leading-5 text-[#708487]"><input type="checkbox" id="fund-confirm" className="mt-1 accent-[#438481]" />I confirm these values are correct and understand this balance change is recorded and audited.</label><div className="mt-4 flex justify-end gap-2"><button className={quietButton} onClick={() => setConfirm(false)}>Back to edit</button><button className={button} onClick={() => { const el = document.getElementById('fund-confirm') as HTMLInputElement; if (el?.checked) void submit(); }}>{create.isPending ? 'Recording…' : 'Confirm & record'}</button></div></Modal>}
       {reviewId && <Modal title={reviewKind === 'funding' ? 'Second administrator funding review' : 'Request review'} close={() => setReviewId('')}><form onSubmit={doReview} className="space-y-3"><p className="text-[10px] leading-5 text-[#718588]">{reviewKind === 'funding' ? 'This is a separate audited decision. It must be performed by an administrator other than the funding initiator.' : 'Reviewing a customer request records the decision and updates the requested wallet when approved.'}</p><Field label="Decision"><select className={input} value={reviewDecision} onChange={e => setReviewDecision(e.target.value as 'approve' | 'reject')}><option value="approve">Approve</option><option value="reject">Reject</option></select></Field><Field label="Six-digit transaction PIN"><input required type="password" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" className={input} value={reviewPin} onChange={e => setReviewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field><div className="flex justify-end gap-2"><button type="button" className={quietButton} onClick={() => setReviewId('')}>Cancel</button><button disabled={review.isPending || requestReview.isPending || reviewPin.length !== 6} className={button}>Confirm decision</button></div></form></Modal>}
   </div>;
 }
@@ -1137,23 +965,23 @@ function TransactionsPage({ memberId, compact = false }: { memberId?: string; co
     const rows = list.data?.items || [];
     const quote = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
     const csv = [['reference', 'type', 'status', 'currency', 'amount', 'description', 'customer_transaction_date', 'recorded_at'], ...rows.map(t => [t.reference, t.type, t.status, t.currency, t.amount, t.description, t.transactionDate || t.createdAt.slice(0, 10), t.createdAt])].map(row => row.map(quote).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `globus-transaction-report-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `dutstar-transaction-report-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
   };
   const txTypes: TransactionType[] = ['admin_funding', 'admin_debit', 'admin_adjustment', 'reversal', 'transfer_in', 'transfer_out', 'external_transfer', 'external_transfer_in', 'deposit_request', 'withdrawal_request', 'exchange_request'];
   return <div className="space-y-3">{!compact && <Heading kicker="Account records" title="Transaction management" subtitle="Search and inspect immutable transactions and their account postings. Corrections add separate compensating entries; originals remain intact." action={<button className={quietButton} onClick={exportReport}><Download size={14} />Export report</button>} />}
     {memberId && memberDetail.data && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce7e1] bg-[#f9fbf7] px-4 py-2.5 text-[9px]"><span className="font-semibold text-[#4b656b]">{nameOf(memberDetail.data.user)} · {memberDetail.data.user.customerId || memberDetail.data.user.email}</span><span className="text-[#758a8b]">{list.data?.total ?? '—'} matching records</span></div>}
     {memberId && <div className="flex justify-end"><button className={quietButton} onClick={exportReport}><Download size={13} />Export member report</button></div>}
     <Panel title="Search transactions" eyebrow={`${list.data?.total ?? 0} records`}>
-      <div className="grid grid-cols-2 gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-3 sm:grid-cols-2 sm:gap-3 sm:p-4 xl:grid-cols-4">
-        <Field label="Search" className="col-span-2 sm:col-span-1"><input data-testid="input-transaction-search" className={input} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Reference or description" /></Field>{!memberId && <Field label="Customer"><input className={input} value={customer} onChange={e => { setCustomer(e.target.value); setPage(1); }} placeholder="Name, email or ID" /></Field>}
+      <div className="grid gap-3 border-b border-[#e9efec] bg-[#f8f9f4] p-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Field label="Search"><input data-testid="input-transaction-search" className={input} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Reference or description" /></Field>{!memberId && <Field label="Customer"><input className={input} value={customer} onChange={e => { setCustomer(e.target.value); setPage(1); }} placeholder="Name, email or ID" /></Field>}
         <Field label="Currency"><select className={input} value={currency} onChange={e => { setCurrency(e.target.value); setPage(1); }}><option value="">All currencies</option>{historicalCurrencies.map(c => <option key={c} value={c}>{c}</option>)}</select></Field><Field label="Transaction type"><select className={input} value={type} onChange={e => { setType(e.target.value); setPage(1); }}><option value="">All types</option>{txTypes.map(t => <option key={t} value={t}>{human(t)}</option>)}</select></Field>
-        <Field label="Status"><select className={input} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['pending', 'completed', 'failed', 'rejected', 'reversed'].map(s => <option key={s} value={s}>{human(s)}</option>)}</select></Field><Field label="From date"><input type="date" className={input} value={fromDate} onChange={e => { setFromDate(e.target.value); setPage(1); }} /></Field><Field label="To date"><input type="date" className={input} value={toDate} onChange={e => { setToDate(e.target.value); setPage(1); }} /></Field><div className="grid grid-cols-2 gap-2"><Field label="Minimum amount"><input className={input} inputMode="decimal" value={min} onChange={e => { setMin(e.target.value); setPage(1); }} placeholder="0.00" /></Field><Field label="Maximum amount"><input className={input} inputMode="decimal" value={max} onChange={e => { setMax(e.target.value); setPage(1); }} placeholder="0.00" /></Field><button type="button" className={quietButton + " col-span-2 justify-center sm:col-span-1"} onClick={() => { setSearch(''); setCustomer(''); setCurrency(''); setType(''); setStatus(''); setFromDate(''); setToDate(''); setMin(''); setMax(''); setPage(1); }}>Clear filters</button></div>
+        <Field label="Status"><select className={input} value={status} onChange={e => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['pending', 'completed', 'failed', 'rejected', 'reversed'].map(s => <option key={s} value={s}>{human(s)}</option>)}</select></Field><Field label="From date"><input type="date" className={input} value={fromDate} onChange={e => { setFromDate(e.target.value); setPage(1); }} /></Field><Field label="To date"><input type="date" className={input} value={toDate} onChange={e => { setToDate(e.target.value); setPage(1); }} /></Field><div className="grid grid-cols-2 gap-2"><Field label="Minimum amount"><input className={input} inputMode="decimal" value={min} onChange={e => { setMin(e.target.value); setPage(1); }} placeholder="0.00" /></Field><Field label="Maximum amount"><input className={input} inputMode="decimal" value={max} onChange={e => { setMax(e.target.value); setPage(1); }} placeholder="0.00" /></Field></div>
       </div>
-      {list.isLoading ? <Skeleton /> : list.isError ? <InlineError text="Transactions could not be loaded." retry={() => list.refetch()} /> : list.data?.items.length ? <><div className="grid gap-2 p-2 sm:hidden">{list.data.items.map(t => <article key={t.id} className="rounded-xl border border-[#e7ece8] bg-[#fffefa] p-3" data-testid="mobile-transaction-card"><div className="flex items-start justify-between gap-2"><button onClick={() => { setDetailId(t.id); setError(''); }} className="min-w-0 truncate text-left font-mono text-[10px] font-bold text-[#396e73]">{t.reference}</button><StatusPill status={t.status} /></div><div className="mt-2 flex items-end justify-between gap-2"><div className="min-w-0"><p className="truncate text-[10px] font-semibold text-[#435e66]">{t.description || human(t.type)}</p><p className="mt-0.5 text-[9px] text-[#829292]">{t.counterparty || 'DUTSTAR account'} · {human(t.type)}</p></div><p className="shrink-0 font-mono text-[12px] font-bold text-[#2d4653]">{money(t.amount, t.currency)}</p></div><div className="mt-2 flex items-center justify-between border-t border-[#edf1ee] pt-2"><span className="text-[9px] text-[#788c8d]">{dateTime(t.createdAt)}</span><button className={quietButton} onClick={() => { setDetailId(t.id); setError(''); }}>Inspect</button></div></article>)}</div><div className="hidden overflow-x-auto sm:block"><table className="w-full min-w-[780px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{['Reference / description', 'Customer', 'Type', 'Currency & amount', 'Status', 'Recorded', ''].map(x => <th key={x} className="px-4 py-3">{x}</th>)}</tr></thead><tbody>{list.data.items.map(t => <tr key={t.id} className="border-t border-[#edf1ee] text-[10px] hover:bg-[#f8faf7]"><td className="px-4 py-3"><button onClick={() => { setDetailId(t.id); setError(''); }} className="font-mono font-bold text-[#396e73] hover:underline">{t.reference}</button><p className="mt-1 max-w-[220px] truncate text-[9px] text-[#829292]">{t.description}</p></td><td className="px-4 py-3 text-[#536d74]">{t.counterparty || 'DUTSTAR account'}</td><td className="px-4 py-3">{human(t.type)}</td><td className="px-4 py-3 font-mono font-semibold">{money(t.amount, t.currency)}</td><td className="px-4 py-3"><StatusPill status={t.status} /></td><td className="px-4 py-3 whitespace-nowrap text-[#788c8d]">{dateTime(t.createdAt)}</td><td className="px-4 py-3"><button className={quietButton} onClick={() => { setDetailId(t.id); setError(''); }}>Inspect</button></td></tr>)}</tbody></table></div><Pager page={page} pages={Math.ceil(list.data.total / list.data.pageSize)} onChange={setPage} /></> : <Empty title="No transactions found" text="The selected criteria do not match any transaction records." />}
+      {list.isLoading ? <Skeleton /> : list.isError ? <InlineError text="Transactions could not be loaded." retry={() => list.refetch()} /> : list.data?.items.length ? <><div className="overflow-x-auto"><table className="w-full min-w-[780px] text-left"><thead className="bg-[#f7f8f4] text-[9px] uppercase tracking-[.12em] text-[#829191]"><tr>{['Reference / description', 'Customer', 'Type', 'Currency & amount', 'Status', 'Recorded', ''].map(x => <th key={x} className="px-4 py-3">{x}</th>)}</tr></thead><tbody>{list.data.items.map(t => <tr key={t.id} className="border-t border-[#edf1ee] text-[10px] hover:bg-[#f8faf7]"><td className="px-4 py-3"><button onClick={() => { setDetailId(t.id); setError(''); }} className="font-mono font-bold text-[#396e73] hover:underline">{t.reference}</button><p className="mt-1 max-w-[220px] truncate text-[9px] text-[#829292]">{t.description}</p></td><td className="px-4 py-3 text-[#536d74]">{t.counterparty || 'DUTSTAR account'}</td><td className="px-4 py-3">{human(t.type)}</td><td className="px-4 py-3 font-mono font-semibold">{money(t.amount, t.currency)}</td><td className="px-4 py-3"><StatusPill status={t.status} /></td><td className="px-4 py-3 whitespace-nowrap text-[#788c8d]">{dateTime(t.createdAt)}</td><td className="px-4 py-3"><button className={quietButton} onClick={() => { setDetailId(t.id); setError(''); }}>Inspect</button></td></tr>)}</tbody></table></div><Pager page={page} pages={Math.ceil(list.data.total / list.data.pageSize)} onChange={setPage} /></> : <Empty title="No transactions found" text="The selected criteria do not match any transaction records." />}
     </Panel>
     {detailId && <Modal title="Transaction record" close={() => { setDetailId(''); setCorrection(null); setStatusModal(false); }}><div className="space-y-4">{detail.isLoading ? <Skeleton rows={3} /> : detail.isError || !detail.data ? <InlineError text="Transaction details unavailable." retry={() => detail.refetch()} /> : <>
        <div className="rounded-xl bg-[#f3f7f1] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-mono text-[10px] text-[#718588]">{detail.data.transaction.reference}</p><p className="mt-1 text-[14px] font-bold">{detail.data.transaction.description || human(detail.data.transaction.type)}</p><p className="mt-1 text-[10px] text-[#768a8c]">{detail.data.customerName} · {detail.data.customerEmail}</p></div><div className="text-right"><b className="font-mono text-[16px]">{money(detail.data.transaction.amount, detail.data.transaction.currency)}</b></div></div><div className="mt-4 grid gap-2 sm:grid-cols-2"><div className="rounded-lg border border-[#e1e9e3] bg-white/70 p-3"><p className="text-[8px] font-bold uppercase tracking-[.12em] text-[#849394]">Internal processing status</p><div className="mt-1"><StatusPill status={detail.data.transaction.status} /></div></div><div className="rounded-lg border border-[#e1e9e3] bg-white/70 p-3"><p className="text-[8px] font-bold uppercase tracking-[.12em] text-[#849394]">Wallet posting status</p><div className="mt-1"><StatusPill status={postingState} /></div></div></div><p className="mt-3 text-[9px] text-[#7d8f90]">Customer-facing date: <b>{customerTransactionDate(detail.data.transaction.transactionDate, detail.data.transaction.createdAt)}</b> · Recorded {dateTime(detail.data.transaction.createdAt)} · Initiated by {detail.data.initiatorName} ({detail.data.initiatorEmail})</p></div>
-       <div><h3 className="mb-2 text-[10px] font-bold uppercase tracking-[.12em] text-[#718588]">Immutable account postings</h3>{detail.data.ledgerEntries.length ? <div className="overflow-hidden rounded-xl border border-[#e4ebe7]"><div className="grid gap-2 p-2 sm:hidden">{detail.data.ledgerEntries.map(entry => <article key={entry.id} className="rounded-lg bg-[#f7f9f5] p-3"><div className="flex items-center justify-between gap-2"><span className="font-mono text-[9px] font-bold">{entry.id.slice(0, 9)}</span><span className="text-[9px] font-semibold uppercase text-[#6b8580]">{human(entry.side)}</span></div><div className="mt-2 flex items-center justify-between gap-2"><span className="text-[9px] text-[#75898a]">Account {entry.accountCode}</span><b className="font-mono text-[11px]">{money(entry.amount, entry.currency)}</b></div><p className="mt-1 text-[8px] text-[#849394]">Wallet {entry.walletId?.slice(0, 9) || '—'} · {dateTime(entry.createdAt)}</p></article>)}</div><div className="hidden overflow-x-auto sm:block"><table className="w-full min-w-[450px] text-left text-[9px]"><thead className="bg-[#f7f9f5] text-[#849394]"><tr>{['Entry', 'Account code', 'Wallet', 'Side', 'Amount', 'Time'].map(x => <th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody>{detail.data.ledgerEntries.map(entry => <tr key={entry.id} className="border-t border-[#edf0ed]"><td className="px-3 py-2 font-mono">{entry.id.slice(0, 9)}</td><td className="px-3 py-2">{entry.accountCode}</td><td className="px-3 py-2 font-mono">{entry.walletId?.slice(0, 9) || '—'}</td><td className="px-3 py-2">{human(entry.side)}</td><td className="px-3 py-2 font-mono">{money(entry.amount, entry.currency)}</td><td className="px-3 py-2">{dateTime(entry.createdAt)}</td></tr>)}</tbody></table></div></div> : <p className="text-[10px] text-[#809092]">No account posting details were returned.</p>}</div>
+       <div><h3 className="mb-2 text-[10px] font-bold uppercase tracking-[.12em] text-[#718588]">Immutable account postings</h3>{detail.data.ledgerEntries.length ? <div className="overflow-x-auto rounded-xl border border-[#e4ebe7]"><table className="w-full min-w-[450px] text-left text-[9px]"><thead className="bg-[#f7f9f5] text-[#849394]"><tr>{['Entry', 'Account code', 'Wallet', 'Side', 'Amount', 'Time'].map(x => <th key={x} className="px-3 py-2">{x}</th>)}</tr></thead><tbody>{detail.data.ledgerEntries.map(entry => <tr key={entry.id} className="border-t border-[#edf0ed]"><td className="px-3 py-2 font-mono">{entry.id.slice(0, 9)}</td><td className="px-3 py-2">{entry.accountCode}</td><td className="px-3 py-2 font-mono">{entry.walletId?.slice(0, 9) || '—'}</td><td className="px-3 py-2">{human(entry.side)}</td><td className="px-3 py-2 font-mono">{money(entry.amount, entry.currency)}</td><td className="px-3 py-2">{dateTime(entry.createdAt)}</td></tr>)}</tbody></table></div> : <p className="text-[10px] text-[#809092]">No account posting details were returned.</p>}</div>
       {(detail.data.correctionOfTransactionId || detail.data.reversalOfTransactionId) && <p className="rounded-lg border border-[#dde8e2] p-3 text-[9px] leading-5 text-[#718588]">Correction relationship: {detail.data.reversalOfTransactionId ? `reversal of ${detail.data.reversalOfTransactionId}` : `adjustment of ${detail.data.correctionOfTransactionId}`} {detail.data.correctionReason ? `· ${detail.data.correctionReason}` : ''}</p>}
       <div><h3 className="mb-2 text-[10px] font-bold uppercase tracking-[.12em] text-[#718588]">Status history</h3>{history.isLoading ? <Skeleton rows={2} /> : history.isError ? <InlineError text="Status history unavailable." retry={() => history.refetch()} /> : history.data?.length ? <div className="max-h-32 space-y-2 overflow-auto">{history.data.map((h, i) => <div key={`${h.timestamp}-${i}`} className="rounded-lg border border-[#e6ece8] p-3"><p className="text-[10px] font-bold">{human(h.previousStatus)} <ArrowRight className="mx-1 inline" size={11} /> {human(h.newStatus)}</p><p className="mt-1 text-[9px] text-[#7d8e90]">{h.actorName} · {dateTime(h.timestamp)} · {h.reason}</p></div>)}</div> : <p className="text-[9px] text-[#849394]">No administrative status overrides recorded.</p>}</div>
        {!correction && !statusModal && !processModal && !dateEditOpen && <div className="flex flex-wrap justify-end gap-2 border-t border-[#e9efec] pt-3"><button className={quietButton} onClick={() => { setTransactionDateDraft(transactionDateInputValue(detail.data.transaction.transactionDate, detail.data.transaction.createdAt)); setDatePin(''); setDateEditOpen(true); setError(''); }}>Edit customer date</button><button className={quietButton} onClick={() => { setCorrection('reversal'); setPin(''); }}>Create reversal</button><button className={quietButton} onClick={() => { setCorrection('adjustment'); setPin(''); }}>Record adjustment</button>{detail.data.transaction.type === 'external_transfer' && detail.data.transaction.status === 'pending' && postingState === 'not_posted' && <button className={quietButton} onClick={() => { setProcessModal(true); setProcessPin(''); setProcessError(''); }}>Process internal transfer</button>}{statusChoices.length > 0 && <button className={button} onClick={() => { setStatusModal(true); setNewStatus(statusChoices[0]); setPin(''); }}>Correct status</button>}</div>}
@@ -1172,69 +1000,6 @@ function AuditPage() {
   return <><Heading kicker="Immutable record" title="Administrative audit trail" subtitle="Search decisions and changes by actor, member, action or reason. These logs are read-only." /><Panel title="Audit events" eyebrow={`${logs.data?.total ?? 0} events`}><div className="grid gap-2 border-b border-[#e9efec] bg-[#f8f9f4] p-4 sm:grid-cols-2"><Field label="Search actor, member, email or reason"><input className={input} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search audit records" /></Field><Field label="Action filter"><input className={input} value={action} onChange={e => { setAction(e.target.value); setPage(1); }} placeholder="Action name" /></Field></div>{logs.isLoading ? <Skeleton /> : logs.isError ? <InlineError text="Audit records could not be loaded." retry={() => logs.refetch()} /> : logs.data?.items.length ? <><div className="divide-y divide-[#edf0ed]">{logs.data.items.map(log => <article key={log.id} className="grid gap-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_170px]"><div><div className="flex flex-wrap items-center gap-2"><Pill>{human(log.action)}</Pill><span className="text-[9px] text-[#849395]">Target: {log.targetName} · {log.targetEmail}</span></div><p className="mt-2 text-[10px] text-[#536e74]">Performed by <b>{log.actorName}</b> · {log.actorEmail}</p><p className="mt-1 whitespace-pre-wrap text-[10px] leading-5 text-[#718588]">{log.reason}</p></div><time className="text-[9px] text-[#89999a] sm:text-right">{dateTime(log.createdAt)}</time></article>)}</div><Pager page={page} pages={Math.ceil(logs.data.total / logs.data.pageSize)} onChange={setPage} /></> : <Empty title="No audit events match" text="Change the search or action filter to see other recorded events." />}</Panel></>;
 }
 
-function SupportConfigurationPage() {
-  const client = useQueryClient();
-  const settings = useGetAdminSettings({ query: { queryKey: getGetAdminSettingsQueryKey() } });
-  const update = useUpdateAdminSettings();
-  const [url, setUrl] = useState<string | null>(null);
-  const [email, setEmail] = useState<string | null>(null);
-  const [pin, setPin] = useState('');
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const save = async (event: FormEvent) => {
-    event.preventDefault(); setError(''); setMessage('');
-    const supportUrl = (url ?? settings.data?.defaultSupportUrl ?? '').trim();
-    const supportEmailValue = (email ?? settings.data?.supportEmail ?? '').trim();
-    if (supportUrl) {
-      try {
-        if (new URL(supportUrl).protocol !== 'https:') { setError('Use a secure HTTPS support URL.'); return; }
-      } catch { setError('Enter a valid HTTPS support URL.'); return; }
-    }
-    try {
-      const result = await update.mutateAsync({ data: {
-        fundingLimit: settings.data?.fundingLimit || '',
-        secondApprovalThreshold: settings.data?.secondApprovalThreshold || '',
-        vaultPlan1mPrice: settings.data?.vaultPlan1mPrice || '',
-        vaultPlan3mPrice: settings.data?.vaultPlan3mPrice || '',
-        vaultPlan1yPrice: settings.data?.vaultPlan1yPrice || '',
-        customerEmailSenderDisplayName: settings.data?.customerEmailSenderDisplayName || '',
-        defaultSupportUrl: supportUrl || null,
-        supportEmail: supportEmailValue || null,
-        transactionPin: pin,
-      }});
-      setUrl(result.defaultSupportUrl); setEmail(result.supportEmail);
-      await client.invalidateQueries({ queryKey: getGetAdminSettingsQueryKey() });
-      setPin(''); setMessage('Support configuration saved and audit recorded.');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Support configuration could not be saved.'); }
-  };
-  return <>
-    <Heading kicker="Customer care operations" title="Support configuration" subtitle="Configure the secure support destination used in transfer alerts and customer support entry points." action={<Link href="/admin/support" className={quietButton}><MessageSquareText size={13}/> Open inbox</Link>} />
-    {settings.isError && <InlineError text="Support settings could not be loaded." retry={() => settings.refetch()} />}
-    {error && <p role="alert" className="mb-3 rounded-lg bg-[#fff2ed] p-3 text-[10px] text-[#a45247]">{error}</p>}
-    {message && <p role="status" className="mb-3 rounded-lg bg-[#eef7f0] p-3 text-[10px] text-[#47755e]">{message}</p>}
-    <form onSubmit={save} className="space-y-4">
-      <Panel title="Private Vault and account support" eyebrow="Customer-facing routing" note="The default destination is used when no sender-specific support URL is configured. Keep the destination on a domain controlled by DUTSTAR.">
-        <div className="grid gap-3 p-4 sm:grid-cols-2">
-          <Field label="Default support inbox URL (HTTPS)"><input type="url" className={input} placeholder="https://www.bank.dutstar.online/support" value={url ?? settings.data?.defaultSupportUrl ?? ''} onChange={e => setUrl(e.target.value)} /></Field>
-          <Field label="Support email"><input type="email" className={input} placeholder="Enter verified DUTSTAR support email" value={email ?? settings.data?.supportEmail ?? ''} onChange={e => setEmail(e.target.value)} /></Field>
-          <div className="sm:col-span-2 rounded-xl bg-[#f3f7f2] p-3 text-[10px] leading-5 text-[#718588]">
-            <p className="font-bold text-[#3e6263]">Routing and access safeguards</p>
-            <ul className="mt-1 list-disc space-y-1 pl-4">
-              <li>Private Vault conversations remain visible only to authorized support operators.</li>
-              <li>Transfer alerts carry their transfer reference into the support conversation.</li>
-              <li>HTTPS is required for the web destination; the email contact is rendered as a separate mail link.</li>
-              <li>Changing these values does not grant customer Vault access or change account entitlements.</li>
-            </ul>
-          </div>
-        </div>
-      </Panel>
-      <Panel title="Confirm configuration" eyebrow="Transaction PIN required">
-        <div className="space-y-3 p-4"><Field label="Six-digit transaction PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field><button disabled={settings.isLoading || update.isPending || pin.length !== 6} className={button}>{update.isPending ? 'Saving…' : 'Save support configuration'}</button></div>
-      </Panel>
-    </form>
-  </>;
-}
-
 function SettingsPage() {
   const client = useQueryClient();
   const settings = useGetAdminSettings({ query: { queryKey: getGetAdminSettingsQueryKey() } });
@@ -1244,8 +1009,7 @@ function SettingsPage() {
   const [vaultPlan1mPrice, setVaultPlan1mPrice] = useState<string | null>(null);
   const [vaultPlan3mPrice, setVaultPlan3mPrice] = useState<string | null>(null);
   const [vaultPlan1yPrice, setVaultPlan1yPrice] = useState<string | null>(null);
-  const [defaultSupportUrl, setDefaultSupportUrl] = useState<string | null>(null);
-  const [supportEmail, setSupportEmail] = useState<string | null>(null);
+  const [customerEmailSenderDisplayName, setCustomerEmailSenderDisplayName] = useState<string | null>(null);
   const [pin, setPin] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -1261,19 +1025,19 @@ function SettingsPage() {
           vaultPlan1mPrice: vaultPlan1mPrice ?? settings.data?.vaultPlan1mPrice ?? '',
           vaultPlan3mPrice: vaultPlan3mPrice ?? settings.data?.vaultPlan3mPrice ?? '',
           vaultPlan1yPrice: vaultPlan1yPrice ?? settings.data?.vaultPlan1yPrice ?? '',
-          customerEmailSenderDisplayName: 'Incoming Transfer',
-          defaultSupportUrl: (defaultSupportUrl ?? settings.data?.defaultSupportUrl ?? '') || null,
-          supportEmail: (supportEmail ?? settings.data?.supportEmail ?? '') || null,
+          customerEmailSenderDisplayName:
+            customerEmailSenderDisplayName ??
+            settings.data?.customerEmailSenderDisplayName ??
+            '',
           transactionPin: pin,
         },
       });
-      setDefaultSupportUrl(result.defaultSupportUrl);
-      setSupportEmail(result.supportEmail);
+      setCustomerEmailSenderDisplayName(result.customerEmailSenderDisplayName);
       setVaultPlan1mPrice(result.vaultPlan1mPrice);
       setVaultPlan3mPrice(result.vaultPlan3mPrice);
       setVaultPlan1yPrice(result.vaultPlan1yPrice);
       await client.invalidateQueries({ queryKey: getGetAdminSettingsQueryKey() });
-      setMessage('Operations, support contacts, server-managed transfer-alert identity, and Vault plan settings saved.');
+      setMessage('Operations, transfer-alert sender name, and Vault plan settings saved.');
       setPin('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Settings could not be updated.');
@@ -1286,15 +1050,12 @@ function SettingsPage() {
         title="Operations settings"
        subtitle="Set funding rules, customer messaging, and Paystack access-plan pricing."
       />
-      <nav aria-label="Operations settings sections" className="sticky top-0 z-20 mb-5 flex gap-1 overflow-x-auto rounded-xl border border-[#dce6e0] bg-[#f9fbf7]/95 p-1 shadow-sm backdrop-blur">
-        {[['settings-funding','Funding'],['settings-vault','Vault plans'],['settings-email','Email identity'],['settings-support','Support'],['settings-rates','Exchange rates'],['settings-save','Save']].map(([id,label]) => <a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-3 py-2 text-[9px] font-bold text-[#365568] transition hover:bg-[#e9f0eb] hover:text-[#102a43]">{label}</a>)}
-      </nav>
       {settings.isError && <InlineError text="Operational settings could not be loaded." retry={() => settings.refetch()} />}
       {error && <p role="alert" className="mb-4 rounded-lg bg-[#fff2ed] p-3 text-[10px] text-[#a45247]">{error}</p>}
       {message && <p role="status" className="mb-4 rounded-lg bg-[#eef7f0] p-3 text-[10px] text-[#47755e]">{message}</p>}
       <form onSubmit={saveSettings} className="space-y-5">
         <div className="grid items-start gap-5 xl:grid-cols-2">
-          <Panel id="settings-funding" title="Funding controls" eyebrow="Global policy" note="Funding is capped at 100,000,000 per currency. Operations may set a lower maximum.">
+          <Panel title="Funding controls" eyebrow="Global policy" note="Funding is capped at 100,000,000 per currency. Operations may set a lower maximum.">
             <div className="space-y-3 p-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl bg-[#f2f6f1] p-4"><p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#7d8d8e]">Current maximum</p><p className="mt-2 font-mono text-[17px] font-semibold">{settings.data?.fundingLimit ? `${settings.data.fundingLimit} / currency` : '—'}</p></div>
@@ -1305,7 +1066,7 @@ function SettingsPage() {
               <Field label="Second administrator approval threshold"><input required className={input} inputMode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" min="0" max="100000000" value={threshold || settings.data?.secondApprovalThreshold || ''} onChange={e => setThreshold(e.target.value)} /></Field>
             </div>
           </Panel>
-          <Panel id="settings-vault" title="Private Vault plan prices" eyebrow="Paystack checkout" note="Access activates automatically after Paystack confirms payment. Administrators cannot manually approve subscriptions.">
+          <Panel title="Private Vault plan prices" eyebrow="Paystack checkout" note="Access activates automatically after Paystack confirms payment. Administrators cannot manually approve subscriptions.">
             <div className="space-y-3 p-5">
               <div className="rounded-xl border border-[#e4e9df] bg-[#f8faf5] p-3">
                 <p className="mb-2 text-[9px] font-bold uppercase tracking-[.12em] text-[#6f817d]">Access plans · NGN</p>
@@ -1318,45 +1079,34 @@ function SettingsPage() {
             </div>
           </Panel>
         </div>
-        <Panel id="settings-email" title="Customer transfer-email identity" eyebrow="Server-managed sender">
+        <Panel title="Customer transfer-email identity" eyebrow="Server-managed sender">
           <div className="grid gap-3 p-5 sm:grid-cols-2">
             <Field label="Transfer-alert display name">
               <input
                 required
                 maxLength={80}
                 className={input}
-                value="Incoming Transfer"
-                readOnly
+                value={customerEmailSenderDisplayName ?? settings.data?.customerEmailSenderDisplayName ?? ''}
+                onChange={event => setCustomerEmailSenderDisplayName(event.target.value)}
                 autoComplete="organization"
                 data-testid="input-transfer-alert-display-name"
               />
             </Field>
             <div className="rounded-xl bg-[#f2f6f1] p-4">
-              <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#7d8d8e]">Server-managed sender address</p>
-              <p className="mt-2 font-mono text-[13px] font-semibold">{settings.data?.transferAlertEmailFrom || 'Not configured — set a verified DUTSTAR sender address'}</p>
+              <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#7d8d8e]">Fixed email domain</p>
+              <p className="mt-2 font-mono text-[13px] font-semibold">@{settings.data?.customerEmailSenderDomain || 'globus.website'}</p>
             </div>
-            <p className="text-[9px] leading-4 text-[#829294] sm:col-span-2">Transfer alerts always use the server-managed address and display name shown above. Customer-specific sender addresses are not used. Vault passcode reset continues through Clerk email OTP verification.</p>
+            <p className="text-[9px] leading-4 text-[#829294] sm:col-span-2">This display name applies to customer transfer alerts only. The verified sender address and fixed DUTSTAR domain remain unchanged; password and security emails keep their existing sender identity.</p>
           </div>
         </Panel>
-        <Panel id="settings-support" title="Support contact settings" eyebrow="Transfer alerts and customer support" note="These global values are used when a sender has not configured a custom support URL.">
-          <div className="grid gap-3 p-5 sm:grid-cols-2">
-            <Field label="Default support URL (HTTPS)">
-              <input className={input} type="url" placeholder="https://www.bank.dutstar.online/support" value={defaultSupportUrl ?? settings.data?.defaultSupportUrl ?? ''} onChange={event => setDefaultSupportUrl(event.target.value)} autoComplete="url" />
-            </Field>
-            <Field label="Support email address">
-              <input className={input} type="email" placeholder="Enter verified DUTSTAR support email" value={supportEmail ?? settings.data?.supportEmail ?? ''} onChange={event => setSupportEmail(event.target.value)} autoComplete="email" />
-            </Field>
-            <p className="text-[9px] leading-4 text-[#829294] sm:col-span-2">Transfer alert links automatically include the transfer reference. A sender-specific custom URL overrides the default URL. The email contact is shown as a separate secure mailto link.</p>
-          </div>
-        </Panel>
-        <Panel id="settings-rates" title="Exchange-rate quotes" eyebrow="Current rate sources" note="Frankfurter is primary; Grey is a read-only fallback. Neither is used to move money.">
+        <Panel title="Exchange-rate quotes" eyebrow="Current rate sources" note="Frankfurter is primary; Grey is a read-only fallback. Neither is used to move money.">
           <div className="space-y-3 p-5 text-[10px] leading-5 text-[#657c82]">
             <p>DUTSTAR uses Frankfurter’s published reference rates when a transfer pair is selected. Quotes are cached briefly and refreshed; the rate and retrieval time used are saved with the DUTSTAR transaction record.</p>
             <p>If Frankfurter cannot quote a pair, DUTSTAR tries Grey’s dedicated rate endpoint. If neither source can provide a valid rate, the transfer is blocked rather than using an administrator-entered or guessed value.</p>
             <p>DUTSTAR requests rates only. It does not call any Grey swap, payout, or transfer endpoints. A quote does not confirm that an outside bank received or sent money.</p>
           </div>
         </Panel>
-        <Panel id="settings-save" title="Confirm and save" eyebrow="Audit recorded automatically">
+        <Panel title="Confirm and save" eyebrow="Audit recorded automatically">
           <div className="grid gap-3 p-5 sm:grid-cols-2">
             <div className="space-y-3 sm:col-span-2"><Field label="Six-digit transaction PIN"><input required type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} className={input} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></Field><button disabled={settings.isLoading || update.isPending || pin.length !== 6} className={`${button} w-full`}>{update.isPending ? 'Saving…' : 'Save settings'}</button></div>
           </div>
@@ -1447,7 +1197,7 @@ function LegacyWalletCurrencyMigrationPanel() {
               </tr></thead>
               <tbody>{preview.data.items.map(item => <tr key={item.walletId} className="border-t border-[#edf1ee]">
                 <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${item.memberName} ${item.currency} wallet`} checked={selectedIds.includes(item.walletId)} disabled={!item.eligible || !selectable.some(row => row.walletId === item.walletId)} onChange={() => toggle(item.walletId)} /></td>
-                <td className="px-3 py-2"><b>{item.memberName}</b><p className="mt-0.5 text-[9px] text-[#829292]">{item.email} · {item.customerId || 'No Customer ID'} · {item.currency}</p></td>
+                <td className="px-3 py-2"><b>{item.memberName}</b><p className="mt-0.5 text-[9px] text-[#829292]">{item.email} · {item.customerId || 'No DUTSTAR ID'} · {item.currency}</p></td>
                 <td className="px-3 py-2 font-mono">{money(item.sourceAmount, item.currency)}</td>
                 <td className="px-3 py-2 font-mono">{item.targetAmount ? money(item.targetAmount, 'USD') : '—'}</td>
                 <td className="px-3 py-2 font-mono">{item.exchangeRate ? `${item.exchangeRate} · ${item.rateProvider}` : 'Unavailable'}</td>

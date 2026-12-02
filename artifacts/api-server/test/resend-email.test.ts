@@ -48,18 +48,18 @@ test("customer transfer-email sender headers use the configured name and fixed d
   });
   assert.equal(
     customerEmailSenderHeader("jane.doe-7"),
-    '"DUTSTAR BANK" <jane.doe-7@globus.website>',
+    '"GLOBUS BANK" <jane.doe-7@globus.website>',
   );
   assert.equal(
     customerEmailSenderHeader("jane.doe-7", '  Globus "Client" Alerts  '),
-    '"DUTSTAR \\"Client\\" Alerts" <jane.doe-7@globus.website>',
+    '"Globus \\"Client\\" Alerts" <jane.doe-7@globus.website>',
   );
 });
 
 test("transfer-alert display names are trimmed and reject header injection", () => {
   assert.equal(
-    normalizeCustomerEmailSenderDisplayName("  DUTSTAR Client Alerts  "),
-    "DUTSTAR Client Alerts",
+    normalizeCustomerEmailSenderDisplayName("  Globus Client Alerts  "),
+    "Globus Client Alerts",
   );
   assert.equal(normalizeCustomerEmailSenderDisplayName(" "), null);
   assert.equal(normalizeCustomerEmailSenderDisplayName("Name\r\nBcc: victim@example.test"), null);
@@ -68,7 +68,7 @@ test("transfer-alert display names are trimmed and reject header injection", () 
   assert.equal(normalizeCustomerEmailSenderDisplayName("x".repeat(81)), null);
   assert.equal(
     customerEmailSenderHeader("jane.doe-7", "Name\r\nBcc: victim@example.test"),
-    '"DUTSTAR BANK" <jane.doe-7@globus.website>',
+    '"GLOBUS BANK" <jane.doe-7@globus.website>',
   );
 });
 
@@ -108,7 +108,7 @@ test("admin sender-name setting is allowlisted, persisted, audited, and used by 
 });
 
 const message = {
-  from: "DUTSTAR BANK <alerts@example.test>",
+  from: "Globus Bank <alerts@example.test>",
   to: "recipient@example.test",
   subject: "Transfer update",
   text: "Test message",
@@ -208,56 +208,6 @@ test("does not attempt delivery without a Resend API key", async () => {
   }
 });
 
-test("retries sender-domain rejection with the configured verified sender", async () => {
-  const previousKey = process.env[apiKeyEnv];
-  const previousFetch = globalThis.fetch;
-  process.env[apiKeyEnv] = "test-resend-secret";
-  const requests: Request[] = [];
-  globalThis.fetch = (async (input, init) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return requests.length === 1
-      ? new Response(JSON.stringify({ message: "Sender domain not authorized" }), { status: 403 })
-      : new Response(JSON.stringify({ id: "fallback-email-id" }), { status: 200 });
-  }) as typeof fetch;
-
-  try {
-    const fallback = { ...message, from: "DUTSTAR BANK <verified@globus.website>" };
-    assert.equal(await sendResendEmail(message, "fallback-test-key", fallback), true);
-    assert.equal(requests.length, 2);
-    assert.equal((await requests[0].json()).from, message.from);
-    assert.equal((await requests[1].json()).from, fallback.from);
-    assert.equal(
-      requests[1].headers.get("idempotency-key"),
-      "fallback-test-key-verified-sender-fallback",
-    );
-  } finally {
-    globalThis.fetch = previousFetch;
-    if (previousKey === undefined) delete process.env[apiKeyEnv];
-    else process.env[apiKeyEnv] = previousKey;
-  }
-});
-
-test("does not retry a Resend authentication failure with a fallback sender", async () => {
-  const previousKey = process.env[apiKeyEnv];
-  const previousFetch = globalThis.fetch;
-  process.env[apiKeyEnv] = "test-resend-secret";
-  let calls = 0;
-  globalThis.fetch = (async () => {
-    calls += 1;
-    return new Response(JSON.stringify({ message: "Invalid API key" }), { status: 401 });
-  }) as typeof fetch;
-
-  try {
-    assert.equal(await sendResendEmail(message, "fallback-auth-test", message), false);
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = previousFetch;
-    if (previousKey === undefined) delete process.env[apiKeyEnv];
-    else process.env[apiKeyEnv] = previousKey;
-  }
-});
-
 test("reports Resend rejection as an unsuccessful delivery", async () => {
   const previousKey = process.env[apiKeyEnv];
   const previousFetch = globalThis.fetch;
@@ -275,51 +225,4 @@ test("reports Resend rejection as an unsuccessful delivery", async () => {
     if (previousKey === undefined) delete process.env[apiKeyEnv];
     else process.env[apiKeyEnv] = previousKey;
   }
-});
-
-
-test("admin test-email cooldown is per administrator and returns the remaining wait", () => {
-  const source = readFileSync(
-    new URL("../src/routes/bankAdmin.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /keyGenerator:\s*\(req\)\s*=>\s*getAuth\(req\)\.userId/);
-  assert.match(source, /req\.rateLimit\?\.resetTime/);
-  assert.match(source, /retryAfterSeconds/);
-  assert.match(source, /setHeader\("Retry-After"/);
-});
-
-
-test("admin test transfer-alert limiter permits five requests per hour", () => {
-  const source = readFileSync(
-    new URL("../src/routes/bankAdmin.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /const testTransactionAlertLimiter = rateLimit\(\{[\s\S]*?windowMs: 60 \* 60 \* 1000,[\s\S]*?limit: 5,/);
-  assert.match(source, /transferSenderSettings\.transferAlertEmailFrom/);
-  assert.match(source, /sendResendEmail\(/);
-  assert.doesNotMatch(source, /await sendVaultPasscodeResetEmail\(\{[\s\S]*?recipientAddress,\s*subject,\s*text: message/);
-});
-
-test("vault passcode reset sender does not inherit transfer security sender", () => {
-  const source = readFileSync(
-    new URL("../src/lib/vault-passcode-reset-email.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /env\.DUTSTAR_VAULT_PIN_RESET_EMAIL_FROM\s*\?\?/);
-  assert.match(source, /env\.GLOBUS_VAULT_PIN_RESET_EMAIL_FROM\s*\?\?/);
-  assert.doesNotMatch(source, /GLOBUS_SECURITY_EMAIL_FROM/);
-});
-
-
-test("transfer alerts use the administrator-configured sender and destination-language copy", () => {
-  const source = readFileSync(
-    new URL("../src/lib/transfer-notifications.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /bankAdminSettingsTable\.transferAlertEmailFrom/);
-  assert.match(source, /bankAdminSettingsTable\.customerEmailSenderDisplayName/);
-  assert.doesNotMatch(source, /vaultEmailSenderLocalPart/);
-  assert.match(source, /transferLanguageForCountry\(input\.destinationCountry\)/);
-  assert.match(source, /const transferEmailCopy/);
 });

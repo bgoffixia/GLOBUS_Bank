@@ -1,20 +1,15 @@
 {
   "id": "./",
-  "name": "DUTSTAR BANK",
+  "name": "DUTSTAR Bank",
   "short_name": "DUTSTAR",
-  "description": "Banking Made Smarter",
+  "description": "Your account. Your world. DUTSTAR.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#ffffff",
-  "theme_color": "#08245b",
+  "background_color": "#34206f",
+  "theme_color": "#34206f",
   "icons": [
-    {
-      "src": "dutstar-mark.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "dutstar-pwa-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

@@ -1,47 +1,59 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "dutstar-bank-api",
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "dutstar-bank-api-preview",
   "main": "src/index.ts",
-  "compatibility_date": "2026-11-27",
+  "compatibility_date": "2026-11-30",
   "compatibility_flags": [
     "nodejs_compat"
   ],
-  "workers_dev": false,
-  "preview_urls": true,
-  "previews": {},
-  "vars": {
-    "APP_NAME": "DUTSTAR BANK",
-    "APP_ORIGIN": "https://www.bank.dutstar.online",
-    "APP_ENV": "production",
-    "AUTH_PROVIDER": "clerk",
-    "DATABASE_PROVIDER": "supabase-postgres",
-    "CLERK_ISSUER": "https://clerk.www.bank.dutstar.online",
-    "CLERK_JWKS_URL": "https://clerk.www.bank.dutstar.online/.well-known/jwks.json",
-    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com"
-  },
-  "r2_buckets": [
-    {
-      "binding": "PRIVATE_FILES",
-      "bucket_name": "dutstar-bank-private"
-    }
-  ],
+  "workers_dev": true,
   "assets": {
     "directory": "../../artifacts/globus-bank/dist/public",
     "binding": "ASSETS",
     "run_worker_first": [
-      "/api/*",
-      "/health"
+      "/api",
+      "/api/*"
     ],
     "not_found_handling": "single-page-application"
   },
-  "observability": {
-    "enabled": true,
-    "head_sampling_rate": 1
-  },
-  "hyperdrive": [
+  "containers": [
     {
-      "binding": "DB",
-      "id": "3fbe4aa6fa17456aa0eb2a33a6774534"
+      "name": "dutstar-api-preview",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "../../Dockerfile",
+          "build_context": "../.."
+        }
+      }
     }
-  ]
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "API_CONTAINER",
+        "class_name": "DutstarApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "DutstarApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite",
+      "container": "dutstar-api-preview"
+    }
+  },
+  "vars": {
+    "APP_NAME": "DUTSTAR BANK PREVIEW",
+    "APP_ORIGIN": "https://dutstar-fresh-globus-copy-dutstar-bank-api.ceo-334.workers.dev",
+    "APP_ENV": "preview",
+    "AUTH_PROVIDER": "clerk",
+    "DATABASE_PROVIDER": "supabase-postgres",
+    "DUTSTAR_APP_ORIGIN": "https://dutstar-fresh-globus-copy-dutstar-bank-api.ceo-334.workers.dev",
+    "DUTSTAR_ADMIN_EMAILS": "agbodave807@gmail.com,offixiatoolz@gmail.com"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "previews": {}
 }

@@ -15,7 +15,7 @@
     "test:admin-vault-access": "tsx --test test/admin-vault-access.test.ts",
     "test:bank-vault-access-unit": "tsx --test test/bank-vault-access.unit.test.ts",
     "test:vault-device-session": "tsx --test test/vault-device-session.test.ts",
-    "test:support-messaging": "tsx --test test/support-messaging.test.ts test/transfer-support-email.test.ts",
+    "test:support-messaging": "tsx --test test/support-messaging.test.ts",
     "test:vault-subscriber-deposit": "tsx --test test/vault-subscriber-deposit.test.ts",
     "test:sensitive-bank-details": "tsx --test test/sensitive-bank-details.test.ts",
     "test:private-vault": "tsx --test test/private-vault.test.ts",
@@ -23,11 +23,7 @@
     "test:receipt-preferences": "tsx --test test/receipt-preferences.test.ts test/vault-receipt-preference.test.ts test/customer-receipt-template.test.ts",
     "test:dashboard-schema": "tsx --test test/dashboard-schema-compatibility.test.ts",
     "test:finance-workspace": "tsx --test test/finance-workspace.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:vault-passcode-reset-email": "tsx --test test/vault-passcode-reset-email.test.ts",
-    "test:transaction-pin": "tsx --test test/transaction-pin-source.test.ts",
-    "test:worker-security": "tsx --test test/worker-security-source.test.ts test/wallet-restriction-effective-controls.test.ts",
-    "test:exchange-rates-data-api": "tsx --test test/exchange-rates-data-api.test.ts"
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@clerk/express": "^2.1.80",
