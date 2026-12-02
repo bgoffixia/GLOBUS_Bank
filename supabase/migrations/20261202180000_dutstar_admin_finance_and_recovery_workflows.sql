@@ -170,6 +170,13 @@ BEGIN
       RAISE EXCEPTION 'account or wallet restricted' USING ERRCODE='42501'; END IF;
    SELECT * INTO v_target_wallet FROM public.bank_wallets WHERE user_id=v_wallet.user_id AND currency='USD' FOR UPDATE;
    IF NOT FOUND OR v_target_wallet.status<>'active' THEN RAISE EXCEPTION 'active USD wallet required' USING ERRCODE='55000'; END IF;
+   IF EXISTS(SELECT 1 FROM public.bank_restrictions r WHERE r.user_id=v_user.id
+      AND (r.wallet_id IS NULL OR r.wallet_id IN (v_wallet.id,v_target_wallet.id))
+      AND r.status='active' AND r.effective_at<=now() AND (r.expires_at IS NULL OR r.expires_at>now())) THEN
+     RAISE EXCEPTION 'source or USD wallet has an active restriction' USING ERRCODE='42501'; END IF;
+   IF EXISTS(SELECT 1 FROM public.bank_transactions t WHERE t.status='pending'
+      AND (t.from_wallet_id IN (v_wallet.id,v_target_wallet.id) OR t.to_wallet_id IN (v_wallet.id,v_target_wallet.id))) THEN
+     RAISE EXCEPTION 'pending transaction must be resolved before conversion' USING ERRCODE='55000'; END IF;
    SELECT coalesce(sum(CASE WHEN side='credit' THEN amount_minor ELSE -amount_minor END),0)::bigint INTO v_balance
     FROM public.bank_ledger_entries WHERE wallet_id=v_wallet.id;
    IF v_balance<=0 OR v_balance::text<>p_payload->>'expectedBalanceMinor' THEN
