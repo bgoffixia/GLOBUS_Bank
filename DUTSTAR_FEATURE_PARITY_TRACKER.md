@@ -80,9 +80,9 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Fixed the push-subscription regression assertion that caused the latest CI failure.
 
 ### Not yet complete or verified
-- This branch's new Supabase migration has **not** been applied to the production database.
-- Wrangler dry-run and Worker security regression tests passed at commit `7372d916`, including the admin-support route additions. The latest bounded customer-ID search grant/test update is still running through CI, so current-head validation remains pending.
-- Customer/admin route parity is still incomplete: Vault preference and note mutations, Paystack renewal management, push subscription lifecycle, international-transfer request parity, remaining customer support/admin operations, and the outstanding admin customer/wallet/transaction management endpoints remain to be ported.
+- The branch's additive Supabase migrations have **not** been applied to the production database.
+- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI for the admin customer/wallet/transaction mutation batch is running; do not treat the branch as release-validated until it finishes green.
+- Remaining customer/admin parity: admin transaction internal-processing and correction workflows; wallet currency migration and funding adjustment/review; customer transaction-PIN reset and account password-reset handoff; customer account/profile fields not included in this slice; notification event fan-out/retries and delivery telemetry; remaining Vault receipt/private-file lifecycle and support attachment/staff workflows; personal-finance and loan operations. Some external/international payout routes remain intentionally disabled rather than re-enabled.
 - No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
 
 
