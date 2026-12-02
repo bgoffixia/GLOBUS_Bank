@@ -40,8 +40,10 @@ jobs:
           PORT: "24083"
           BASE_PATH: "/"
           NODE_ENV: production
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY || 'pk_live_Y2xlcmsud3d3LmJhbmsuZHV0c3Rhci5vbmxpbmUk' }}
-          VITE_CLERK_PROXY_URL: https://www.bank.dutstar.online/api/__clerk
+          # Preview builds use only an explicitly configured preview Clerk key.
+          # Never fall back to a production Clerk key in CI.
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.DUTSTAR_PREVIEW_CLERK_PUBLISHABLE_KEY || '' }}
+          VITE_CLERK_PROXY_URL: ${{ vars.DUTSTAR_PREVIEW_CLERK_PROXY_URL || '/api/__clerk' }}
           VITE_AUTH_PROVIDER: clerk
         run: pnpm run build
 
@@ -60,25 +62,54 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const path = 'workers/dutstar-bank-api/wrangler.jsonc';
-          const config = JSON.parse(fs.readFileSync(path, 'utf8'));
-          if (config.name !== 'dutstar-bank-api') throw new Error('Unexpected Worker name');
-          if (config.routes?.[0]?.pattern !== 'www.bank.dutstar.online/*') throw new Error('Production route is incorrect');
+          const config = JSON.parse(fs.readFileSync('workers/dutstar-bank-api/wrangler.jsonc', 'utf8'));
+          const preview = config.name === 'dutstar-bank-api-preview';
+
+          if (!preview && config.name !== 'dutstar-bank-api') {
+            throw new Error('Unexpected DUTSTAR Worker name');
+          }
+          if (preview) {
+            if (config.vars?.APP_ENV !== 'preview' || config.workers_dev !== true) {
+              throw new Error('Preview Worker must use preview mode and workers.dev');
+            }
+            if (config.routes?.length || config.triggers?.crons?.length) {
+              throw new Error('Preview Worker must not attach production routes or scheduled jobs');
+            }
+            if (config.r2_buckets?.some((bucket) => bucket.bucket_name === 'dutstar-bank-private')) {
+              throw new Error('Preview Worker must not bind the production private-files bucket');
+            }
+            if (config.hyperdrive?.some((binding) => binding.id)) {
+              throw new Error('Preview Worker must not bind a production Hyperdrive database');
+            }
+            if (config.vars?.APP_ORIGIN === 'https://www.bank.dutstar.online') {
+              throw new Error('Preview Worker must not use the production app origin');
+            }
+          } else {
+            if (config.routes?.[0]?.pattern !== 'www.bank.dutstar.online/*') {
+              throw new Error('Production route is incorrect');
+            }
+            if (!config.triggers?.crons?.includes('0 * * * *')) {
+              throw new Error('Production scheduled maintenance trigger is missing');
+            }
+          }
+
           if (config.assets?.binding !== 'ASSETS' || config.assets?.directory !== '../../artifacts/globus-bank/dist/public') {
             throw new Error('Static asset binding does not match the frontend build');
           }
-          if (!config.containers?.some((container) => container.name === 'dutstar-api' && container.scheduling_policy === 'durable_object' && !('max_instances' in container))) {
+          const containerName = preview ? 'dutstar-api-preview' : 'dutstar-api';
+          if (!config.containers?.some((container) => container.name === containerName && container.scheduling_policy === 'durable_object' && !('max_instances' in container))) {
             throw new Error('DUTSTAR API Container is not configured for Durable Object scheduling');
           }
-          if (!config.exports?.DutstarApiContainer || config.exports.DutstarApiContainer.type !== 'durable-object' || config.exports.DutstarApiContainer.container !== 'dutstar-api') {
+          if (!config.exports?.DutstarApiContainer || config.exports.DutstarApiContainer.type !== 'durable-object' || config.exports.DutstarApiContainer.container !== containerName) {
             throw new Error('DUTSTAR Container Durable Object export is missing');
           }
-          if (!config.r2_buckets?.some((bucket) => bucket.binding === 'PRIVATE_FILES' && bucket.bucket_name === 'dutstar-bank-private')) {
+          if (!preview && !config.r2_buckets?.some((bucket) => bucket.binding === 'PRIVATE_FILES' && bucket.bucket_name === 'dutstar-bank-private')) {
             throw new Error('DUTSTAR private R2 bucket binding is missing');
           }
-          if (!config.triggers?.crons?.includes('0 * * * *')) throw new Error('Scheduled maintenance trigger is missing');
-          if (!fs.existsSync('artifacts/globus-bank/dist/public/index.html')) throw new Error('Frontend output is missing');
-          console.log('DUTSTAR Cloudflare configuration checks passed.');
+          if (!fs.existsSync('artifacts/globus-bank/dist/public/index.html')) {
+            throw new Error('Frontend output is missing');
+          }
+          console.log(`DUTSTAR ${preview ? 'preview' : 'production'} Cloudflare configuration checks passed.`);
           NODE
 
       - name: Bundle Cloudflare Worker without deploying
