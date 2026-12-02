@@ -70,6 +70,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Added private Vault file metadata and owner-checked R2 routes for listing, uploading, metadata lookup, content download and deletion. Uploads require client-encrypted binary payloads, a 10 MiB limit, a live Vault session, private bucket access and customer RLS. No public URLs are issued.
 - Added additive migrations `20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql` and `20261202150000_dutstar_vault_email_branding_settings.sql`. Neither has been applied to any production database.
 - Added Vault-session-gated advanced email/receipt appearance settings (sender display label, validated brand color, bounded footer and receipt content toggles). These are template preferences only and cannot alter sender domains or provider credentials.
+- Added encrypted-at-rest browser push subscription registration/list/removal and a VAPID-authenticated empty-payload wake-up delivery test endpoint. Delivery requires `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, and `PUSH_VAPID_SUBJECT` Cloudflare secrets plus the existing encryption key. The endpoint is not yet wired to every notification-producing workflow; event-driven fan-out, retry/backoff and delivery telemetry remain outstanding.
 
 ### Not yet complete or verified
 - This branch's new Supabase migration has **not** been applied to the production database.
