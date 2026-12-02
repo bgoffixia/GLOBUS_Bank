@@ -1038,3 +1038,26 @@ test("international bank transfer requests are retired and cannot create externa
   assert.ok(route.includes("external payouts are not available"));
   assert.ok(route.includes("}, 410)"));
 });
+
+
+test("admin ledger approval executes under the non-login least-privilege function owner", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
+    "utf8",
+  );
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_admin_review_ledger_request_v1");
+  const owner = migration.indexOf("ALTER FUNCTION private.dutstar_admin_review_ledger_request_v1", start);
+  const end = migration.indexOf("RESET ROLE;", owner);
+  assert.ok(start >= 0 && owner > start && end > owner);
+  const functionSql = migration.slice(start, migration.indexOf("$function$;", start));
+  const acl = migration.slice(owner, end);
+  assert.ok(!/SELECT\s+\*/i.test(functionSql));
+  assert.ok(acl.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(acl.includes("GRANT EXECUTE ON FUNCTION"));
+  assert.ok(acl.includes("TO dutstar_admin_write"));
+  assert.ok(migration.includes("GRANT INSERT (transaction_id,wallet_id,account_code,currency,side,amount_minor)"));
+  assert.ok(migration.includes("GRANT UPDATE (status) ON public.bank_transactions TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT UPDATE (status) ON public.bank_sandbox_requests TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT INSERT (user_id,category,title,body,reference)"));
+  assert.ok(!acl.includes("OWNER TO postgres"));
+});
