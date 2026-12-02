@@ -3475,10 +3475,13 @@ export default {
     if (url.pathname === "/api/bank/exchange-rates/quote" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      const sourceCurrency = url.searchParams.get("sourceCurrency") ?? "";
-      const destinationCurrency = url.searchParams.get("destinationCurrency") ?? "";
-      const currencies = new Set(["USD","EUR","GBP","NGN","CAD","AUD"]);
-      if (!currencies.has(sourceCurrency) || !currencies.has(destinationCurrency)) {
+      const sourceCurrency = (url.searchParams.get("sourceCurrency") ?? "").toUpperCase();
+      const destinationCurrency = (url.searchParams.get("destinationCurrency") ?? "").toUpperCase();
+      // Customer source wallets are provisioned in these currencies. Destination
+      // currencies use ISO-4217 alpha codes and are resolved by the rate table
+      // first, then by the live provider for pairs not manually maintained.
+      const sourceCurrencies = new Set(["USD", "EUR", "GBP", "CAD"]);
+      if (!sourceCurrencies.has(sourceCurrency) || !/^[A-Z]{3}$/.test(destinationCurrency)) {
         return json({ error: "INVALID_CURRENCY_PAIR" }, 400);
       }
       if (sourceCurrency === destinationCurrency) {
@@ -3510,19 +3513,64 @@ export default {
         }
         const direct = rows.find(row => row.source_currency === sourceCurrency && row.destination_currency === destinationCurrency);
         const inverse = rows.find(row => row.source_currency === destinationCurrency && row.destination_currency === sourceCurrency);
-        if (direct) return json({
-          sourceCurrency,destinationCurrency,rate:String(direct.rate),provider:"DUTSTAR rate table",
-          checkedAt:new Date(direct.updated_at).toISOString(),
-        });
-        if (inverse) {
-          const value = Number(inverse.rate);
-          if (!Number.isFinite(value) || value <= 0) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+        if (direct) {
+          const value = Number(direct.rate);
+          const checkedAt = new Date(direct.updated_at);
+          if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(checkedAt.getTime())) {
+            return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+          }
           return json({
-            sourceCurrency,destinationCurrency,rate:(1/value).toFixed(10),provider:"DUTSTAR inverse rate",
-            checkedAt:new Date(inverse.updated_at).toISOString(),
+            sourceCurrency,destinationCurrency,rate:String(direct.rate),provider:"DUTSTAR rate table",
+            checkedAt:checkedAt.toISOString(),
           });
         }
-        return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+        if (inverse) {
+          const value = Number(inverse.rate);
+          const checkedAt = new Date(inverse.updated_at);
+          if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(checkedAt.getTime())) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+          return json({
+            sourceCurrency,destinationCurrency,rate:(1/value).toFixed(10),provider:"DUTSTAR inverse rate",
+            checkedAt:checkedAt.toISOString(),
+          });
+        }
+
+        // Public, read-only market-rate fallback for ISO currency pairs not
+        // configured in the DUTSTAR rate table. This is a quote only: it never
+        // posts a transfer, debits a wallet, or represents a settlement rate.
+        const response = await fetch(
+          `https://open.er-api.com/v6/latest/${encodeURIComponent(sourceCurrency)}`,
+          { signal: AbortSignal.timeout(10_000), redirect: "error" },
+        );
+        if (!response.ok) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+        const payload = await response.json() as {
+          result?: string;
+          base_code?: string;
+          time_last_update_unix?: number;
+          rates?: Record<string, number>;
+        };
+        const timestamp = payload.time_last_update_unix;
+        const rate = payload.rates?.[destinationCurrency];
+        const ageSeconds = typeof timestamp === "number" ? Date.now() / 1000 - timestamp : Number.POSITIVE_INFINITY;
+        if (
+          payload.result !== "success" ||
+          payload.base_code !== sourceCurrency ||
+          typeof timestamp !== "number" ||
+          !Number.isFinite(timestamp) ||
+          ageSeconds < -300 ||
+          ageSeconds > 7 * 24 * 60 * 60 ||
+          typeof rate !== "number" ||
+          !Number.isFinite(rate) ||
+          rate <= 0
+        ) {
+          return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+        }
+        return json({
+          sourceCurrency,
+          destinationCurrency,
+          rate: rate.toFixed(10),
+          provider: "Open ER-API market estimate",
+          checkedAt: new Date(timestamp * 1000).toISOString(),
+        });
       } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
     }
 
