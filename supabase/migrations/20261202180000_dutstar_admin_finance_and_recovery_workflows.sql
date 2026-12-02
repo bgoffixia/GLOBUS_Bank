@@ -47,7 +47,7 @@ DECLARE
  v_reason text; v_decision text; v_is_debit boolean; v_user_id text; v_now timestamptz:=now();
 BEGIN
  IF p_actor IS NULL OR length(p_actor) NOT BETWEEN 1 AND 128 OR p_payload IS NULL OR jsonb_typeof(p_payload)<>'object'
-   OR p_action NOT IN ('process_transfer','review_funding','reset_pin','password_reset_audit','create_funding_request','convert_wallet','correct_transaction')
+   OR p_action NOT IN ('process_transfer','review_funding','reset_pin','password_reset_audit','create_funding_request','convert_wallet','correct_transaction','reverse_transaction')
  THEN RAISE EXCEPTION 'invalid finance mutation' USING ERRCODE='22023'; END IF;
  v_reason:=nullif(btrim(p_payload->>'reason'),'');
  IF v_reason IS NULL OR length(v_reason) NOT BETWEEN 8 AND 500 THEN
@@ -137,6 +137,41 @@ BEGIN
    INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
     VALUES(p_actor,v_user.id,CASE WHEN v_decision='approve' THEN 'approve_admin_funding' ELSE 'reject_admin_funding' END,left('Funding '||v_tx.reference||': '||v_decision||'. '||v_reason,500));
    RETURN jsonb_build_object('transactionId',v_tx.id,'reference',v_tx.reference,'status',v_tx.status,'decision',v_decision);
+ END IF;
+
+
+ IF p_action='reverse_transaction' THEN
+   SELECT * INTO v_tx FROM public.bank_transactions WHERE id=p_target FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'transaction not found' USING ERRCODE='P0002'; END IF;
+   IF v_tx.type='reversal' OR v_tx.status<>'completed' THEN
+     RAISE EXCEPTION 'only completed original transactions can be reversed' USING ERRCODE='55000'; END IF;
+   SELECT id,reference INTO v_target_tx,v_ref FROM public.bank_transactions WHERE reversal_of_transaction_id=v_tx.id LIMIT 1;
+   IF FOUND THEN RETURN jsonb_build_object('transactionId',v_target_tx,'reference',v_ref,'status','completed','duplicate',true); END IF;
+   IF NOT EXISTS(SELECT 1 FROM public.bank_ledger_entries WHERE transaction_id=v_tx.id) OR
+      EXISTS(SELECT currency FROM public.bank_ledger_entries WHERE transaction_id=v_tx.id GROUP BY currency
+       HAVING sum(CASE WHEN side='debit' THEN amount_minor ELSE 0 END)<>sum(CASE WHEN side='credit' THEN amount_minor ELSE 0 END)) THEN
+     RAISE EXCEPTION 'original ledger postings are missing or unbalanced' USING ERRCODE='55000'; END IF;
+   IF (SELECT count(DISTINCT currency) FROM public.bank_ledger_entries WHERE transaction_id=v_tx.id)>1 THEN
+     RAISE EXCEPTION 'multi-currency transaction requires specialist correction' USING ERRCODE='55000'; END IF;
+   IF EXISTS(
+     SELECT 1 FROM public.bank_ledger_entries original
+      WHERE original.transaction_id=v_tx.id AND original.wallet_id IS NOT NULL
+      GROUP BY original.wallet_id
+      HAVING (SELECT coalesce(sum(CASE WHEN le.side='credit' THEN le.amount_minor ELSE -le.amount_minor END),0)::bigint
+                FROM public.bank_ledger_entries le WHERE le.wallet_id=original.wallet_id)
+             < sum(CASE WHEN original.side='credit' THEN original.amount_minor ELSE -original.amount_minor END)
+   ) THEN RAISE EXCEPTION 'wallet balance is insufficient for safe reversal' USING ERRCODE='55000'; END IF;
+   v_source_tx:=gen_random_uuid();
+   INSERT INTO public.bank_transactions(id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_reference,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date)
+    VALUES(v_source_tx,'REV-'||substr(v_source_tx::text,1,8),'dutstar-reversal:'||v_tx.id::text,p_actor,v_tx.from_user_id,v_tx.to_user_id,v_tx.from_wallet_id,v_tx.to_wallet_id,
+      'reversal','completed',v_tx.currency,v_tx.amount_minor,v_tx.fee_minor,'Reversal of '||v_tx.reference||': '||v_reason,v_tx.admin_reference,v_tx.id,v_tx.id,left(v_reason,500),'internal_ledger',current_date);
+   INSERT INTO public.bank_ledger_entries(transaction_id,wallet_id,account_code,currency,side,amount_minor)
+    SELECT v_source_tx,wallet_id,account_code,currency,CASE WHEN side='debit' THEN 'credit' ELSE 'debit' END,amount_minor
+      FROM public.bank_ledger_entries WHERE transaction_id=v_tx.id;
+   UPDATE public.bank_transactions SET status='reversed' WHERE id=v_tx.id;
+   INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+    VALUES(p_actor,coalesce(v_tx.from_user_id,v_tx.to_user_id,p_actor),'admin_reverse_transaction',left('Transaction '||v_tx.reference||' reversed as '||'REV-'||substr(v_source_tx::text,1,8)||': '||v_reason,500));
+   RETURN jsonb_build_object('transactionId',v_source_tx,'reference','REV-'||substr(v_source_tx::text,1,8),'status','completed','reversedTransactionId',v_tx.id);
  END IF;
 
  IF p_action='correct_transaction' THEN
