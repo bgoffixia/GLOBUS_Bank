@@ -172,4 +172,148 @@ GRANT USAGE ON SCHEMA private TO dutstar_api;
 GRANT EXECUTE ON FUNCTION private.dutstar_customer_ledger_request_v1(text,text,bigint,text,text,uuid,text)
   TO dutstar_api;
 
+
+-- Administrator review posts a balanced internal-ledger pair only after an
+-- allowlisted administrator has passed the Worker-side transaction-PIN check.
+CREATE OR REPLACE FUNCTION private.dutstar_admin_review_ledger_request_v1(
+  p_actor_user_id text,
+  p_request_id uuid,
+  p_decision text,
+  p_reason text
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_request public.bank_sandbox_requests%ROWTYPE;
+  v_transaction public.bank_transactions%ROWTYPE;
+  v_user public.bank_users%ROWTYPE;
+  v_wallet public.bank_wallets%ROWTYPE;
+  v_balance numeric := 0;
+  v_reserved numeric := 0;
+  v_request_status text;
+  v_transaction_status public.bank_transaction_status;
+BEGIN
+  IF p_actor_user_id IS NULL OR length(p_actor_user_id) NOT BETWEEN 1 AND 128
+     OR p_request_id IS NULL OR p_decision NOT IN ('approve','reject')
+     OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 10 AND 500 THEN
+    RAISE EXCEPTION 'invalid administrator ledger review' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_request FROM public.bank_sandbox_requests
+   WHERE id = p_request_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger request not found' USING ERRCODE = 'P0002'; END IF;
+  IF v_request.type NOT IN ('deposit','withdrawal') THEN
+    RAISE EXCEPTION 'only deposit and withdrawal requests can be reviewed' USING ERRCODE = '22023';
+  END IF;
+  IF v_request.status NOT IN ('pending_review','pending_provider_setup') THEN
+    RAISE EXCEPTION 'ledger request already reviewed' USING ERRCODE = '23505';
+  END IF;
+
+  SELECT * INTO v_transaction FROM public.bank_transactions
+   WHERE id = v_request.transaction_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'request transaction not found' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO v_user FROM public.bank_users WHERE id = v_request.user_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'customer account not found' USING ERRCODE = 'P0002'; END IF;
+
+  IF p_decision = 'approve' THEN
+    IF v_user.account_status <> 'active' THEN
+      RAISE EXCEPTION 'customer account restricted' USING ERRCODE = '42501';
+    END IF;
+    IF NOT (
+      (v_user.vault_subscription_status = 'active'
+       AND v_user.vault_subscription_expires_at > now())
+      OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                  WHERE e.user_id = v_user.id AND (e.expires_at IS NULL OR e.expires_at > now()))
+    ) THEN RAISE EXCEPTION 'active private vault access required' USING ERRCODE = '42501'; END IF;
+  END IF;
+
+  IF v_request.type = 'deposit' THEN
+    SELECT * INTO v_wallet FROM public.bank_wallets
+     WHERE id = v_transaction.to_wallet_id AND user_id = v_user.id FOR UPDATE;
+    IF NOT FOUND OR v_wallet.status <> 'active' THEN
+      RAISE EXCEPTION 'deposit wallet unavailable' USING ERRCODE = 'P0002';
+    END IF;
+    IF p_decision = 'approve' AND NOT v_wallet.deposits_enabled THEN
+      RAISE EXCEPTION 'wallet deposits disabled' USING ERRCODE = '42501';
+    END IF;
+  ELSE
+    SELECT * INTO v_wallet FROM public.bank_wallets
+     WHERE id = v_transaction.from_wallet_id AND user_id = v_user.id FOR UPDATE;
+    IF NOT FOUND OR v_wallet.status <> 'active' THEN
+      RAISE EXCEPTION 'withdrawal wallet unavailable' USING ERRCODE = 'P0002';
+    END IF;
+    IF p_decision = 'approve' THEN
+      IF NOT v_wallet.withdrawals_enabled THEN RAISE EXCEPTION 'wallet withdrawals disabled' USING ERRCODE = '42501'; END IF;
+      IF v_request.saved_payment_method_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.bank_saved_payment_methods m
+         WHERE m.id = v_request.saved_payment_method_id
+           AND m.user_id = v_user.id AND m.deleted_at IS NULL
+      ) THEN RAISE EXCEPTION 'withdrawal destination unavailable' USING ERRCODE = '22023'; END IF;
+      SELECT coalesce(sum(CASE WHEN side='credit' THEN amount_minor ELSE -amount_minor END),0)
+        INTO v_balance FROM public.bank_ledger_entries WHERE wallet_id = v_wallet.id;
+      SELECT coalesce(sum(q.amount_minor),0) INTO v_reserved
+        FROM public.bank_sandbox_requests q
+        JOIN public.bank_transactions t ON t.id=q.transaction_id
+       WHERE q.user_id=v_user.id AND q.type='withdrawal'
+         AND q.status IN ('pending_review','pending_provider_setup')
+         AND t.from_wallet_id=v_wallet.id;
+      IF v_balance < v_request.amount_minor OR v_balance < v_reserved THEN
+        RAISE EXCEPTION 'reserved balance is no longer available' USING ERRCODE = '22023';
+      END IF;
+    END IF;
+  END IF;
+
+  IF p_decision = 'approve' THEN
+    IF v_request.type = 'deposit' THEN
+      INSERT INTO public.bank_ledger_entries(transaction_id,wallet_id,account_code,currency,side,amount_minor)
+      VALUES
+        (v_transaction.id,v_wallet.id,'wallet:'||v_wallet.id::text,v_request.currency,'credit',v_request.amount_minor),
+        (v_transaction.id,NULL,'internal:deposit-clearing:'||v_request.currency::text,v_request.currency,'debit',v_request.amount_minor);
+    ELSE
+      INSERT INTO public.bank_ledger_entries(transaction_id,wallet_id,account_code,currency,side,amount_minor)
+      VALUES
+        (v_transaction.id,v_wallet.id,'wallet:'||v_wallet.id::text,v_request.currency,'debit',v_request.amount_minor),
+        (v_transaction.id,NULL,'internal:withdrawal:'||v_request.currency::text,v_request.currency,'credit',v_request.amount_minor);
+    END IF;
+    v_request_status := 'approved';
+    v_transaction_status := 'completed';
+  ELSE
+    v_request_status := 'rejected';
+    v_transaction_status := 'failed';
+  END IF;
+
+  UPDATE public.bank_sandbox_requests SET status=v_request_status WHERE id=v_request.id;
+  UPDATE public.bank_transactions SET status=v_transaction_status WHERE id=v_transaction.id;
+  INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+  VALUES (p_actor_user_id,v_user.id,
+    CASE WHEN p_decision='approve' THEN 'approve_ledger_request' ELSE 'reject_ledger_request' END,
+    v_request.type::text||' '||v_request.reference||': '||p_decision||'. '||left(btrim(p_reason),400));
+  INSERT INTO public.bank_notifications(user_id,category,title,body,reference)
+  VALUES (v_user.id,'account',
+    CASE WHEN p_decision='approve' THEN 'Request approved' ELSE 'Request declined' END,
+    CASE WHEN p_decision='approve' AND v_request.type='deposit'
+      THEN 'Your deposit request was approved and credited to your internal DUTSTAR ledger.'
+      WHEN p_decision='approve'
+      THEN 'Your withdrawal request was approved and recorded as an internal-ledger debit. No external payout was made.'
+      ELSE 'Your '||v_request.type::text||' request was declined.' END,
+    v_request.reference);
+
+  RETURN jsonb_build_object(
+    'id',v_request.id,'transactionId',v_transaction.id,'reference',v_request.reference,
+    'userId',v_user.id,'email',v_user.email,'type',v_request.type,
+    'currency',v_request.currency,'amountMinor',v_request.amount_minor::text,
+    'description',v_transaction.description,'status',v_request_status,
+    'createdAt',v_request.created_at
+  );
+END;
+$function$;
+
+ALTER FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text)
+  FROM PUBLIC, anon, authenticated, dutstar_api, dutstar_admin_read;
+GRANT EXECUTE ON FUNCTION private.dutstar_admin_review_ledger_request_v1(text,uuid,text,text)
+  TO dutstar_admin_write;
+
 COMMIT;
