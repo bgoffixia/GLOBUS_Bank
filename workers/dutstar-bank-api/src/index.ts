@@ -5127,7 +5127,7 @@ export default {
       if(!adminHasPermission(authorization,permission))return json({error:"ADMIN_PERMISSION_DENIED"},403);
       let target:string;
       try{target=decodeURIComponent(rawId)}catch{return json({error:"INVALID_ADMIN_TARGET_ID"},400);}
-      if(!target||target.length>128||target.includes("/"))return json({error:"INVALID_ADMIN_TARGET_ID"},400);
+      if(!target||target.length>128||target.includes("/")||((resource==="wallets"||resource==="transactions")&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)))return json({error:"INVALID_ADMIN_TARGET_ID"},400);
       if(action==="customer_status"&&target===claims.sub)return json({error:"ADMIN_CANNOT_CHANGE_OWN_STATUS"},400);
       let body:Record<string,unknown>;
       try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
@@ -5144,7 +5144,7 @@ export default {
         typeof body.transactionPin!=="string"||!/^\d{6}$/.test(body.transactionPin))return json({error:"INVALID_ADMIN_MUTATION"},400);
       const validateText=(key:string,max:number)=>body[key]===undefined||(body[key]===null)||(typeof body[key]==="string"&&body[key].length<=max);
       if(action==="customer_status"&&!["active","restricted","suspended"].includes(String(body.accountStatus)))return json({error:"INVALID_ACCOUNT_STATUS"},400);
-      if(action==="customer_tier"&&body.adminAccountTier!==null&&!["standard","silver","gold","bronze"].includes(String(body.adminAccountTier)))return json({error:"INVALID_ACCOUNT_TIER"},400);
+      if(action==="customer_tier"&&(body.adminAccountTier===undefined||(body.adminAccountTier!==null&&!["standard","silver","gold","bronze"].includes(String(body.adminAccountTier)))))return json({error:"INVALID_ACCOUNT_TIER"},400);
       if(action==="wallet_controls"&&body.status!==undefined&&!["active","restricted","closed"].includes(String(body.status)))return json({error:"INVALID_WALLET_STATUS"},400);
       if(action==="wallet_controls"&&["transfersEnabled","depositsEnabled","withdrawalsEnabled"].some(k=>body[k]!==undefined&&typeof body[k]!=="boolean"))return json({error:"INVALID_WALLET_CONTROLS"},400);
       if(action==="customer_profile"&&["firstName","lastName","address","phone","country","cityOfOrigin","dateOfBirth","occupation"].some(k=>!validateText(k,k==="address"?500:160)))return json({error:"INVALID_PROFILE_FIELDS"},400);
