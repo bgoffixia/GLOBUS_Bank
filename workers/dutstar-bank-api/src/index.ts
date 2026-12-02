@@ -514,6 +514,29 @@ async function withAdminRestrictionsRead<T>(
   }
 }
 
+async function withAdminLedgerRequestsRead<T>(env: Env, userId: string | null): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 8_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_read");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_ledger_requests_read_v1($1) AS payload",
+      [userId],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Admin ledger request queue is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
 async function withAdminSettingsRead<T>(env: Env): Promise<T> {
   if (!env.DB) throw new Error("Database is not configured");
   const client = new Client({
@@ -1293,8 +1316,8 @@ export default {
       }
     }
 
-    // First admin data slice: summary and withdrawal queue are read-only.
-    // Every other admin operation remains fail-closed until separately reviewed.
+    // Admin summary and ledger request queue use separate fixed-purpose
+    // read functions. Deposit and withdrawal requests share the same queue.
     if (
       (url.pathname === "/api/bank/admin/summary" ||
         url.pathname === "/api/bank/admin/ledger-requests") &&
@@ -1302,13 +1325,13 @@ export default {
     ) {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
-      try {
-        const authorization = await getAdminAuthorization(claims.sub, env);
-        if (!authorization || !adminHasPermission(authorization, "admin:overview:read")) {
-          return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
-        }
-      } catch {
-        return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503);
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE" }, 503); }
+      const requiredPermission = url.pathname === "/api/bank/admin/ledger-requests"
+        ? "admin:funding:review" : "admin:overview:read";
+      if (!authorization || !adminHasPermission(authorization, requiredPermission)) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
       }
       try {
         let userId: string | null = null;
@@ -1317,15 +1340,11 @@ export default {
           if (userId !== null && (userId.length < 1 || userId.length > 128)) {
             return json({ error: "INVALID_ADMIN_QUEUE_FILTER" }, 400);
           }
+          const queue = await withAdminLedgerRequestsRead<unknown[]>(env, userId);
+          return json(queue);
         }
-        const overview = await withAdminOverviewRead<{
-          summary: Record<string, unknown>;
-          withdrawalQueue: unknown[];
-        }>(env, userId);
-        if (url.pathname === "/api/bank/admin/summary") {
-          return json(overview.summary);
-        }
-        return json(overview.withdrawalQueue);
+        const overview = await withAdminOverviewRead<{ summary: Record<string, unknown> }>(env, null);
+        return json(overview.summary);
       } catch (error) {
         console.error("DUTSTAR_ADMIN_OVERVIEW_READ_FAILED", {
           errorType: error instanceof Error ? error.name : "unknown",
