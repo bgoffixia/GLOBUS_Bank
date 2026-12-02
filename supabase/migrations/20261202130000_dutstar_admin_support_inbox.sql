@@ -111,7 +111,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
-  v_conversation public.bank_support_conversations%ROWTYPE;
+  v_conversation record;
   v_message public.bank_support_messages%ROWTYPE;
 BEGIN
   IF p_actor_user_id IS NULL OR length(p_actor_user_id) NOT BETWEEN 1 AND 128
@@ -119,7 +119,7 @@ BEGIN
      OR length(btrim(p_body)) NOT BETWEEN 1 AND 4000 THEN
     RAISE EXCEPTION 'invalid support reply' USING ERRCODE = '22023';
   END IF;
-  SELECT * INTO v_conversation FROM public.bank_support_conversations
+  SELECT id,user_id INTO v_conversation FROM public.bank_support_conversations
    WHERE id=p_conversation_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'support conversation not found' USING ERRCODE = 'P0002'; END IF;
   INSERT INTO public.bank_support_messages(conversation_id,sender_user_id,sender_role,body,created_at)
