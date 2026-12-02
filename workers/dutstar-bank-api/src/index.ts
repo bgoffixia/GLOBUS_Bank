@@ -132,6 +132,70 @@ async function decryptVaultNote(value: string, userId: string, transactionId: st
 }
 
 
+const BANK_ACCOUNT_AAD = new TextEncoder().encode("globus-bank-saved-account:v1");
+
+async function bankDetailsCryptoKey(env: Env): Promise<CryptoKey> {
+  if (!env.BANK_DETAILS_ENCRYPTION_KEY) {
+    throw new Error("BANK_DETAILS_ENCRYPTION_KEY_UNAVAILABLE");
+  }
+  const encoded = (await env.BANK_DETAILS_ENCRYPTION_KEY.get()).trim();
+  if (!encoded) throw new Error("BANK_DETAILS_ENCRYPTION_KEY_UNAVAILABLE");
+
+  let raw: Uint8Array | null = null;
+  if (/^[a-f0-9]{64}$/i.test(encoded)) {
+    raw = Uint8Array.from(encoded.match(/.{2}/g)!.map((part) => parseInt(part, 16)));
+  } else {
+    try {
+      const candidate = base64UrlToBytes(encoded);
+      if (candidate.length === 32 && bytesToBase64Url(candidate) === encoded) raw = candidate;
+    } catch { /* try standard base64 or legacy passphrase derivation */ }
+    if (!raw) {
+      try {
+        const normalized = encoded.replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+        const candidate = base64UrlToBytes(normalized);
+        const standard = btoa(String.fromCharCode(...candidate));
+        if (candidate.length === 32 && (standard === encoded || standard.replace(/=+$/, "") === encoded)) raw = candidate;
+      } catch { /* try legacy passphrase derivation */ }
+    }
+  }
+  if (!raw && new TextEncoder().encode(encoded).length >= 32) {
+    const material = new Uint8Array(await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`globus-private-data-key:v1\\0${encoded}`),
+    ));
+    raw = material;
+  }
+  if (!raw || raw.length !== 32) {
+    raw?.fill(0);
+    throw new Error("BANK_DETAILS_ENCRYPTION_KEY_INVALID");
+  }
+  try {
+    return await crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt"]);
+  } finally {
+    raw.fill(0);
+  }
+}
+
+function normalizeBankAccountNumber(value: string): string {
+  const normalized = value.replace(/[\\s-]/g, "").toUpperCase();
+  if (!/^[A-Z0-9]{5,34}$/.test(normalized)) throw new Error("INVALID_BANK_ACCOUNT_NUMBER");
+  return normalized;
+}
+
+async function encryptBankAccountNumber(value: string, env: Env): Promise<string> {
+  const key = await bankDetailsCryptoKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: BANK_ACCOUNT_AAD, tagLength: 128 },
+    key,
+    new TextEncoder().encode(value),
+  ));
+  const tag = ciphertext.slice(ciphertext.length - 16);
+  const body = ciphertext.slice(0, ciphertext.length - 16);
+  return `v1.${bytesToBase64Url(iv)}.${bytesToBase64Url(tag)}.${bytesToBase64Url(body)}`;
+}
+
+
 type ClerkClaims = {
   sub?: string;
   iss?: string;
