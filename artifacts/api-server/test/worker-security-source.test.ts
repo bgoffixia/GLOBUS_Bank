@@ -1202,6 +1202,8 @@ test("DUTSTAR admin finance, funding review, currency migration and recovery rou
   assert.ok(workerSource.includes("adminFinanceMatch"));
   assert.ok(workerSource.includes("adminFundingCreateMatch"));
   assert.ok(workerSource.includes("adminTransactionReverseMatch"));
+  assert.ok(workerSource.includes("Array.isArray(b.conversions)"));
+  assert.ok(workerSource.includes("SET LOCAL ROLE dutstar_admin_write"));
   assert.ok(workerSource.includes('"/api/bank/admin/wallet-currency-migration/preview"'));
   assert.ok(workerSource.includes("verifyAdminActorTransactionPin"));
   assert.ok(workerSource.includes("admin:funding:review"));
@@ -1223,6 +1225,8 @@ test("DUTSTAR admin finance, funding review, currency migration and recovery rou
   assert.ok(migration.includes("process_internal_transfer"));
   assert.ok(migration.includes("request_password_reset"));
   assert.ok(migration.includes("REVOKE ALL ON FUNCTION private.dutstar_admin_finance_mutation_v1"));
+  assert.equal(migration.split("IF p_action='process_transfer' THEN").length-1,1);
+  assert.equal(migration.split("IF p_action='review_funding' THEN").length-1,1);
   const cleaned=readFileSync(new URL("../../../supabase/migrations/20261202190000_dutstar_admin_finance_function_cleanup.sql",import.meta.url),"utf8");
   assert.ok(cleaned.includes("CREATE OR REPLACE FUNCTION private.dutstar_admin_finance_mutation_v1"));
   assert.equal(cleaned.split("IF p_action='process_transfer' THEN").length-1,1);
