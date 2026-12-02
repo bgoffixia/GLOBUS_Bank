@@ -81,11 +81,11 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ### Admin finance and recovery parity — 2026-12-02
 
-- Added Worker endpoints for pending internal-transfer processing, independent second-admin funding review, admin funding adjustment requests, transaction metadata correction, customer transaction-PIN reset, and a Clerk password-recovery handoff.
+- Added Worker endpoints for pending internal-transfer processing, independent second-admin funding review, admin funding adjustment requests, transaction metadata correction and compensating reversal, customer transaction-PIN reset, and a Clerk password-recovery handoff.
 - Internal transfer processing posts balanced wallet/clearing ledger entries only after account/wallet status, transfer permissions, restrictions and available balance checks. It is idempotently blocked from reposting existing ledger entries.
 - Funding adjustment requests are created pending review; the initiating administrator cannot approve their own request. Approval/rejection writes ledger entries only on approval and records an audit event.
-- Completed/reversed transactions are immutable through the metadata correction route. Posted history must be corrected through a compensating reversal workflow; no unsafe overwrite was added.
-- Added server-side FX preview and confirmation for legacy non-USD wallet conversion to USD. Preview requires a live exchange-rate quote, positive balance, active customer/wallet, no pending transactions or active restrictions. Confirmation re-fetches the rate, checks the quoted balance/rate, requires admin PIN and posts balanced source/target currency clearing entries. Source wallet is left open with zero ledger balance.
+- Completed/reversed transactions are immutable through metadata/status correction routes. A separate compensating reversal route mirrors original ledger entries and refuses reversal if it would make a wallet negative. No unsafe overwrite of posted amounts was added.
+- Added server-side FX preview and confirmation for legacy non-USD wallet conversion to USD, including atomic batches of up to 25 wallets. Preview requires a live exchange-rate quote, positive balance, active customer/wallet, no pending transactions or active restrictions. Confirmation re-fetches the rate, checks quoted balances/rates, requires admin PIN and posts balanced source/target currency clearing entries. Source wallets are left open with zero ledger balance.
 - Admin PIN reset clears the stored hash and lockout counters. Admin password reset is a Clerk handoff: verified primary email required, recovery-required metadata is set and active sessions are revoked. No administrator-generated or directly assigned customer password is used.
 - Added migration `20261202180000_dutstar_admin_finance_and_recovery_workflows.sql` and source-level regression coverage. Migration remains unapplied; current-head CI and database migration execution are pending.
 
