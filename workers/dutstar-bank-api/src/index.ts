@@ -5352,6 +5352,7 @@ export default {
         if(code==="P0002")return json({error:"ADMIN_TARGET_NOT_FOUND"},404);
         if(code==="22023"||code==="22007")return json({error:"INVALID_ADMIN_MUTATION"},400);
         if(code==="42501")return json({error:"ADMIN_MUTATION_NOT_ALLOWED"},403);
+        if(code==="55000")return json({error:"POSTED_TRANSACTION_HISTORY_IMMUTABLE"},409);
         return json({error:"ADMIN_MUTATION_UNAVAILABLE"},503);
       }finally{try{await db.end()}catch{}}
     }
