@@ -3115,6 +3115,70 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/exchange-rates/quote" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const sourceCurrency = url.searchParams.get("sourceCurrency") ?? "";
+      const destinationCurrency = url.searchParams.get("destinationCurrency") ?? "";
+      const currencies = new Set(["USD","EUR","GBP","NGN","CAD","AUD"]);
+      if (!currencies.has(sourceCurrency) || !currencies.has(destinationCurrency)) {
+        return json({ error: "INVALID_CURRENCY_PAIR" }, 400);
+      }
+      if (sourceCurrency === destinationCurrency) {
+        return json({ sourceCurrency,destinationCurrency,rate:"1.0000000000",provider:"DUTSTAR",checkedAt:new Date().toISOString() });
+      }
+      try {
+        let rows: Array<{ source_currency: string; destination_currency: string; rate: string; updated_at: string | Date }>;
+        if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
+          if (claims.role !== "authenticated") return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
+          const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
+          if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !token) {
+            return json({ error: "SUPABASE_DATA_API_NOT_CONFIGURED" }, 503);
+          }
+          rows = await fetchExchangeRatesFromSupabase({
+            supabaseUrl: env.SUPABASE_URL,
+            publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+            clerkSessionToken: token,
+          });
+        } else {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            `SELECT source_currency,destination_currency,rate::text,updated_at
+               FROM public.bank_exchange_rates
+              WHERE (source_currency=$1 AND destination_currency=$2)
+                 OR (source_currency=$2 AND destination_currency=$1)
+              ORDER BY updated_at DESC LIMIT 2`,
+            [sourceCurrency,destinationCurrency],
+          ));
+          rows = result.rows;
+        }
+        const direct = rows.find(row => row.source_currency === sourceCurrency && row.destination_currency === destinationCurrency);
+        const inverse = rows.find(row => row.source_currency === destinationCurrency && row.destination_currency === sourceCurrency);
+        if (direct) return json({
+          sourceCurrency,destinationCurrency,rate:String(direct.rate),provider:"DUTSTAR rate table",
+          checkedAt:new Date(direct.updated_at).toISOString(),
+        });
+        if (inverse) {
+          const value = Number(inverse.rate);
+          if (!Number.isFinite(value) || value <= 0) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+          return json({
+            sourceCurrency,destinationCurrency,rate:(1/value).toFixed(10),provider:"DUTSTAR inverse rate",
+            checkedAt:new Date(inverse.updated_at).toISOString(),
+          });
+        }
+        return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
+      } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
+    }
+
+    if ((url.pathname === "/api/bank/international-transfer-requests") &&
+        (request.method === "GET" || request.method === "POST")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      return json({
+        error: "INTERNATIONAL_TRANSFERS_RETIRED",
+        message: "International bank transfers and external payouts are not available. DUTSTAR only records internal-ledger requests.",
+      }, 410);
+    }
+
     // Exchange-rate table is customer-readable; rates are informational only.
     // No conversion or balance mutation is performed by this endpoint.
     if (url.pathname === "/api/bank/exchange-rates" && request.method === "GET") {
