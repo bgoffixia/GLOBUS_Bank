@@ -4861,6 +4861,113 @@ export default {
       }
     }
 
+
+    // Admin Vault entitlement lifecycle: allowlist + role permission + administrator PIN.
+    if ((url.pathname === "/api/bank/admin/vault-entitlements" && request.method === "POST") ||
+        (/^\/api\/bank\/admin\/vault-entitlements\/[^/]+$/.test(url.pathname) && request.method === "DELETE")) {
+      const claims = await verifyClerkSession(request,env);
+      if (!claims?.sub) return json({error:"UNAUTHENTICATED"},401);
+      let auth;
+      try { auth=await getAdminAuthorization(claims.sub,env); } catch { return json({error:"ADMIN_IDENTITY_UNAVAILABLE"},503); }
+      if (!auth || !adminHasPermission(auth,"admin:vault:write")) return json({error:"ADMIN_PERMISSION_DENIED"},403);
+      let body: Record<string,unknown>={};
+      try { body=await request.json() as Record<string,unknown>; } catch { return json({error:"INVALID_JSON"},400); }
+      const grant=request.method==="POST";
+      const allowed=grant?["userId","reason","expiresAt","transactionPin"]:["reason","transactionPin"];
+      if (Object.keys(body).some(k=>!allowed.includes(k)) ||
+          (grant && (typeof body.userId!=="string" || body.userId.length<1 || body.userId.length>128)) ||
+          typeof body.reason!=="string" || body.reason.trim().length<10 || body.reason.trim().length>500 ||
+          typeof body.transactionPin!=="string" || !/^\d{6}$/.test(body.transactionPin) ||
+          (grant && body.expiresAt!=null && (typeof body.expiresAt!=="string" || !Number.isFinite(Date.parse(body.expiresAt))))) {
+        return json({error:"INVALID_VAULT_ENTITLEMENT_REQUEST"},400);
+      }
+      const pin=await verifyAdminActorTransactionPin(env,claims.sub,body.transactionPin);
+      if (pin==="locked") return json({error:"PIN_LOCKED"},429);
+      if (pin==="invalid") return json({error:"TRANSACTION_PIN_INCORRECT"},403);
+      if (pin!=="valid") return json({error:"ADMIN_TRANSACTION_PIN_NOT_CONFIGURED"},409);
+      let target=grant?String(body.userId):decodeURIComponent(url.pathname.split("/").pop()??"");
+      if (!target || target.length>128 || target.includes("/")) return json({error:"INVALID_CUSTOMER_ID"},400);
+      const expiry=grant && typeof body.expiresAt==="string"?new Date(body.expiresAt):null;
+      if (expiry && expiry.getTime()<=Date.now()) return json({error:"INVALID_EXPIRY"},400);
+      if (!env.DB) return json({error:"DATABASE_UNAVAILABLE"},503);
+      const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
+      let tx=false;
+      try {
+        await db.connect(); await db.query("BEGIN"); tx=true; await db.query("SET LOCAL ROLE dutstar_admin_write");
+        const r=await db.query<{payload:unknown}>(grant
+          ?"SELECT private.dutstar_admin_vault_entitlement_grant_v1($1,$2,$3,$4::timestamptz) payload"
+          :"SELECT private.dutstar_admin_vault_entitlement_revoke_v1($1,$2,$3) payload",
+          grant?[claims.sub,target,body.reason.trim(),expiry?.toISOString()??null]:[claims.sub,target,body.reason.trim()]);
+        await db.query("COMMIT"); tx=false; return json(r.rows[0]?.payload??{},grant?201:200);
+      } catch(e) {
+        if(tx)try{await db.query("ROLLBACK")}catch{}
+        const code=typeof e==="object"&&e!==null&&"code"in e?String((e as {code?:unknown}).code):"";
+        if(code==="P0002")return json({error:grant?"CUSTOMER_NOT_FOUND":"VAULT_ENTITLEMENT_NOT_FOUND"},404);
+        return json({error:"VAULT_ENTITLEMENT_UPDATE_UNAVAILABLE"},503);
+      } finally { try{await db.end()}catch{} }
+    }
+
+    // R2 Vault files: encrypted client-side, private bucket, owner-checked metadata,
+    // live Vault session required for listing, upload, download and deletion.
+    const vf="/api/bank/vault/files";
+    if(url.pathname===vf || url.pathname.startsWith(vf+"/")){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      const token=vaultSessionCredential(request);
+      if(!token || !(await hasActiveVaultSession(env,claims.sub,token)))return json({error:"VAULT_SESSION_INVALID_OR_EXPIRED"},423);
+      if(!env.PRIVATE_FILES)return json({error:"PRIVATE_FILE_STORAGE_UNAVAILABLE"},503);
+      const bucket=env.PRIVATE_FILES as unknown as {
+        put(key:string,value:ArrayBuffer,options?:Record<string,unknown>):Promise<unknown>;
+        get(key:string):Promise<{body:ReadableStream}|null>; delete(key:string):Promise<void>;
+      };
+      if(vf===url.pathname && request.method==="GET"){
+        try{
+          const rows=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+            "SELECT id,file_name AS \"fileName\",size_bytes AS \"sizeBytes\",sha256,created_at AS \"createdAt\" FROM public.bank_vault_private_files WHERE user_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100",[claims.sub])).rows);
+          return json({files:rows});
+        }catch{return json({error:"VAULT_FILES_UNAVAILABLE"},503);}
+      }
+      if(vf===url.pathname && request.method==="POST"){
+        const name=(request.headers.get("x-vault-file-name")??"").replace(/[\\/\\\u0000-\\u001f]/g,"").trim().slice(0,160);
+        const size=Number(request.headers.get("content-length")??"0");
+        if(!name || name==="." || name===".." || request.headers.get("x-vault-encrypted")!=="v1" ||
+           request.headers.get("content-type")!=="application/octet-stream" || !Number.isInteger(size)||size<1||size>10485760)
+          return json({error:"INVALID_ENCRYPTED_FILE_UPLOAD"},400);
+        let bytes:ArrayBuffer;
+        try{bytes=await request.arrayBuffer()}catch{return json({error:"INVALID_FILE_BODY"},400);}
+        if(bytes.byteLength!==size)return json({error:"FILE_SIZE_MISMATCH"},400);
+        const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        const sha=Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("");
+        const id=crypto.randomUUID(),key=claims.sub+"/"+id;
+        try{
+          await bucket.put(key,bytes,{httpMetadata:{contentType:"application/octet-stream",cacheControl:"private, no-store"},customMetadata:{owner:claims.sub,encrypted:"v1"}});
+          try{await withCustomerWrite(env,claims.sub,async c=>{await c.query(
+            "INSERT INTO public.bank_vault_private_files(id,user_id,file_name,mime_type,size_bytes,object_key,sha256) VALUES($1,$2,$3,'application/octet-stream',$4,$5,$6)",
+            [id,claims.sub,name,size,key,sha]);});}
+          catch(e){try{await bucket.delete(key)}catch{} throw e;}
+          return json({id,fileName:name,sizeBytes:size,sha256:sha,encrypted:true},201);
+        }catch{return json({error:"VAULT_FILE_UPLOAD_FAILED"},503);}
+      }
+      const m=url.pathname.match(/^\/api\/bank\/vault\/files\/([0-9a-f-]{36})(?:\/(content))?$/i);
+      if(!m)return json({error:"INVALID_FILE_ID"},400);
+      try{
+        const row=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+          "SELECT id,file_name,size_bytes,object_key,sha256 FROM public.bank_vault_private_files WHERE id=$1::uuid AND user_id=$2 AND deleted_at IS NULL LIMIT 1",[m[1],claims.sub])).rows[0]??null);
+        if(!row)return json({error:"VAULT_FILE_NOT_FOUND"},404);
+        if(request.method==="GET"&&!m[2])return json({id:row.id,fileName:row.file_name,sizeBytes:row.size_bytes,sha256:row.sha256,encrypted:true,mimeType:"application/octet-stream"});
+        if(request.method==="GET"&&m[2]){
+          const obj=await bucket.get(String(row.object_key)); if(!obj)return json({error:"VAULT_FILE_CONTENT_NOT_FOUND"},404);
+          return new Response(obj.body,{headers:{"content-type":"application/octet-stream","cache-control":"no-store","x-content-type-options":"nosniff","content-disposition":'attachment; filename="vault-file.bin"'}});
+        }
+        if(request.method==="DELETE"&&!m[2]){
+          await bucket.delete(String(row.object_key));
+          await withCustomerWrite(env,claims.sub,async c=>{await c.query("UPDATE public.bank_vault_private_files SET deleted_at=now() WHERE id=$1::uuid AND user_id=$2 AND deleted_at IS NULL",[m[1],claims.sub]);});
+          return json({deleted:true});
+        }
+        return json({error:"METHOD_NOT_ALLOWED"},405);
+      }catch{return json({error:"VAULT_FILE_OPERATION_FAILED"},503);}
+    }
+
     if (url.pathname.startsWith("/api/")) {
       return json({
         error: "BANKING_API_NOT_READY",
