@@ -691,6 +691,32 @@ async function withAdminRestrictionMutation<T>(
   } finally { try { await client.end(); } catch { /* best effort */ } }
 }
 
+async function withAdminLedgerReview<T>(
+  env: Env,
+  args: { actorUserId: string; requestId: string; decision: "approve" | "reject"; reason: string },
+): Promise<T> {
+  if (!env.DB) throw new Error("Database is not configured");
+  const client = new Client({ connectionString: env.DB.connectionString, connectionTimeoutMillis: 5_000, query_timeout: 12_000 });
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    inTransaction = true;
+    await client.query("SET LOCAL ROLE dutstar_admin_write");
+    const result = await client.query<{ payload: T }>(
+      "SELECT private.dutstar_admin_review_ledger_request_v1($1,$2::uuid,$3,$4) AS payload",
+      [args.actorUserId,args.requestId,args.decision,args.reason],
+    );
+    await client.query("COMMIT");
+    inTransaction = false;
+    if (!result.rows[0]?.payload) throw new Error("Ledger review result is unavailable");
+    return result.rows[0].payload;
+  } catch (error) {
+    if (inTransaction) { try { await client.query("ROLLBACK"); } catch { /* best effort */ } }
+    throw error;
+  } finally { try { await client.end(); } catch { /* best effort */ } }
+}
+
 async function withAdminCustomerAccessUpdate<T>(
   env: Env,
   args: { actorUserId: string; targetUserId: string; testingModeDisabled: boolean; transferAccessGranted: boolean; supportAccessGranted: boolean; reason: string },
@@ -1865,6 +1891,48 @@ export default {
         if (code === "22023") return json({ error: "ERASURE_REQUEST_NOT_APPROVABLE" }, 409);
         console.error("DUTSTAR_ERASURE_APPROVAL_FAILED", { errorType: error instanceof Error ? error.name : "unknown" });
         return json({ error: "ERASURE_WORKFLOW_UNAVAILABLE" }, 503);
+      }
+    }
+
+    const ledgerReviewMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/ledger-requests\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i);
+    if (ledgerReviewMatch && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).some((key) => !["decision","transactionPin"].includes(key)) ||
+          !["approve","reject"].includes(body.decision) ||
+          typeof body.transactionPin !== "string" || !/^[0-9]{6}$/.test(body.transactionPin)) {
+        return json({ error: "INVALID_LEDGER_REVIEW" }, 400);
+      }
+      let authorization;
+      try { authorization = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!authorization || !adminHasPermission(authorization, "admin:funding:review")) {
+        return json({ error: "ADMIN_PERMISSION_REQUIRED" }, 403);
+      }
+      const pinResult = await verifyAdminActorTransactionPin(env, claims.sub, body.transactionPin);
+      if (pinResult === "locked") return json({ error: "PIN_LOCKED", retryAfterSeconds: 900 }, 429);
+      if (pinResult === "invalid") return json({ error: "TRANSACTION_PIN_INCORRECT" }, 403);
+      if (pinResult !== "valid") return json({ error: "ADMIN_TRANSACTION_PIN_NOT_CONFIGURED" }, 409);
+      try {
+        const decision = body.decision as "approve" | "reject";
+        const result = await withAdminLedgerReview(env, {
+          actorUserId: claims.sub,
+          requestId: ledgerReviewMatch[1],
+          decision,
+          reason: `DUTSTAR allowlisted administrator ${authorization.email} reviewed the customer ledger request.`,
+        });
+        return json(result);
+      } catch (error) {
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "P0002") return json({ error: "LEDGER_REQUEST_NOT_FOUND" }, 404);
+        if (code === "23505") return json({ error: "LEDGER_REQUEST_ALREADY_REVIEWED" }, 409);
+        if (code === "42501") return json({ error: "LEDGER_REQUEST_RESTRICTED" }, 403);
+        if (code === "22023") return json({ error: "LEDGER_REQUEST_CANNOT_BE_APPROVED" }, 409);
+        return json({ error: "LEDGER_REVIEW_UNAVAILABLE" }, 503);
       }
     }
 
