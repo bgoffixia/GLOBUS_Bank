@@ -1026,7 +1026,9 @@ test("DUTSTAR exchange-rate quote is authenticated, read-only and supports direc
   assert.ok(route.includes("withCustomerRead(env, claims.sub"));
   assert.ok(route.includes("fetchExchangeRatesFromSupabase"));
   assert.ok(route.includes("1/value"));
-  assert.ok(route.includes("EXCHANGE_RATE_UNAVAILABLE"));
+  assert.ok(route.includes("fetchReferenceRate"));
+  assert.ok(route.includes("Frankfurter reference rate"));
+  assert.ok(route.includes("OPEN_EXCHANGE_RATE_INVALID_OR_UNSUPPORTED"));
   assert.ok(!route.includes("INSERT INTO public.bank_"));
   assert.ok(!route.includes("UPDATE public.bank_"));
 });
