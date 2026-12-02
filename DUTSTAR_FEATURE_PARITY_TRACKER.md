@@ -68,7 +68,8 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 - Added administrator Vault entitlement grant/revocation endpoints at `POST /api/bank/admin/vault-entitlements` and `DELETE /api/bank/admin/vault-entitlements/:userId`. They require the allowlisted admin role, `admin:vault:write`, administrator transaction PIN, a reason, and fixed-purpose database procedures owned by `dutstar_admin_fn`; both actions are audited.
 - Added private Vault file metadata and owner-checked R2 routes for listing, uploading, metadata lookup, content download and deletion. Uploads require client-encrypted binary payloads, a 10 MiB limit, a live Vault session, private bucket access and customer RLS. No public URLs are issued.
-- Added additive migration `20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql`. It has not been applied to any production database.
+- Added additive migrations `20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql` and `20261202150000_dutstar_vault_email_branding_settings.sql`. Neither has been applied to any production database.
+- Added Vault-session-gated advanced email/receipt appearance settings (sender display label, validated brand color, bounded footer and receipt content toggles). These are template preferences only and cannot alter sender domains or provider credentials.
 
 ### Not yet complete or verified
 - This branch's new Supabase migration has **not** been applied to the production database.
