@@ -10,7 +10,7 @@ GRANT SELECT (id,user_id,status,transfers_enabled,deposits_enabled,withdrawals_e
   ON public.bank_wallets TO dutstar_admin_fn;
 GRANT UPDATE (status,transfers_enabled,deposits_enabled,withdrawals_enabled,restriction_reason,restriction_notes,restricted_by_user_id,restricted_at,updated_at)
   ON public.bank_wallets TO dutstar_admin_fn;
-GRANT SELECT (id,reference,status,transaction_date,admin_notes,updated_at)
+GRANT SELECT (id,reference,status,transaction_date,admin_notes)
   ON public.bank_transactions TO dutstar_admin_fn;
 GRANT UPDATE (status,transaction_date,admin_notes)
   ON public.bank_transactions TO dutstar_admin_fn;
