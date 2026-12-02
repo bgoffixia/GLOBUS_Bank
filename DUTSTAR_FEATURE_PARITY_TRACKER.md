@@ -4,7 +4,7 @@ Status: implementation and release tracker. Production Supabase schema/security 
 
 Source repository: `bgoffixia/GLOBUS_Bank`
 Migration branch: `dutstar/express-route-parity`
-Current candidate commit: `528dc1f2042fe8dcd0d867430fe66251356b281f` (latest CI run 908 pending).
+Current candidate branch: `dutstar/production-release-candidate` (latest tracker update `1637d7660f474b2eb1a9429195e46c28f3a0070d`; CI run 908 passed on the preceding code commit `528dc1f2042fe8dcd0d867430fe66251356b281f`).
 Target: `https://www.bank.dutstar.online`
 Legacy production: GLOBUS remains unchanged.
 
