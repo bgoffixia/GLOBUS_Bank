@@ -5106,6 +5106,80 @@ export default {
       }catch(error){return json({error:error instanceof Error&&error.message==="PUSH_DELIVERY_NOT_CONFIGURED"?"PUSH_DELIVERY_NOT_CONFIGURED":"PUSH_DELIVERY_FAILED"},503);}
     }
 
+
+    // Customer, wallet and transaction administration mutations. Each request
+    // is allowlist/role gated, requires the admin's transaction PIN, and calls
+    // one fixed-purpose audited SQL capability under dutstar_admin_write.
+    const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)\/(status|profile|account-tier|controls|date)$/);
+    if(adminMutationMatch && request.method==="PATCH"){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      let authorization;
+      try{authorization=await getAdminAuthorization(claims.sub,env)}catch{return json({error:"ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE"},503);}
+      if(!authorization)return json({error:"ADMIN_ACCESS_DENIED"},403);
+      const [,resource,rawId,operation]=adminMutationMatch;
+      const action=resource==="users"?(operation==="status"?"customer_status":operation==="profile"?"customer_profile":operation==="account-tier"?"customer_tier":null)
+        :resource==="wallets"&&operation==="controls"?"wallet_controls"
+        :resource==="transactions"&&operation==="status"?"transaction_status"
+        :resource==="transactions"&&operation==="date"?"transaction_date":null;
+      if(!action)return json({error:"ADMIN_ROUTE_NOT_FOUND"},404);
+      const permission=resource==="users"?"admin:customers:write":resource==="wallets"?"admin:accounts:write":"admin:transactions:write";
+      if(!adminHasPermission(authorization,permission))return json({error:"ADMIN_PERMISSION_DENIED"},403);
+      let target:string;
+      try{target=decodeURIComponent(rawId)}catch{return json({error:"INVALID_ADMIN_TARGET_ID"},400);}
+      if(!target||target.length>128||target.includes("/"))return json({error:"INVALID_ADMIN_TARGET_ID"},400);
+      if(action==="customer_status"&&target===claims.sub)return json({error:"ADMIN_CANNOT_CHANGE_OWN_STATUS"},400);
+      let body:Record<string,unknown>;
+      try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
+      const allowed:Record<string,string[]>={
+        customer_status:["accountStatus","reason","transactionPin"],
+        customer_profile:["firstName","lastName","address","phone","country","cityOfOrigin","dateOfBirth","occupation","reason","transactionPin"],
+        customer_tier:["adminAccountTier","reason","transactionPin"],
+        wallet_controls:["status","transfersEnabled","depositsEnabled","withdrawalsEnabled","reason","transactionPin"],
+        transaction_status:["status","adminNotes","reason","transactionPin"],
+        transaction_date:["transactionDate","adminNotes","reason","transactionPin"],
+      };
+      if(!Object.keys(body).length||Object.keys(body).some(k=>!allowed[action].includes(k))||
+        typeof body.reason!=="string"||body.reason.trim().length<10||body.reason.trim().length>500||
+        typeof body.transactionPin!=="string"||!/^\d{6}$/.test(body.transactionPin))return json({error:"INVALID_ADMIN_MUTATION"},400);
+      const validateText=(key:string,max:number)=>body[key]===undefined||(body[key]===null)||(typeof body[key]==="string"&&body[key].length<=max);
+      if(action==="customer_status"&&!["active","restricted","suspended"].includes(String(body.accountStatus)))return json({error:"INVALID_ACCOUNT_STATUS"},400);
+      if(action==="customer_tier"&&body.adminAccountTier!==null&&!["standard","silver","gold","bronze"].includes(String(body.adminAccountTier)))return json({error:"INVALID_ACCOUNT_TIER"},400);
+      if(action==="wallet_controls"&&body.status!==undefined&&!["active","restricted","closed"].includes(String(body.status)))return json({error:"INVALID_WALLET_STATUS"},400);
+      if(action==="wallet_controls"&&["transfersEnabled","depositsEnabled","withdrawalsEnabled"].some(k=>body[k]!==undefined&&typeof body[k]!=="boolean"))return json({error:"INVALID_WALLET_CONTROLS"},400);
+      if(action==="customer_profile"&&["firstName","lastName","address","phone","country","cityOfOrigin","dateOfBirth","occupation"].some(k=>!validateText(k,k==="address"?500:160)))return json({error:"INVALID_PROFILE_FIELDS"},400);
+      if(action==="customer_profile"&&typeof body.address==="string"&&/[\u0000-\u001f\u007f-\u009f]/u.test(body.address))return json({error:"INVALID_PROFILE_ADDRESS"},400);
+      if(action==="customer_profile"&&typeof body.dateOfBirth==="string"&&body.dateOfBirth!==""&&!/^\d{4}-\d{2}-\d{2}$/.test(body.dateOfBirth))return json({error:"INVALID_DATE_OF_BIRTH"},400);
+      if(action==="transaction_status"&&!["pending","completed","failed","rejected","reversed"].includes(String(body.status)))return json({error:"INVALID_TRANSACTION_STATUS"},400);
+      if(["transaction_status","transaction_date"].includes(action)&&!validateText("adminNotes",1000))return json({error:"INVALID_TRANSACTION_NOTES"},400);
+      if(action==="transaction_date"&&body.transactionDate!==null&&body.transactionDate!==""&&typeof body.transactionDate==="string"){
+        const dt=new Date(body.transactionDate+"T00:00:00Z");
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(body.transactionDate)||Number.isNaN(dt.getTime())||dt.toISOString().slice(0,10)!==body.transactionDate)return json({error:"INVALID_TRANSACTION_DATE"},400);
+      }else if(action==="transaction_date"&&body.transactionDate!==undefined&&body.transactionDate!==null&&body.transactionDate!=="")return json({error:"INVALID_TRANSACTION_DATE"},400);
+      const pin=await verifyAdminActorTransactionPin(env,claims.sub,body.transactionPin);
+      if(pin==="locked")return json({error:"PIN_LOCKED"},429);
+      if(pin==="invalid")return json({error:"TRANSACTION_PIN_INCORRECT"},403);
+      if(pin!=="valid")return json({error:"ADMIN_TRANSACTION_PIN_NOT_CONFIGURED"},409);
+      const payload:Record<string,unknown>={reason:body.reason.trim()};
+      for(const key of allowed[action])if(!["reason","transactionPin"].includes(key)&&body[key]!==undefined)payload[key]=body[key];
+      if(action==="transaction_status"||action==="transaction_date")payload.targetUserId=claims.sub;
+      if(!env.DB)return json({error:"DATABASE_UNAVAILABLE"},503);
+      const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
+      let tx=false;
+      try{
+        await db.connect();await db.query("BEGIN");tx=true;await db.query("SET LOCAL ROLE dutstar_admin_write");
+        const result=await db.query<{payload:unknown}>("SELECT private.dutstar_admin_customer_wallet_transaction_mutation_v1($1,$2,$3,$4::jsonb) payload",[action,claims.sub,target,JSON.stringify(payload)]);
+        await db.query("COMMIT");tx=false;return json(result.rows[0]?.payload??{updated:true});
+      }catch(error){
+        if(tx)try{await db.query("ROLLBACK")}catch{}
+        const code=typeof error==="object"&&error!==null&&"code"in error?String((error as {code?:unknown}).code):"";
+        if(code==="P0002")return json({error:"ADMIN_TARGET_NOT_FOUND"},404);
+        if(code==="22023"||code==="22007")return json({error:"INVALID_ADMIN_MUTATION"},400);
+        if(code==="42501")return json({error:"ADMIN_MUTATION_NOT_ALLOWED"},403);
+        return json({error:"ADMIN_MUTATION_UNAVAILABLE"},503);
+      }finally{try{await db.end()}catch{}}
+    }
+
     if (url.pathname.startsWith("/api/")) {
       return json({
         error: "BANKING_API_NOT_READY",
