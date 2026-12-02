@@ -12,7 +12,7 @@ GRANT SELECT (id,user_id,currency,status,transfers_enabled,deposits_enabled,with
  ON public.bank_wallets TO dutstar_admin_fn;
 GRANT SELECT (id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_notes,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date,created_at)
  ON public.bank_transactions TO dutstar_admin_fn;
-GRANT INSERT (reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_reference,admin_notes,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date)
+GRANT INSERT (id,reference,idempotency_key,initiated_by_user_id,from_user_id,to_user_id,from_wallet_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_reference,admin_notes,correction_of_transaction_id,reversal_of_transaction_id,correction_reason,mode,transaction_date)
  ON public.bank_transactions TO dutstar_admin_fn;
 GRANT UPDATE (status,transaction_date,description,admin_notes,correction_reason)
  ON public.bank_transactions TO dutstar_admin_fn;
@@ -44,10 +44,10 @@ DECLARE
  v_target_wallet public.bank_wallets%ROWTYPE; v_user public.bank_users%ROWTYPE;
  v_amount bigint; v_balance bigint; v_reserved bigint; v_target_amount bigint;
  v_rate numeric; v_source_tx uuid; v_target_tx uuid; v_ref text;
- v_reason text; v_decision text; v_is_debit boolean; v_now timestamptz:=now();
+ v_reason text; v_decision text; v_is_debit boolean; v_user_id text; v_now timestamptz:=now();
 BEGIN
  IF p_actor IS NULL OR length(p_actor) NOT BETWEEN 1 AND 128 OR p_payload IS NULL OR jsonb_typeof(p_payload)<>'object'
-   OR p_action NOT IN ('process_transfer','review_funding','reset_pin','convert_wallet','correct_transaction')
+   OR p_action NOT IN ('process_transfer','review_funding','reset_pin','password_reset_audit','convert_wallet','correct_transaction')
  THEN RAISE EXCEPTION 'invalid finance mutation' USING ERRCODE='22023'; END IF;
  v_reason:=nullif(btrim(p_payload->>'reason'),'');
  IF v_reason IS NULL OR length(v_reason) NOT BETWEEN 8 AND 500 THEN
@@ -62,7 +62,7 @@ BEGIN
    RETURN jsonb_build_object('userId',v_user.id,'configured',false);
  END IF;
 
- IF p_action='process_transfer' THEN
+ IF p_action='password_reset_audit' THEN\n   v_user_id:=p_payload->>'userId';\n   IF v_user_id IS NULL OR length(v_user_id) NOT BETWEEN 1 AND 128 THEN RAISE EXCEPTION 'invalid customer' USING ERRCODE='22023'; END IF;\n   IF NOT EXISTS(SELECT 1 FROM public.bank_users WHERE id=v_user_id) THEN RAISE EXCEPTION 'customer not found' USING ERRCODE='P0002'; END IF;\n   INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason) VALUES(p_actor,v_user_id,'request_password_reset',left(v_reason,500));\n   RETURN jsonb_build_object('userId',v_user_id,'recoveryRequested',true);\n END IF;\n\n IF p_action='process_transfer' THEN
    SELECT * INTO v_tx FROM public.bank_transactions WHERE id=p_target FOR UPDATE;
    IF NOT FOUND THEN RAISE EXCEPTION 'transaction not found' USING ERRCODE='P0002'; END IF;
    IF v_tx.type<>'external_transfer' OR v_tx.status<>'pending' OR v_tx.from_wallet_id IS NULL OR v_tx.from_user_id IS NULL THEN
@@ -168,18 +168,18 @@ BEGIN
    IF v_balance<=0 OR v_balance::text<>p_payload->>'expectedBalanceMinor' THEN
      RAISE EXCEPTION 'source balance changed; refresh conversion preview' USING ERRCODE='40001'; END IF;
    IF EXISTS(SELECT 1 FROM public.bank_transactions WHERE idempotency_key IN
-     ('dutstar-fx:'||p_payload->>'idempotencyKey'||':src','dutstar-fx:'||p_payload->>'idempotencyKey'||':usd')) THEN
+     ('dutstar-fx:'||(p_payload->>'idempotencyKey')||':src','dutstar-fx:'||(p_payload->>'idempotencyKey')||':usd')) THEN
      RAISE EXCEPTION 'conversion idempotency key already used' USING ERRCODE='23505'; END IF;
    v_target_amount:=round(v_balance*v_rate)::bigint;
    IF v_target_amount<=0 THEN RAISE EXCEPTION 'converted amount rounds to zero' USING ERRCODE='22023'; END IF;
    v_source_tx:=gen_random_uuid(); v_target_tx:=gen_random_uuid();
    INSERT INTO public.bank_transactions(id,reference,idempotency_key,initiated_by_user_id,from_user_id,from_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_reference,mode,transaction_date)
-    VALUES(v_source_tx,'FXS-'||substr(v_source_tx::text,1,8),'dutstar-fx:'||p_payload->>'idempotencyKey'||':src',p_actor,v_user.id,v_wallet.id,'exchange_request','completed',v_wallet.currency,v_balance,0,'Legacy wallet currency conversion','USD conversion','internal_ledger',current_date);
+    VALUES(v_source_tx,'FXS-'||substr(v_source_tx::text,1,8),'dutstar-fx:'||(p_payload->>'idempotencyKey')||':src',p_actor,v_user.id,v_wallet.id,'exchange_request','completed',v_wallet.currency,v_balance,0,'Legacy wallet currency conversion','USD conversion','internal_ledger',current_date);
    INSERT INTO public.bank_ledger_entries(transaction_id,wallet_id,account_code,currency,side,amount_minor)
     VALUES(v_source_tx,v_wallet.id,'wallet:'||v_wallet.id,v_wallet.currency,'debit',v_balance),
           (v_source_tx,NULL,'internal:fx-clearing:'||v_wallet.currency,v_wallet.currency,'credit',v_balance);
    INSERT INTO public.bank_transactions(id,reference,idempotency_key,initiated_by_user_id,to_user_id,to_wallet_id,type,status,currency,amount_minor,fee_minor,description,admin_reference,mode,transaction_date)
-    VALUES(v_target_tx,'FXU-'||substr(v_target_tx::text,1,8),'dutstar-fx:'||p_payload->>'idempotencyKey'||':usd',p_actor,v_user.id,v_target_wallet.id,'exchange_request','completed','USD',v_target_amount,0,'Legacy wallet currency conversion','Source '||v_wallet.currency,'internal_ledger',current_date);
+    VALUES(v_target_tx,'FXU-'||substr(v_target_tx::text,1,8),'dutstar-fx:'||(p_payload->>'idempotencyKey')||':usd',p_actor,v_user.id,v_target_wallet.id,'exchange_request','completed','USD',v_target_amount,0,'Legacy wallet currency conversion','Source '||v_wallet.currency,'internal_ledger',current_date);
    INSERT INTO public.bank_ledger_entries(transaction_id,wallet_id,account_code,currency,side,amount_minor)
     VALUES(v_target_tx,NULL,'internal:fx-clearing:USD','USD','debit',v_target_amount),
           (v_target_tx,v_target_wallet.id,'wallet:'||v_target_wallet.id,'USD','credit',v_target_amount);
