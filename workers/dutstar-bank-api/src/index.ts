@@ -1349,7 +1349,7 @@ function adminHasPermission(
 async function encryptPushSubscription(userId:string,endpointHash:string,value:string,env:Env):Promise<string>{
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const aad=new TextEncoder().encode("dutstar-push-subscription:v1:"+userId+":"+endpointHash);
-  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad,tagLength:128},await bankDetailsCryptoKey(env),new TextEncoder().encode(value));
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad,tagLength:128},await bankDetailsCryptoKey(env),new TextEncoder().encode(value)));
   return "v1."+bytesToBase64Url(iv)+"."+bytesToBase64Url(encrypted);
 }
 async function decryptPushSubscription(userId:string,endpointHash:string,value:string,env:Env):Promise<string>{
