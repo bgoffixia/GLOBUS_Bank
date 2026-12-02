@@ -4629,8 +4629,9 @@ export default {
       const paymentMethod = body.paymentMethod;
       if (type !== "deposit" && type !== "withdrawal") return json({ error: "INVALID_REQUEST_TYPE" }, 400);
       if (!["USD","EUR","GBP","NGN","CAD","AUD"].includes(String(currency))) return json({ error: "INVALID_CURRENCY" }, 400);
-      if (!/^(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,2})?$/.test(amount)) return json({ error: "INVALID_AMOUNT" }, 400);
+      if (!/^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,2})?$/.test(amount)) return json({ error: "INVALID_AMOUNT" }, 400);
       const amountParts = amount.split(".");
+      if (amountParts[0].length > (type === "deposit" ? 16 : 12)) return json({ error: "INVALID_AMOUNT" }, 400);
       const amountMinor = (BigInt(amountParts[0]) * 100n + BigInt((amountParts[1] || "").padEnd(2,"0") || "0")).toString();
       if (BigInt(amountMinor) <= 0n || BigInt(amountMinor) > MAX_SUPPORTED_MINOR_AMOUNT) return json({ error: "INVALID_AMOUNT" }, 400);
       if (typeof pin !== "string" || !/^[0-9]{6}$/.test(pin)) return json({ error: "INVALID_TRANSACTION_PIN" }, 400);
