@@ -7,6 +7,12 @@
     "nodejs_compat"
   ],
   "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "www.bank.dutstar.online/api/*",
+      "zone_name": "dutstar.online"
+    }
+  ],
   "preview_urls": false,
   "previews": {},
   "vars": {
