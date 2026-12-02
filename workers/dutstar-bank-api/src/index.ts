@@ -2896,7 +2896,7 @@ export default {
           return json({
             transferEnabled: result.rows[0].push_transfer_alerts_enabled !== false,
             walletEnabled: result.rows[0].push_wallet_alerts_enabled !== false,
-            securityEnabled: true,
+            securityEnabled: result.rows[0].push_security_alerts_enabled !== false,
           });
         } catch { return json({ error: "PUSH_PREFERENCES_UNAVAILABLE" }, 503); }
       }
@@ -2909,34 +2909,36 @@ export default {
       catch { return json({ error: "INVALID_JSON" }, 400); }
       const keys = Object.keys(body);
       if (!keys.length || keys.some((key) => !["transferEnabled","walletEnabled","securityEnabled"].includes(key)) ||
-          keys.some((key) => typeof body[key] !== "boolean") || body.securityEnabled === false) {
+          keys.some((key) => typeof body[key] !== "boolean")) {
         return json({ error: "INVALID_PUSH_PREFERENCES" }, 400);
       }
       try {
         const sessionHash = await vaultSessionTokenHash(token);
         const result = await withCustomerWrite(env, claims.sub, async (client) => {
-          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return false;
-          await client.query(
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return null;
+          const updated = await client.query(
             `UPDATE public.bank_users SET
               push_transfer_alerts_enabled=coalesce($2,push_transfer_alerts_enabled),
               push_wallet_alerts_enabled=coalesce($3,push_wallet_alerts_enabled),
-              push_security_alerts_enabled=true,
-              updated_at=now() WHERE id=$1`,
-            [claims.sub,body.transferEnabled ?? null,body.walletEnabled ?? null],
+              push_security_alerts_enabled=coalesce($4,push_security_alerts_enabled),
+              updated_at=now() WHERE id=$1
+             RETURNING push_transfer_alerts_enabled,push_wallet_alerts_enabled,push_security_alerts_enabled`,
+            [claims.sub,body.transferEnabled ?? null,body.walletEnabled ?? null,body.securityEnabled ?? null],
           );
           await client.query(
             `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
              VALUES ($1,$1,'update_push_notification_preferences','Customer updated push notification category preferences.')`,
             [claims.sub],
           );
-          return true;
+          const row = updated.rows[0];
+          return row ? {
+            transferEnabled: row.push_transfer_alerts_enabled !== false,
+            walletEnabled: row.push_wallet_alerts_enabled !== false,
+            securityEnabled: row.push_security_alerts_enabled !== false,
+          } : null;
         });
         if (!result) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
-        return json({
-          transferEnabled: body.transferEnabled,
-          walletEnabled: body.walletEnabled,
-          securityEnabled: true,
-        });
+        return json(result);
       } catch { return json({ error: "PUSH_PREFERENCES_UPDATE_FAILED" }, 503); }
     }
 
