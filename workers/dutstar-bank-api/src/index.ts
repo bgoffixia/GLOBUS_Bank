@@ -4968,6 +4968,39 @@ export default {
       }catch{return json({error:"VAULT_FILE_OPERATION_FAILED"},503);}
     }
 
+
+    // Advanced Vault receipt/email appearance settings. The settings only affect
+    // customer-facing templates; they cannot change sender domains or delivery credentials.
+    if(url.pathname==="/api/bank/vault/email-settings" && (request.method==="GET"||request.method==="PATCH")){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      const token=vaultSessionCredential(request);
+      if(!token||!(await hasActiveVaultSession(env,claims.sub,token)))return json({error:"VAULT_SESSION_INVALID_OR_EXPIRED"},423);
+      if(request.method==="GET"){
+        try{
+          const row=await withCustomerRead(env,claims.sub,async c=>(await c.query(
+            "SELECT sender_name,brand_color,receipt_footer,include_reference,include_wallet_label,updated_at FROM public.bank_vault_email_settings WHERE user_id=$1",[claims.sub])).rows[0]??null);
+          return json(row?{senderName:row.sender_name,brandColor:row.brand_color,receiptFooter:row.receipt_footer,includeReference:row.include_reference,includeWalletLabel:row.include_wallet_label,updatedAt:row.updated_at}:{senderName:"DUTSTAR",brandColor:"#6d28d9",receiptFooter:"",includeReference:true,includeWalletLabel:true});
+        }catch{return json({error:"VAULT_EMAIL_SETTINGS_UNAVAILABLE"},503);}
+      }
+      let body:Record<string,unknown>;
+      try{body=await request.json() as Record<string,unknown>}catch{return json({error:"INVALID_JSON"},400);}
+      const keys=["senderName","brandColor","receiptFooter","includeReference","includeWalletLabel"];
+      if(!Object.keys(body).length||Object.keys(body).some(k=>!keys.includes(k))||
+        (body.senderName!==undefined&&(typeof body.senderName!=="string"||body.senderName.trim().length<1||body.senderName.trim().length>60))||
+        (body.brandColor!==undefined&&(typeof body.brandColor!=="string"||!/^#[0-9a-fA-F]{6}$/.test(body.brandColor)))||
+        (body.receiptFooter!==undefined&&(typeof body.receiptFooter!=="string"||body.receiptFooter.length>300))||
+        (body.includeReference!==undefined&&typeof body.includeReference!=="boolean")||
+        (body.includeWalletLabel!==undefined&&typeof body.includeWalletLabel!=="boolean"))
+        return json({error:"INVALID_VAULT_EMAIL_SETTINGS"},400);
+      try{
+        await withCustomerWrite(env,claims.sub,async c=>{await c.query(
+          "INSERT INTO public.bank_vault_email_settings(user_id,sender_name,brand_color,receipt_footer,include_reference,include_wallet_label,updated_at) VALUES($1,coalesce($2,'DUTSTAR'),coalesce($3,'#6d28d9'),coalesce($4,''),coalesce($5,true),coalesce($6,true),now()) ON CONFLICT(user_id) DO UPDATE SET sender_name=coalesce($2,bank_vault_email_settings.sender_name),brand_color=coalesce($3,bank_vault_email_settings.brand_color),receipt_footer=coalesce($4,bank_vault_email_settings.receipt_footer),include_reference=coalesce($5,bank_vault_email_settings.include_reference),include_wallet_label=coalesce($6,bank_vault_email_settings.include_wallet_label),updated_at=now()",
+          [claims.sub,typeof body.senderName==="string"?body.senderName.trim():null,typeof body.brandColor==="string"?body.brandColor:null,typeof body.receiptFooter==="string"?body.receiptFooter:null,typeof body.includeReference==="boolean"?body.includeReference:null,typeof body.includeWalletLabel==="boolean"?body.includeWalletLabel:null]);});
+        return json({updated:true});
+      }catch{return json({error:"VAULT_EMAIL_SETTINGS_UPDATE_FAILED"},503);}
+    }
+
     if (url.pathname.startsWith("/api/")) {
       return json({
         error: "BANKING_API_NOT_READY",
