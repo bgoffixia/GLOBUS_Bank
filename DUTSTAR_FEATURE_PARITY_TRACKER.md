@@ -33,12 +33,12 @@ Legacy production: GLOBUS remains unchanged.
 | Internal transfers | Legacy member-to-member endpoint explicitly retired with HTTP 410 | Keep retired unless a separately approved internal transfer product is specified; no external settlement is implied |
 | Deposits and withdrawals | Customer request + admin approval handlers and fixed-purpose SQL procedures added on `dutstar/express-route-parity`; internal ledger only | Apply migration after review; test approval/rejection, concurrent requests, reservations, ledger balancing and cross-customer isolation. No external payout or live settlement |
 | Transaction PIN | Customer PIN setup/change and request/admin verification use scrypt, failed-attempt counters and lockout | Complete reset parity and recovery tests; validate PIN flows with real authorized accounts |
-| Private Vault | Session, passcode initialization/unlock/reset, billing, encrypted notes read and wallet controls partially implemented | Port remaining passcode change, note mutation, email/receipt preferences, transfer alert, access management and private-file authorization |
-| Paystack Vault subscription | One-time checkout initialization, verification and signed webhook are implemented; recurring renewal is disabled | Port renewal management and lifecycle reconciliation; add provider-event replay and failure tests |
-| Customer notifications | Notification list/read/clear and email notification preferences partially implemented | Port push config/preferences/subscription lifecycle, delivery adapters, retries and deduplication |
+| Private Vault | Sessions, passcode initialize/unlock/reset/change, encrypted note CRUD, wallet controls, email/receipt preferences and transfer-email toggle implemented; billing and admin entitlements partially implemented | Complete advanced email branding/preferences, transfer alert delivery, admin grants/revocation parity, private-file storage and full contract tests |
+| Paystack Vault subscription | One-time checkout initialization, verification, signed webhook and subscription-management email for existing recurring subscriptions implemented; new recurring checkout remains disabled | Complete lifecycle reconciliation, cancellation-state sync, provider-event replay/failure tests and end-to-end provider verification |
+| Customer notifications | Notification list/read/clear, email preferences and push category preferences implemented; security alerts remain mandatory | Configure an approved push provider and port push subscription lifecycle, delivery adapters, retries and deduplication |
 | Support conversations/messages | Customer conversation creation, list, messages and read state implemented | Port administrator support queue/reply/read workflows, staff access controls and audit trail |
 | Personal finance tools | Not ported to Worker | Port feature routes and data ownership controls; validate calculations and export privacy |
-| Admin workspace and customer management | Verified Clerk primary-email allowlist, role permissions, summary/list reads, customer detail, audit/settings/restriction reads, restriction mutations and erasure workflow exist; ledger review added on this branch | Port remaining exchange-rate/wallet migration, Vault grants, customer mutations, funding review, transaction corrections/status, support admin and other route actions |
+| Admin workspace and customer management | Verified Clerk primary-email allowlist, role permissions, summary/list reads, customer detail, audit/settings/restriction reads, restriction mutations, erasure workflow and deposit/withdrawal queue review exist | Port remaining exchange-rate/wallet migration, Vault grants, customer mutations, funding review, transaction corrections/status, support admin and other route actions |
 | Account restrictions and tier controls | Read-only restriction display only | Port authorized admin workflows, effective dates, expiry, reason codes, notifications and audit logging |
 | Identity documents/private storage | Not ported; Replit storage dependency remains in source | Migrate to private R2 with owner-scoped short-lived access, file signature checks, size limits, retention and deletion tests |
 | Scheduled jobs | Not ported | Replace process timers with idempotent Cloudflare Cron/Workflows and explicit service authorization |
@@ -53,13 +53,17 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 ### Added in this branch
 - `POST /api/bank/ledger-requests`: authenticated deposit/withdrawal request submission, six-digit transaction PIN verification, PIN lockout, amount validation using integer minor units, idempotency, customer/wallet restrictions and saved withdrawal destination ownership checks.
 - `PATCH /api/bank/admin/ledger-requests/:requestId`: allowlisted admin, role permission `admin:funding:review`, administrator transaction PIN and fixed-purpose database review function.
+- `GET /api/bank/admin/ledger-requests`: bounded read-only queue includes both pending deposits and withdrawals.
+- `PATCH /api/bank/vault/passcode`: changes the four-digit Vault passcode only with an active entitled Vault session, then revokes previous Vault sessions.
+- `POST /api/bank/vault/paystack/manage-renewal`: sends the Paystack subscription-management email for an existing linked recurring subscription.
+- Vault transfer-email, email-alert, receipt-template and push-category preference routes; security push alerts remain mandatory. Push provider/subscription delivery remains unconfigured.
 - Supabase migration `20261202101500_dutstar_customer_ledger_requests.sql`: signed-identity customer request procedure and administrator approval procedure. Approvals post balanced internal-ledger entries; withdrawals reserve balances until review.
 - Legacy `POST /api/bank/transfers`, `POST /api/bank/external-transfers`, and `POST /api/bank/incoming-external-transfers` explicitly return HTTP 410. They do not initiate external settlement.
 - Static security regression tests for the new customer and administrator ledger workflows.
 
 ### Not yet complete or verified
 - This branch's new Supabase migration has **not** been applied to the production database.
-- CI/build/typecheck has **not yet been confirmed** for the latest commits.
+- CI/build/typecheck has **not yet been confirmed** for the latest commits; an earlier run failed on a source-test boundary/assertion, which was corrected and re-run.
 - Customer/admin route parity is still incomplete: Vault preference and note mutations, Paystack renewal management, push subscription lifecycle, international-transfer request parity, remaining customer support/admin operations, and the outstanding admin customer/wallet/transaction management endpoints remain to be ported.
 - No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
 
