@@ -985,6 +985,26 @@ async function withCustomerWrite<T>(
   }
 }
 
+async function hasActiveVaultSession(env: Env, clerkUserId: string, token: string): Promise<boolean> {
+  if (!token || !env.SESSION_SECRET) return false;
+  const tokenHash = await vaultSessionTokenHash(token);
+  return withCustomerRead(env, clerkUserId, async (client) => {
+    const result = await client.query(
+      `SELECT 1
+         FROM public.bank_vault_sessions s
+         JOIN public.bank_users u ON u.id=s.user_id
+        WHERE s.user_id=$1 AND s.token_hash=$2 AND s.expires_at > now()
+          AND ((u.vault_subscription_status='active'
+                AND u.vault_subscription_expires_at > now())
+            OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                        WHERE e.user_id=$1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+        LIMIT 1`,
+      [clerkUserId,tokenHash],
+    );
+    return result.rowCount === 1;
+  });
+}
+
 async function customerProfile(client: DbClient, clerkUserId: string) {
   const result = await client.query(
     `SELECT id, email, customer_id, first_name, last_name, address, phone,
@@ -2733,6 +2753,176 @@ export default {
       } catch {
         return json({ error: "VAULT_TRANSACTION_NOTE_UNAVAILABLE" }, 503);
       }
+    }
+
+    // Vault-gated notification and receipt preferences.
+    if (url.pathname === "/api/bank/vault/transfer-email-alert" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      try {
+        const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+          "SELECT vault_email_alerts_enabled FROM public.bank_users WHERE id=$1 LIMIT 1",
+          [claims.sub],
+        ));
+        if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        return json({ enabled: result.rows[0].vault_email_alerts_enabled !== false });
+      } catch { return json({ error: "VAULT_EMAIL_PREFERENCES_UNAVAILABLE" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/vault/email-preferences" &&
+        (request.method === "GET" || request.method === "PATCH")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = vaultSessionCredential(request);
+      if (!token || !(await hasActiveVaultSession(env, claims.sub, token))) {
+        return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+      }
+      if (request.method === "GET") {
+        try {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            "SELECT vault_email_alerts_enabled FROM public.bank_users WHERE id=$1 LIMIT 1",
+            [claims.sub],
+          ));
+          if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          return json({ transactionEmailAlertsEnabled: result.rows[0].vault_email_alerts_enabled !== false });
+        } catch { return json({ error: "VAULT_EMAIL_PREFERENCES_UNAVAILABLE" }, 503); }
+      }
+      let body: { transactionEmailAlertsEnabled?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).length !== 1 || typeof body.transactionEmailAlertsEnabled !== "boolean") {
+        return json({ error: "INVALID_EMAIL_PREFERENCES" }, 400);
+      }
+      try {
+        const updated = await withCustomerWrite(env, claims.sub, async (client) => {
+          if (!(await hasActiveVaultSession(env, claims.sub!, token))) return false;
+          await client.query(
+            "UPDATE public.bank_users SET vault_email_alerts_enabled=$2,updated_at=now() WHERE id=$1",
+            [claims.sub,body.transactionEmailAlertsEnabled],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+             VALUES ($1,$1,'update_transfer_email_preferences','Customer updated Private Vault transaction email alert preference.')`,
+            [claims.sub],
+          );
+          return true;
+        });
+        if (!updated) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        return json({ transactionEmailAlertsEnabled: body.transactionEmailAlertsEnabled });
+      } catch { return json({ error: "VAULT_EMAIL_PREFERENCES_UPDATE_FAILED" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/vault/receipt-preference" &&
+        (request.method === "GET" || request.method === "PATCH")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      const token = vaultSessionCredential(request);
+      if (!token || !(await hasActiveVaultSession(env, claims.sub, token))) {
+        return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+      }
+      const supportedTemplates = new Set([
+        "standard","bank_payment","transfer_journey","transfer_ledger","settlement_statement",
+        "editorial_ledger","transfer_ledger_columnar","settlement_ledger","reconciliation_statement",
+        "settlement_timeline","archival_statement",
+      ]);
+      if (request.method === "GET") {
+        try {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            "SELECT preferred_receipt_template FROM public.bank_users WHERE id=$1 LIMIT 1",
+            [claims.sub],
+          ));
+          if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          return json({ preferredReceiptTemplate: result.rows[0].preferred_receipt_template || "standard" });
+        } catch { return json({ error: "RECEIPT_PREFERENCE_UNAVAILABLE" }, 503); }
+      }
+      let body: { preferredReceiptTemplate?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).length !== 1 || typeof body.preferredReceiptTemplate !== "string" ||
+          !supportedTemplates.has(body.preferredReceiptTemplate)) {
+        return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
+      }
+      try {
+        const updated = await withCustomerWrite(env, claims.sub, async (client) => {
+          if (!(await hasActiveVaultSession(env, claims.sub!, token))) return false;
+          await client.query(
+            "UPDATE public.bank_users SET preferred_receipt_template=$2,updated_at=now() WHERE id=$1",
+            [claims.sub,body.preferredReceiptTemplate],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+             VALUES ($1,$1,'update_transfer_receipt_preference','Customer changed the default receipt template.')`,
+            [claims.sub],
+          );
+          return true;
+        });
+        if (!updated) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        return json({ preferredReceiptTemplate: body.preferredReceiptTemplate });
+      } catch { return json({ error: "RECEIPT_PREFERENCE_UPDATE_FAILED" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/push/preferences" &&
+        (request.method === "GET" || request.method === "PATCH")) {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (request.method === "GET") {
+        try {
+          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+            `SELECT push_transfer_alerts_enabled,push_wallet_alerts_enabled,push_security_alerts_enabled
+               FROM public.bank_users WHERE id=$1 LIMIT 1`,
+            [claims.sub],
+          ));
+          if (!result.rows[0]) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+          return json({
+            transferEnabled: result.rows[0].push_transfer_alerts_enabled !== false,
+            walletEnabled: result.rows[0].push_wallet_alerts_enabled !== false,
+            securityEnabled: result.rows[0].push_security_alerts_enabled !== false,
+          });
+        } catch { return json({ error: "PUSH_PREFERENCES_UNAVAILABLE" }, 503); }
+      }
+      const token = vaultSessionCredential(request);
+      if (!token || !(await hasActiveVaultSession(env, claims.sub, token))) {
+        return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      const keys = Object.keys(body);
+      if (!keys.length || keys.some((key) => !["transferEnabled","walletEnabled","securityEnabled"].includes(key)) ||
+          keys.some((key) => typeof body[key] !== "boolean")) {
+        return json({ error: "INVALID_PUSH_PREFERENCES" }, 400);
+      }
+      try {
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          if (!(await hasActiveVaultSession(env, claims.sub!, token))) return false;
+          await client.query(
+            `UPDATE public.bank_users SET
+              push_transfer_alerts_enabled=coalesce($2,push_transfer_alerts_enabled),
+              push_wallet_alerts_enabled=coalesce($3,push_wallet_alerts_enabled),
+              push_security_alerts_enabled=coalesce($4,push_security_alerts_enabled),
+              updated_at=now() WHERE id=$1`,
+            [claims.sub,body.transferEnabled ?? null,body.walletEnabled ?? null,body.securityEnabled ?? null],
+          );
+          await client.query(
+            `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+             VALUES ($1,$1,'update_push_notification_preferences','Customer updated push notification category preferences.')`,
+            [claims.sub],
+          );
+          return true;
+        });
+        if (!result) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        return json({
+          transferEnabled: body.transferEnabled,
+          walletEnabled: body.walletEnabled,
+          securityEnabled: body.securityEnabled,
+        });
+      } catch { return json({ error: "PUSH_PREFERENCES_UPDATE_FAILED" }, 503); }
+    }
+
+    if (url.pathname === "/api/bank/push/config" && request.method === "GET") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      return json({ configured: false, provider: "unavailable", publicKey: null });
     }
 
     // Customer receipt preferences are Private Vault data: require the same active
