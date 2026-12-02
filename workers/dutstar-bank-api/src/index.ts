@@ -81,8 +81,9 @@ async function fetchFrankfurterRate(
   if (
     payload.base !== source ||
     payload.quote !== destination ||
-    !/^\\d{4}-\\d{2}-\\d{2}$/.test(rateDate) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(rateDate) ||
     !Number.isFinite(rateDateMs) ||
+    new Date(rateDateMs).toISOString().slice(0, 10) !== rateDate ||
     ageMs < -5 * 60_000 ||
     ageMs > 8 * 24 * 60 * 60_000 ||
     typeof payload.rate !== "number" ||
