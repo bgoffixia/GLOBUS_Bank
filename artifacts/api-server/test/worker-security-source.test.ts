@@ -1137,3 +1137,21 @@ test("DUTSTAR private Vault file endpoints require Vault session, client encrypt
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_vault_entitlement_revoke_v1"));
   assert.ok(migration.includes("size_bytes <= 10485760"));
 });
+
+test("DUTSTAR Vault email branding settings are Vault-session gated and owner scoped",()=>{
+  const start=workerSource.indexOf('url.pathname==="/api/bank/vault/email-settings"');
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0&&end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("hasActiveVaultSession"));
+  assert.ok(route.includes("withCustomerRead"));
+  assert.ok(route.includes("withCustomerWrite"));
+  assert.ok(route.includes("senderName"));
+  assert.ok(route.includes("brandColor"));
+  assert.ok(route.includes("includeReference"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202150000_dutstar_vault_email_branding_settings.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("GRANT SELECT"));
+  assert.ok(migration.includes("GRANT UPDATE"));
+  assert.ok(migration.includes("length(receipt_footer) <= 300"));
+});
