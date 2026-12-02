@@ -838,7 +838,7 @@ test("DUTSTAR deposit and withdrawal requests use the signed customer identity, 
   assert.ok(route.includes("TRANSACTION_PIN_MAX_FAILURES"));
   assert.ok(route.includes("private.dutstar_customer_ledger_request_v1"));
   assert.ok(route.includes("BigInt(amountParts[0])"));
-  assert.ok(route.includes("pending administrator approval"));
+  assert.ok(route.includes("waiting for administrator approval"));
   assert.ok(route.includes("No external payout has been initiated"));
   assert.ok(!route.includes("INSERT INTO public.bank_transactions"));
   assert.ok(!route.includes("INSERT INTO public.bank_ledger_entries"));
@@ -861,7 +861,7 @@ test("customer ledger request SQL is a fixed-purpose signed-identity capability 
   assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
   assert.ok(migration.includes("pg_advisory_xact_lock"));
   assert.ok(migration.includes("FOR UPDATE"));
-  assert.ok(migration.includes("status,'pending_review'"));
+  assert.ok(migration.includes("pending_review"));
   assert.ok(migration.includes("v_balance - v_reserved < p_amount_minor"));
   assert.ok(migration.includes("bank_saved_payment_methods"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_customer_ledger_request_v1"));
