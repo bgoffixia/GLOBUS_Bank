@@ -1,23 +1,23 @@
 # DUTSTAR BANK feature-parity implementation tracker
 
-Status: implementation tracker for the staged migration branch. This is not a production-readiness or live-banking certification.
+Status: implementation and release tracker. Production Supabase schema/security migrations have been applied, but this is not a production-readiness or live-banking certification.
 
 Source repository: `bgoffixia/GLOBUS_Bank`
 Migration branch: `dutstar/express-route-parity`
-Current verified commit: `ffda7f7c597820bfa879f998e33f5a745eece0ea` (CI run 902 passed)
+Current candidate commit: `528dc1f2042fe8dcd0d867430fe66251356b281f` (latest CI run 908 pending).
 Target: `https://www.bank.dutstar.online`
 Legacy production: GLOBUS remains unchanged.
 
 ## Verified migration baseline
 
-- Latest branch CI run: passed (run 902; commit `ffda7f7c597820bfa879f998e33f5a745eece0ea`).
+- Last completed branch CI run: passed (run 905; commit `8c88b37d4322ec075571481b9951c34cdd3321c7`). Latest candidate CI run 908 and DUTSTAR verification run 685 are pending.
 - Latest DUTSTAR verification run: passed (run 46052209263).
 - Typecheck, frontend production build, Worker/static-asset dry-run, and existing CI regression suite passed on the current branch head.
 - Worker source implements authenticated, read-only routes: `GET /api/session`, `GET /api/bank/me`, `GET /api/bank/dashboard`, `GET /api/bank/wallets`, and `GET /api/bank/transactions`.
 - The Worker now implements a substantial set of authenticated customer and admin routes. Remaining routes still fail closed rather than silently proxying to Express.
 - Customer read queries use verified Clerk JWT subject, parameterized SQL, a transaction-local customer context, and the non-login `dutstar_api` database role.
-- Live database audit confirms `dutstar_api` is NOLOGIN, NOSUPERUSER, NOBYPASSRLS. Its current grants are read-only and limited to the read-model tables. Seven read policies exist for profile, wallets, transactions, ledger entries, restrictions, sandbox requests, and exchange rates.
-- RLS is enabled on all 27 `bank_*` tables. Public API roles still have legacy table grants, but no broad customer policies; RLS therefore remains an important control and must be retested after any policy/grant change.
+- Production database audit confirms `dutstar_api` is NOLOGIN, NOSUPERUSER, NOBYPASSRLS. Customer identity is verified through the signed Worker identity function. The production database currently has 87 public RLS policies; 41 reference the signed identity verifier.
+- RLS is enabled on all 29 production public tables. Customer ownership policies are request-scoped; continue negative cross-customer testing and avoid broad policies or grants.
 - The initial Worker baseline had vault, deposits, and withdrawals disabled. The current parity branch adds partial Vault operations and admin-reviewed internal-ledger deposit/withdrawal requests. It remains a simulation-only API, not a real-money banking or settlement system.
 
 ## Feature parity matrix
@@ -31,7 +31,7 @@ Legacy production: GLOBUS remains unchanged.
 | Wallets and balances | Read-only wallet API implemented; balance derived from ledger | Reconcile all currencies and ledger-derived balances against source; verify pending/reserved amounts |
 | Transaction history and receipts | Read-only transaction API implemented | Verify filtering, pagination, receipt templates, PDF generation, privacy and historical compatibility |
 | Internal transfers | Legacy member-to-member endpoint explicitly retired with HTTP 410 | Keep retired unless a separately approved internal transfer product is specified; no external settlement is implied |
-| Deposits and withdrawals | Customer request + admin approval handlers and fixed-purpose SQL procedures added on `dutstar/express-route-parity`; internal ledger only | Apply migration after review; test approval/rejection, concurrent requests, reservations, ledger balancing and cross-customer isolation. No external payout or live settlement |
+| Deposits and withdrawals | Customer request + admin approval handlers and fixed-purpose SQL procedures applied to production; internal ledger only | Complete integration tests for approval/rejection, concurrent requests, reservations, ledger balancing and cross-customer isolation. No external payout or live settlement |
 | Transaction PIN | Customer PIN setup/change and request/admin verification use scrypt, failed-attempt counters and lockout | Complete reset parity and recovery tests; validate PIN flows with real authorized accounts |
 | Private Vault | Sessions, passcode initialize/unlock/reset/change, encrypted note CRUD, wallet controls, email/receipt preferences and transfer-email toggle implemented; billing and admin entitlements partially implemented | Complete advanced email branding/preferences, transfer alert delivery, admin grants/revocation parity, private-file storage and full contract tests |
 | Paystack Vault subscription | One-time checkout initialization, verification, signed webhook and subscription-management email for existing recurring subscriptions implemented; new recurring checkout remains disabled | Complete lifecycle reconciliation, cancellation-state sync, provider-event replay/failure tests and end-to-end provider verification |
@@ -68,7 +68,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 - Added administrator Vault entitlement grant/revocation endpoints at `POST /api/bank/admin/vault-entitlements` and `DELETE /api/bank/admin/vault-entitlements/:userId`. They require the allowlisted admin role, `admin:vault:write`, administrator transaction PIN, a reason, and fixed-purpose database procedures owned by `dutstar_admin_fn`; both actions are audited.
 - Added private Vault file metadata and owner-checked R2 routes for listing, uploading, metadata lookup, content download and deletion. Uploads require client-encrypted binary payloads, a 10 MiB limit, a live Vault session, private bucket access and customer RLS. No public URLs are issued.
-- Added additive migrations `20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql` and `20261202150000_dutstar_vault_email_branding_settings.sql`. Neither has been applied to any production database.
+- Added additive migrations `20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql` and `20261202150000_dutstar_vault_email_branding_settings.sql`; both have been applied to production Supabase. Private-file/R2 end-to-end acceptance remains pending.
 - Added Vault-session-gated advanced email/receipt appearance settings (sender display label, validated brand color, bounded footer and receipt content toggles). These are template preferences only and cannot alter sender domains or provider credentials.
 - Added encrypted-at-rest browser push subscription registration/list/removal and a VAPID-authenticated empty-payload wake-up delivery test endpoint. Delivery requires `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, and `PUSH_VAPID_SUBJECT` Cloudflare secrets plus the existing encryption key. The endpoint is not yet wired to every notification-producing workflow; event-driven fan-out, retry/backoff and delivery telemetry remain outstanding.
 
@@ -76,7 +76,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 - Added PATCH routes for customer account status, profile fields and account tier; wallet status/transfer/deposit/withdrawal controls; transaction status and transaction date.
 - All routes require the relevant admin permission and the administrator's transaction PIN, validate fields and target IDs, and call one fixed-purpose SQL function under `dutstar_admin_write`. The function owner has column-scoped table privileges, explicit action/field whitelists and writes audit records. Self account-status changes are blocked.
-- Added additive migration `20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql`; not applied to production.
+- Added additive migration `20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql`; applied to production. Admin route integration and authorization tests remain required.
 - Fixed the push-subscription regression assertion that caused the latest CI failure.
 
 ### Admin finance and recovery parity — 2026-12-02
@@ -87,13 +87,13 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Completed/reversed transactions are immutable through metadata/status correction routes. A separate compensating reversal route mirrors original ledger entries and refuses reversal if it would make a wallet negative. No unsafe overwrite of posted amounts was added.
 - Added server-side FX preview and confirmation for legacy non-USD wallet conversion to USD, including atomic batches of up to 25 wallets. Preview requires a live exchange-rate quote, positive balance, active customer/wallet, no pending transactions or active restrictions. Confirmation re-fetches the rate, checks quoted balances/rates, requires admin PIN and posts balanced source/target currency clearing entries. Source wallets are left open with zero ledger balance.
 - Admin PIN reset clears the stored hash and lockout counters. Admin password reset is a Clerk handoff: verified primary email required, recovery-required metadata is set and active sessions are revoked. No administrator-generated or directly assigned customer password is used.
-- Added migrations `20261202180000_dutstar_admin_finance_and_recovery_workflows.sql` and `20261202190000_dutstar_admin_finance_function_cleanup.sql`. The latter replaces the draft finance function with a single clean definition; reversal retries are idempotent. Source-level regression coverage includes route guards, finance actions, and clean function branch counts. Migrations remain unapplied; current-head CI run 900 passed, while database migration execution and integration validation remain pending.
+- Added migrations `20261202180000_dutstar_admin_finance_and_recovery_workflows.sql` and `20261202190000_dutstar_admin_finance_function_cleanup.sql`. The corrected finance function and restricted ACL were applied to production. Production transactions and ledger rows were not modified by these migrations. Financial workflow integration, concurrency, idempotency and ledger reconciliation tests remain pending.
 
 ### Not yet complete or verified
-- The branch's additive Supabase migrations have **not** been applied to the production database.
-- Earlier Wrangler dry-runs and security regression suites passed at their recorded commits. Current-head CI run 902 completed successfully. The Supabase Preview check was skipped because this PR branch is not associated with a Supabase preview branch; database migration execution and integration validation remain pending. This confirms CI status only; it does not replace database integration, financial workflow, or production acceptance testing.
+- The branch's additive Supabase migrations have been applied to production Supabase project `pqarxcnoarfjbyjymepe`; migration execution is recorded. This does not establish complete application acceptance.
+- CI run 905 passed frontend build, Worker dry-run, security/regression tests and Playwright viewports. Candidate CI run 908 and DUTSTAR verification run 685 are pending. Supabase Preview is skipped because this branch is not linked to a preview branch. These checks do not replace database integration, financial workflow, or production acceptance testing.
 - Remaining customer/admin parity: admin transaction internal-processing and correction workflows; wallet currency migration and funding adjustment/review; customer transaction-PIN reset and account password-reset handoff; customer account/profile fields not included in this slice; notification event fan-out/retries and delivery telemetry; remaining Vault receipt/private-file lifecycle and support attachment/staff workflows; personal-finance and loan operations. Some external/international payout routes remain intentionally disabled rather than re-enabled.
-- No Worker deployment, DNS change, production data write, or encryption-key change has been performed.
+- No candidate Worker deployment or DNS/SSL cutover has been performed. The live Worker remains dashboard version `63d6a0ce`; Pages production still serves the `main` commit `09f5c4674c9413d8edccd31bfc606c1df7cada26`. No customer transaction or ledger data was modified; additive production schema migrations were applied.
 
 
 ## Delivery sequence
@@ -127,7 +127,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ## Non-negotiable safeguards
 
-- Do not merge this draft PR or change production traffic solely because CI passes.
+- Do not merge the production-promotion PR or change production traffic solely because CI passes; complete the required end-to-end and security acceptance checks first.
 - Do not point the application at D1 as a substitute for its PostgreSQL database.
 - Do not modify existing GLOBUS customer records, credentials, encryption keys, DNS, or production services as part of this staged work.
 - Do not expose database, Clerk, encryption, email, or payment secrets in source or frontend variables.
@@ -138,4 +138,4 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 
 ## Current release decision
 
-The latest branch build workflow (run 902) passes. The Supabase Preview check is skipped because no preview branch is linked. Feature parity and database integration remain incomplete. DUTSTAR is a staged read-only customer-data experience, not a complete replacement for GLOBUS and not a live-money banking platform. Production cutover remains blocked until the phases and gates above are completed.
+The last completed branch CI run (905) passed; latest candidate CI run (908) and DUTSTAR verification run (685) are pending. Supabase Preview is skipped because no preview branch is linked. Feature parity and database integration remain incomplete. DUTSTAR is not yet a complete replacement for GLOBUS and is not a live-money banking platform. Production Worker/frontend cutover remains blocked until the phases and gates above are completed.
