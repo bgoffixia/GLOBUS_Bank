@@ -5080,6 +5080,112 @@ export default {
     }
 
 
+    // Customer-record Private Vault subscription removal. This is separate from
+    // admin-granted entitlements: only an inactive decision is accepted, recurring
+    // Paystack renewals must be cancelled by the member first, and payment records
+    // are never approved/rejected or rewritten by this operation.
+    const vaultSubscriptionAdminMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/users\\/([^/]+)\\/vault-subscription$/);
+    if (vaultSubscriptionAdminMatch && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let auth;
+      try { auth = await getAdminAuthorization(claims.sub, env); }
+      catch { return json({ error: "ADMIN_IDENTITY_UNAVAILABLE" }, 503); }
+      if (!auth || !adminHasPermission(auth, "admin:customers:write")) {
+        return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+      }
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).some((key) => key !== "status") || body.status !== "inactive") {
+        return json({
+          error: "MANUAL_VAULT_SUBSCRIPTION_DECISIONS_DISABLED",
+          message: "Administrators cannot manually approve or reject Vault subscriptions. Only confirmed Paystack payments activate access.",
+        }, 409);
+      }
+      const targetUserId = decodeURIComponent(vaultSubscriptionAdminMatch[1]);
+      if (!targetUserId || targetUserId.length > 255 || targetUserId.includes("/")) {
+        return json({ error: "INVALID_CUSTOMER_ID" }, 400);
+      }
+      if (!env.DB) return json({ error: "DATABASE_UNAVAILABLE" }, 503);
+      const db = new Client({
+        connectionString: env.DB.connectionString,
+        connectionTimeoutMillis: 5000,
+        query_timeout: 12000,
+      });
+      let tx = false;
+      try {
+        await db.connect();
+        await db.query("BEGIN");
+        tx = true;
+        await db.query("SET LOCAL ROLE dutstar_admin_write");
+        const actor = await db.query(
+          "SELECT id FROM public.bank_users WHERE id = $1 LIMIT 1",
+          [claims.sub],
+        );
+        if (!actor.rows[0]) {
+          await db.query("ROLLBACK"); tx = false;
+          return json({ error: "ADMIN_BANK_PROFILE_NOT_FOUND" }, 409);
+        }
+        const target = await db.query(
+          `SELECT id, vault_subscription_auto_renew
+             FROM public.bank_users WHERE id = $1 FOR UPDATE`,
+          [targetUserId],
+        );
+        if (!target.rows[0]) {
+          await db.query("ROLLBACK"); tx = false;
+          return json({ error: "CUSTOMER_NOT_FOUND" }, 404);
+        }
+        if (target.rows[0].vault_subscription_auto_renew === true) {
+          await db.query("ROLLBACK"); tx = false;
+          return json({
+            error: "PAYSTACK_RENEWAL_ACTIVE",
+            message: "The member must cancel Paystack renewal before an administrator can remove Vault access.",
+          }, 409);
+        }
+        const reason = "Administrator removed Private Vault subscription access from the customer record.";
+        const updated = await db.query(
+          `UPDATE public.bank_users
+              SET vault_subscription_status = 'inactive',
+                  vault_subscription_reviewed_at = now(),
+                  vault_subscription_reviewed_by_user_id = $2,
+                  vault_subscription_reason = $3,
+                  vault_subscription_expires_at = NULL,
+                  vault_subscription_plan = NULL,
+                  vault_subscription_amount_minor = NULL,
+                  updated_at = now()
+            WHERE id = $1
+            RETURNING id, vault_subscription_status, vault_subscription_expires_at`,
+          [targetUserId, claims.sub, reason],
+        );
+        await db.query("DELETE FROM public.bank_vault_sessions WHERE user_id = $1", [targetUserId]);
+        await db.query(
+          `INSERT INTO public.bank_audit_logs (actor_user_id, target_user_id, action, reason)
+           VALUES ($1, $2, 'revoke_private_vault_subscription', $3)`,
+          [claims.sub, targetUserId, reason],
+        );
+        await db.query("COMMIT"); tx = false;
+        return json({
+          userId: String(updated.rows[0].id),
+          status: String(updated.rows[0].vault_subscription_status),
+          expiresAt: updated.rows[0].vault_subscription_expires_at
+            ? new Date(updated.rows[0].vault_subscription_expires_at).toISOString()
+            : null,
+        });
+      } catch (error) {
+        if (tx) { try { await db.query("ROLLBACK"); } catch { /* best effort */ } }
+        const code = typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code) : "";
+        if (code === "42501") return json({ error: "ADMIN_PERMISSION_DENIED" }, 403);
+        console.error("DUTSTAR_ADMIN_VAULT_SUBSCRIPTION_REMOVE_FAILED", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        return json({ error: "VAULT_SUBSCRIPTION_UPDATE_UNAVAILABLE" }, 503);
+      } finally {
+        try { await db.end(); } catch { /* best effort */ }
+      }
+    }
+
     // Admin Vault entitlement lifecycle: allowlist + role permission + administrator PIN.
     if ((url.pathname === "/api/bank/admin/vault-entitlements" && request.method === "POST") ||
         (/^\/api\/bank\/admin\/vault-entitlements\/[^/]+$/.test(url.pathname) && request.method === "DELETE")) {
