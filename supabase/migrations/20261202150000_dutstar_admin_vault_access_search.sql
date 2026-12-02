@@ -59,8 +59,7 @@ BEGIN
         ELSE COALESCE(u.vault_subscription_status::text, 'inactive')
       END AS subscription_status,
       (u.vault_subscription_status = 'active'
-       AND u.vault_subscription_expires_at IS NOT NULL
-       AND u.vault_subscription_expires_at > now()) AS subscription_active,
+       AND (u.vault_subscription_expires_at IS NULL OR u.vault_subscription_expires_at > now())) AS subscription_active,
       u.vault_subscription_expires_at AS subscription_expires_at,
       (e.user_id IS NOT NULL AND (e.expires_at IS NULL OR e.expires_at > now())) AS admin_grant_active,
       e.granted_at AS admin_grant_at,
