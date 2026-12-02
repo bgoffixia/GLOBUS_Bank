@@ -1260,8 +1260,8 @@ test("public inquiry SQL uses narrow SECURITY DEFINER capabilities without grant
     new URL("../../../supabase/migrations/20261202200000_dutstar_public_lookup_and_transfer_inquiry.sql", import.meta.url),
     "utf8",
   );
-  assert.equal((migration.match(/CREATE OR REPLACE FUNCTION private\\.dutstar_public_/g) ?? []).length, 3);
-  assert.equal((migration.match(/LANGUAGE plpgsql\\nSECURITY DEFINER/g) ?? []).length, 3);
+  assert.equal((migration.match(/CREATE OR REPLACE FUNCTION private\.dutstar_public_/g) ?? []).length, 3);
+  assert.equal((migration.match(/LANGUAGE plpgsql\nSECURITY DEFINER/g) ?? []).length, 3);
   assert.equal((migration.match(/SET search_path = ''/g) ?? []).length, 3);
   assert.ok(migration.includes("OWNER TO postgres"));
   assert.ok(migration.includes("FOR UPDATE OF l"));
