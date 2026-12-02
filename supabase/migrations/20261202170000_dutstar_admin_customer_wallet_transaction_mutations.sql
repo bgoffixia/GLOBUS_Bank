@@ -28,7 +28,7 @@ CREATE POLICY dutstar_admin_fn_mutation_audit_insert ON public.bank_audit_logs F
 CREATE OR REPLACE FUNCTION private.dutstar_admin_customer_wallet_transaction_mutation_v1(
   p_action text,p_actor_user_id text,p_target_id text,p_payload jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE v_row record; v_reason text; v_status text; v_result jsonb;
+DECLARE v_row record; v_reason text; v_status text; v_current_transaction_status text; v_result jsonb;
 BEGIN
   v_reason:=nullif(btrim(p_payload->>'reason'),'');
   IF p_actor_user_id IS NULL OR length(p_actor_user_id) NOT BETWEEN 1 AND 128
@@ -91,6 +91,19 @@ BEGIN
   ELSIF p_action='transaction_status' THEN
     v_status:=p_payload->>'status';
     IF v_status NOT IN ('pending','completed','failed','rejected','reversed') THEN RAISE EXCEPTION 'invalid transaction status' USING ERRCODE='22023'; END IF;
+    SELECT status::text INTO v_current_transaction_status FROM public.bank_transactions WHERE id=p_target_id::uuid FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'transaction not found' USING ERRCODE='P0002'; END IF;
+    IF v_current_transaction_status IN ('completed','reversed') AND v_status<>v_current_transaction_status THEN
+      RAISE EXCEPTION 'posted transaction history is immutable; use a compensating reversal' USING ERRCODE='55000'; END IF;
+    IF v_status='reversed' AND v_current_transaction_status<>'reversed' THEN
+      RAISE EXCEPTION 'use the compensating reversal workflow to reverse a transaction' USING ERRCODE='55000'; END IF;
+    IF v_status='completed' AND v_current_transaction_status<>'completed' THEN
+      IF NOT EXISTS(SELECT 1 FROM public.bank_ledger_entries WHERE transaction_id=p_target_id::uuid) OR
+         EXISTS(SELECT currency FROM public.bank_ledger_entries WHERE transaction_id=p_target_id::uuid GROUP BY currency
+                HAVING sum(CASE WHEN side='debit' THEN amount_minor ELSE 0 END)<>sum(CASE WHEN side='credit' THEN amount_minor ELSE 0 END)) THEN
+        RAISE EXCEPTION 'transaction cannot be completed without balanced ledger postings' USING ERRCODE='55000';
+      END IF;
+    END IF;
     UPDATE public.bank_transactions SET status=v_status::public.bank_transaction_status,
       admin_notes=CASE WHEN p_payload?'adminNotes' THEN left(nullif(btrim(p_payload->>'adminNotes'),''),1000) ELSE admin_notes END
       WHERE id=p_target_id::uuid RETURNING id,reference,status,admin_notes INTO v_row;
