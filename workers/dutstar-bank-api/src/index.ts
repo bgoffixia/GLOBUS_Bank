@@ -2862,18 +2862,18 @@ export default {
       let accountNumberEncrypted: string | null = null;
 
       if (method === "bank_card") {
-        cardBrand = typeof body.cardBrand === "string" ? body.cardBrand.trim().slice(0, 40) : null;
+        cardBrand = typeof body.cardBrand === "string" ? body.cardBrand.trim() : null;
         lastFour = typeof body.lastFour === "string" ? body.lastFour.trim() : "";
-        if (!cardBrand || !/^[0-9]{4}$/.test(lastFour)) {
+        if (!cardBrand || cardBrand.length > 40 || !/^[0-9]{4}$/.test(lastFour)) {
           return json({ error: "INVALID_CARD_DETAILS" }, 400);
         }
       } else {
-        bankName = typeof body.bankName === "string" ? body.bankName.trim().slice(0, 120) : null;
-        accountHolder = typeof body.accountHolder === "string" ? body.accountHolder.trim().slice(0, 160) : null;
-        country = typeof body.country === "string" ? body.country.trim().toUpperCase().slice(0, 2) : null;
+        bankName = typeof body.bankName === "string" ? body.bankName.trim() : null;
+        accountHolder = typeof body.accountHolder === "string" ? body.accountHolder.trim() : null;
+        country = typeof body.country === "string" ? body.country.trim().slice(0, 80) : null;
         const accountNumber = typeof body.bankAccountNumber === "string" ? body.bankAccountNumber : "";
         if (!bankName || bankName.length > 120 || !accountHolder || accountHolder.length > 160 || !accountNumber.trim() || accountNumber.length > 96 ||
-            (country !== null && !/^[A-Z]{2}$/.test(country))) {
+            (typeof body.country === "string" && body.country.trim().length > 80)) {
           return json({ error: "INVALID_BANK_ACCOUNT_DETAILS" }, 400);
         }
         let normalized: string;
