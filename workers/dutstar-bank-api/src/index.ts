@@ -5114,6 +5114,7 @@ export default {
     // Administrator financial operations and account-recovery handoffs.
     const adminFinanceMatch=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f-]{36})\/(process|funding-review)$/i);
     const adminPinResetMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/transaction-pin\/reset$/);
+    const adminFundingCreateMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/funding$/);
     const adminPasswordResetMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/password-reset$/);
     const adminCurrencyPreview=url.pathname==="/api/bank/admin/wallet-currency-migration/preview"&&request.method==="GET";
     const adminCurrencyConvert=url.pathname==="/api/bank/admin/wallet-currency-migration"&&request.method==="POST";
