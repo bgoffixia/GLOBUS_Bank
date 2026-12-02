@@ -186,10 +186,10 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
-  v_request public.bank_sandbox_requests%ROWTYPE;
-  v_transaction public.bank_transactions%ROWTYPE;
-  v_user public.bank_users%ROWTYPE;
-  v_wallet public.bank_wallets%ROWTYPE;
+  v_request record;
+  v_transaction record;
+  v_user record;
+  v_wallet record;
   v_balance numeric := 0;
   v_reserved numeric := 0;
   v_request_status text;
@@ -201,7 +201,9 @@ BEGIN
     RAISE EXCEPTION 'invalid administrator ledger review' USING ERRCODE = '22023';
   END IF;
 
-  SELECT * INTO v_request FROM public.bank_sandbox_requests
+  SELECT id,transaction_id,reference,user_id,type,currency,amount_minor,status,created_at,
+         saved_payment_method_id
+    INTO v_request FROM public.bank_sandbox_requests
    WHERE id = p_request_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'ledger request not found' USING ERRCODE = 'P0002'; END IF;
   IF v_request.type NOT IN ('deposit','withdrawal') THEN
@@ -211,10 +213,12 @@ BEGIN
     RAISE EXCEPTION 'ledger request already reviewed' USING ERRCODE = '23505';
   END IF;
 
-  SELECT * INTO v_transaction FROM public.bank_transactions
+  SELECT id,to_wallet_id,from_wallet_id,description
+    INTO v_transaction FROM public.bank_transactions
    WHERE id = v_request.transaction_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'request transaction not found' USING ERRCODE = 'P0002'; END IF;
-  SELECT * INTO v_user FROM public.bank_users WHERE id = v_request.user_id FOR UPDATE;
+  SELECT id,email,account_status,vault_subscription_status,vault_subscription_expires_at
+    INTO v_user FROM public.bank_users WHERE id = v_request.user_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'customer account not found' USING ERRCODE = 'P0002'; END IF;
 
   IF p_decision = 'approve' THEN
@@ -230,7 +234,8 @@ BEGIN
   END IF;
 
   IF v_request.type = 'deposit' THEN
-    SELECT * INTO v_wallet FROM public.bank_wallets
+    SELECT id,status,deposits_enabled,withdrawals_enabled
+      INTO v_wallet FROM public.bank_wallets
      WHERE id = v_transaction.to_wallet_id AND user_id = v_user.id FOR UPDATE;
     IF NOT FOUND OR v_wallet.status <> 'active' THEN
       RAISE EXCEPTION 'deposit wallet unavailable' USING ERRCODE = 'P0002';
@@ -239,7 +244,8 @@ BEGIN
       RAISE EXCEPTION 'wallet deposits disabled' USING ERRCODE = '42501';
     END IF;
   ELSE
-    SELECT * INTO v_wallet FROM public.bank_wallets
+    SELECT id,status,deposits_enabled,withdrawals_enabled
+      INTO v_wallet FROM public.bank_wallets
      WHERE id = v_transaction.from_wallet_id AND user_id = v_user.id FOR UPDATE;
     IF NOT FOUND OR v_wallet.status <> 'active' THEN
       RAISE EXCEPTION 'withdrawal wallet unavailable' USING ERRCODE = 'P0002';
