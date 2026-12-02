@@ -3539,26 +3539,40 @@ export default {
       try {
         let rows: Array<{ source_currency: string; destination_currency: string; rate: string | number; updated_at: string | Date }>;
         if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
+          // Supabase remains the configured override source. If its quote-table
+          // read is unavailable, continue to the public reference provider
+          // below rather than making every otherwise-supported pair unusable.
+          // Do not fall back to Hyperdrive here: that would mask a Data API
+          // cutover problem. Frankfurter is only an indicative quote fallback.
           if (claims.role !== "authenticated") return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
           const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
           if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !token) {
-            return json({ error: "SUPABASE_DATA_API_NOT_CONFIGURED" }, 503);
+            rows = [];
+          } else {
+            try {
+              rows = await fetchExchangeRatesFromSupabase({
+                supabaseUrl: env.SUPABASE_URL,
+                publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
+                clerkSessionToken: token,
+              });
+            } catch {
+              rows = [];
+            }
           }
-          rows = await fetchExchangeRatesFromSupabase({
-            supabaseUrl: env.SUPABASE_URL,
-            publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
-            clerkSessionToken: token,
-          });
         } else {
-          const result = await withCustomerRead(env, claims.sub, (client) => client.query(
-            `SELECT source_currency,destination_currency,rate::text,updated_at
-               FROM public.bank_exchange_rates
-              WHERE (source_currency=$1 AND destination_currency=$2)
-                 OR (source_currency=$2 AND destination_currency=$1)
-              ORDER BY updated_at DESC LIMIT 2`,
-            [sourceCurrency,destinationCurrency],
-          ));
-          rows = result.rows;
+          try {
+            const result = await withCustomerRead(env, claims.sub, (client) => client.query(
+              `SELECT source_currency,destination_currency,rate::text,updated_at
+                 FROM public.bank_exchange_rates
+                WHERE (source_currency=$1 AND destination_currency=$2)
+                   OR (source_currency=$2 AND destination_currency=$1)
+                ORDER BY updated_at DESC LIMIT 2`,
+              [sourceCurrency,destinationCurrency],
+            ));
+            rows = result.rows;
+          } catch {
+            rows = [];
+          }
         }
         const direct = rows.find(row => row.source_currency === sourceCurrency && row.destination_currency === destinationCurrency);
         const inverse = rows.find(row => row.source_currency === destinationCurrency && row.destination_currency === sourceCurrency);
