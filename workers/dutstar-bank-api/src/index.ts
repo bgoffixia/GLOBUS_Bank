@@ -2315,6 +2315,67 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/vault/passcode" && request.method === "PATCH") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
+        return json({ error: "VAULT_SECURITY_NOT_CONFIGURED" }, 503);
+      }
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+      let body: { newPasscode?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (Object.keys(body).length !== 1 || typeof body.newPasscode !== "string" ||
+          !/^\\d{4}$/.test(body.newPasscode)) {
+        return json({ error: "INVALID_VAULT_PASSCODE" }, 400);
+      }
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const result = await withCustomerWrite(env, claims.sub, async (client) => {
+          const selected = await client.query(
+            `SELECT vault_subscription_status,vault_subscription_expires_at,
+                    EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                             WHERE e.user_id=bank_users.id
+                               AND (e.expires_at IS NULL OR e.expires_at > now())) AS admin_grant_active
+               FROM public.bank_users WHERE id=$1 FOR UPDATE`,
+            [claims.sub],
+          );
+          const user = selected.rows[0];
+          if (!user) return "missing" as const;
+          const session = await client.query(
+            `SELECT 1 FROM public.bank_vault_sessions
+              WHERE user_id=$1 AND token_hash=$2 AND expires_at > now() LIMIT 1`,
+            [claims.sub,tokenHash],
+          );
+          if (!session.rowCount) return "expired" as const;
+          const activeSubscription = user.vault_subscription_status === "active" &&
+            Boolean(user.vault_subscription_expires_at) &&
+            new Date(user.vault_subscription_expires_at).getTime() > Date.now();
+          if (!activeSubscription && !user.admin_grant_active) return "not_entitled" as const;
+          const salt = randomBytes(16);
+          const derived = await new Promise<Buffer>((resolve,reject) => {
+            scryptCallback(`${body.newPasscode as string}:${env.SESSION_SECRET}`,salt,64,
+              (error,key) => error ? reject(error) : resolve(key as Buffer));
+          });
+          const encoded = "scrypt$" + salt.toString("hex") + "$" + derived.toString("hex");
+          await client.query(
+            `UPDATE public.bank_users SET vault_passcode_hash=$2,
+               vault_passcode_failed_attempts=0,vault_passcode_locked_until=NULL,updated_at=now()
+             WHERE id=$1`,
+            [claims.sub,encoded],
+          );
+          await client.query("DELETE FROM public.bank_vault_sessions WHERE user_id=$1",[claims.sub]);
+          return "updated" as const;
+        });
+        if (result === "missing") return json({ error: "BANK_ACCOUNT_NOT_FOUND" },404);
+        if (result === "expired") return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" },423);
+        if (result === "not_entitled") return json({ error: "PRIVATE_VAULT_ACCESS_REQUIRED" },403);
+        return jsonWithHeaders({ configured: true, sessionsRevoked: true },
+          200,{ "set-cookie": vaultDeviceCookie(null) });
+      } catch { return json({ error: "VAULT_PASSCODE_UPDATE_UNAVAILABLE" },503); }
+    }
+
     if (url.pathname === "/api/bank/vault/status" && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
