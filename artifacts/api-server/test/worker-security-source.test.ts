@@ -1232,4 +1232,7 @@ test("DUTSTAR admin finance, funding review, currency migration and recovery rou
   assert.equal(cleaned.split("IF p_action='process_transfer' THEN").length-1,1);
   assert.equal(cleaned.split("IF p_action='review_funding' THEN").length-1,1);
   assert.ok(cleaned.includes("reverse_transaction"));
+  const customerMutation=readFileSync(new URL("../../../supabase/migrations/20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql",import.meta.url),"utf8");
+  assert.ok(customerMutation.includes("posted transaction history is immutable"));
+  assert.ok(customerMutation.includes("balanced ledger postings"));
 });
