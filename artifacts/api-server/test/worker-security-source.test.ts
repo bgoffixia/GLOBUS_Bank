@@ -1035,6 +1035,6 @@ test("international bank transfer requests are retired and cannot create externa
   assert.ok(start >= 0 && end > start);
   const route = workerSource.slice(start, end);
   assert.ok(route.includes("INTERNATIONAL_TRANSFERS_RETIRED"));
-  assert.ok(route.includes("No external payouts"));
+  assert.ok(route.includes("external payouts are not available"));
   assert.ok(route.includes("}, 410)"));
 });
