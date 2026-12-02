@@ -37,9 +37,9 @@ Legacy production: GLOBUS remains unchanged.
 | Paystack Vault subscription | One-time checkout initialization, verification, signed webhook and subscription-management email for existing recurring subscriptions implemented; new recurring checkout remains disabled | Complete lifecycle reconciliation, cancellation-state sync, provider-event replay/failure tests and end-to-end provider verification |
 | Customer notifications | Notification list/read/clear, email preferences and push category preferences implemented; security alerts remain mandatory | Configure an approved push provider and port push subscription lifecycle, delivery adapters, retries and deduplication |
 | Support conversations/messages | Customer conversation creation, list, messages and read state implemented | Port administrator support queue/reply/read workflows, staff access controls and audit trail |
-| Personal finance tools | Not ported to Worker | Port feature routes and data ownership controls; validate calculations and export privacy |
+| Personal finance tools | Report and loan-application API slices are partially ported | Complete all finance workspace routes and data ownership controls; validate calculations and export privacy |
 | Admin workspace and customer management | Verified Clerk primary-email allowlist, role permissions, summary/list reads, customer detail, audit/settings/restriction reads, restriction mutations, erasure workflow and deposit/withdrawal queue review exist | Port remaining exchange-rate/wallet migration, Vault grants, customer mutations, funding review, transaction corrections/status, support admin and other route actions |
-| Account restrictions and tier controls | Read-only restriction display only | Port authorized admin workflows, effective dates, expiry, reason codes, notifications and audit logging |
+| Account restrictions and tier controls | Restriction reads plus create/remove and customer access-control mutations are implemented with admin permissions and PIN checks | Complete account-tier, wallet-status and transaction-status parity; test effective dates, expiry, notifications and audit logging |
 | Identity documents/private storage | Not ported; Replit storage dependency remains in source | Migrate to private R2 with owner-scoped short-lived access, file signature checks, size limits, retention and deletion tests |
 | Scheduled jobs | Not ported | Replace process timers with idempotent Cloudflare Cron/Workflows and explicit service authorization |
 | Encryption compatibility | Not verified end-to-end | Verify legacy ciphertext decrypts using the exact original key/AAD; establish versioned dual-read/write and tested rollback before data migration |
@@ -56,6 +56,8 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - `GET /api/bank/admin/ledger-requests`: bounded read-only queue includes both pending deposits and withdrawals.
 - `PATCH /api/bank/vault/passcode`: changes the four-digit Vault passcode only with an active entitled Vault session, then revokes previous Vault sessions.
 - `POST /api/bank/vault/paystack/manage-renewal`: sends the Paystack subscription-management email for an existing linked recurring subscription.
+- `GET /api/bank/exchange-rates/quote`: authenticated, read-only direct/inverse quotes from the configured rate table.
+- Legacy `GET/POST /api/bank/international-transfer-requests` return HTTP 410; the Worker does not create international payout requests.
 - Vault transfer-email, email-alert, receipt-template and push-category preference routes; security push alerts remain mandatory. Push provider/subscription delivery remains unconfigured.
 - Supabase migration `20261202101500_dutstar_customer_ledger_requests.sql`: signed-identity customer request procedure and administrator approval procedure. Approvals post balanced internal-ledger entries; withdrawals reserve balances until review.
 - Legacy `POST /api/bank/transfers`, `POST /api/bank/external-transfers`, and `POST /api/bank/incoming-external-transfers` explicitly return HTTP 410. They do not initiate external settlement.
