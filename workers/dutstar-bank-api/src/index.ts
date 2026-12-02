@@ -2842,6 +2842,7 @@ export default {
       let body: Record<string, unknown>;
       try { body = await request.json() as Record<string, unknown>; }
       catch { return json({ error: "INVALID_JSON" }, 400); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "INVALID_PAYMENT_METHOD_FIELDS" }, 400);
 
       const allowedFields = new Set([
         "method", "cardBrand", "lastFour", "bankName", "accountHolder", "bankAccountNumber", "country",
@@ -2870,7 +2871,7 @@ export default {
       } else {
         bankName = typeof body.bankName === "string" ? body.bankName.trim() : null;
         accountHolder = typeof body.accountHolder === "string" ? body.accountHolder.trim() : null;
-        country = typeof body.country === "string" ? body.country.trim().slice(0, 80) : null;
+        country = typeof body.country === "string" ? (body.country.trim().slice(0, 80) || null) : null;
         const accountNumber = typeof body.bankAccountNumber === "string" ? body.bankAccountNumber : "";
         if (!bankName || bankName.length > 120 || !accountHolder || accountHolder.length > 160 || !accountNumber.trim() || accountNumber.length > 96 ||
             (typeof body.country === "string" && body.country.trim().length > 80)) {
