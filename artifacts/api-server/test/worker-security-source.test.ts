@@ -66,7 +66,7 @@ test("saved payment method list is owner-filtered and never selects encrypted ac
 });
 
 test("saved bank details are encrypted with the existing V1 context and only owner-scoped writes are allowed", () => {
-  const cryptoStart = workerSource.indexOf("async function bankDetailsCryptoKey");
+  const cryptoStart = workerSource.indexOf("const BANK_ACCOUNT_AAD");
   const cryptoEnd = workerSource.indexOf("type ClerkClaims", cryptoStart);
   assert.ok(cryptoStart >= 0 && cryptoEnd > cryptoStart);
   const crypto = workerSource.slice(cryptoStart, cryptoEnd);
