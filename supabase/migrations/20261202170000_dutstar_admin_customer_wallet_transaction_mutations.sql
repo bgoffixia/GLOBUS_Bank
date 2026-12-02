@@ -100,7 +100,7 @@ BEGIN
   ELSIF p_action='transaction_date' THEN
     IF p_payload?'transactionDate' AND nullif(p_payload->>'transactionDate','') IS NOT NULL
        AND (p_payload->>'transactionDate')::date IS NULL THEN RAISE EXCEPTION 'invalid transaction date' USING ERRCODE='22023'; END IF;
-    UPDATE public.bank_transactions SET transaction_date=nullif(p_payload->>'transactionDate','')::date,
+    UPDATE public.bank_transactions SET transaction_date=CASE WHEN p_payload?'transactionDate' THEN nullif(p_payload->>'transactionDate','')::date ELSE transaction_date END,
       admin_notes=CASE WHEN p_payload?'adminNotes' THEN left(nullif(btrim(p_payload->>'adminNotes'),''),1000) ELSE admin_notes END
       WHERE id=p_target_id::uuid RETURNING id,reference,transaction_date INTO v_row;
     IF NOT FOUND THEN RAISE EXCEPTION 'transaction not found' USING ERRCODE='P0002'; END IF;
