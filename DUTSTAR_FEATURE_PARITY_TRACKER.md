@@ -18,7 +18,7 @@ Legacy production: GLOBUS remains unchanged.
 - Customer read queries use verified Clerk JWT subject, parameterized SQL, a transaction-local customer context, and the non-login `dutstar_api` database role.
 - Live database audit confirms `dutstar_api` is NOLOGIN, NOSUPERUSER, NOBYPASSRLS. Its current grants are read-only and limited to the read-model tables. Seven read policies exist for profile, wallets, transactions, ledger entries, restrictions, sandbox requests, and exchange rates.
 - RLS is enabled on all 27 `bank_*` tables. Public API roles still have legacy table grants, but no broad customer policies; RLS therefore remains an important control and must be retested after any policy/grant change.
-- The current Worker explicitly reports vault access, deposits, and withdrawals as disabled. The current API is not a real-money banking or settlement system.
+- The initial Worker baseline had vault, deposits, and withdrawals disabled. The current parity branch adds partial Vault operations and admin-reviewed internal-ledger deposit/withdrawal requests. It remains a simulation-only API, not a real-money banking or settlement system.
 
 ## Feature parity matrix
 
