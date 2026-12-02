@@ -2062,7 +2062,7 @@ export default {
       } catch { return json({ error: "ADMIN_SUPPORT_INBOX_UNAVAILABLE" },503); }
     }
 
-    const adminSupportMessagesMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/support\\/conversations\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/messages$/i);
+    const adminSupportMessagesMatch = url.pathname.match(/^\/api\/bank\/admin\/support\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/messages$/i);
     if (adminSupportMessagesMatch && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
@@ -2109,7 +2109,7 @@ export default {
       }
     }
 
-    const adminSupportReadMatch = url.pathname.match(/^\\/api\\/bank\\/admin\\/support\\/conversations\\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\/read$/i);
+    const adminSupportReadMatch = url.pathname.match(/^\/api\/bank\/admin\/support\/conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/read$/i);
     if (adminSupportReadMatch && request.method === "POST") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" },401);
