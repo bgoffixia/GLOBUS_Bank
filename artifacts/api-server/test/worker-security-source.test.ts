@@ -869,3 +869,45 @@ test("customer ledger request SQL is a fixed-purpose signed-identity capability 
   assert.ok(!migration.includes("GRANT INSERT ON public.bank_ledger_entries"));
   assert.ok(!migration.includes("INSERT INTO public.bank_ledger_entries"));
 });
+
+
+test("DUTSTAR ledger request approvals are allowlisted, permission-gated and transaction-PIN confirmed", () => {
+  const start = workerSource.indexOf("const ledgerReviewMatch = url.pathname.match");
+  const fallback = workerSource.indexOf('if (url.pathname.startsWith("/api/bank/admin/"))', start);
+  assert.ok(start >= 0 && fallback > start);
+  const route = workerSource.slice(start, fallback);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("getAdminAuthorization(claims.sub, env)"));
+  assert.ok(route.includes('"admin:funding:review"'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("withAdminLedgerReview"));
+  assert.ok(!route.includes("withCustomerWrite("));
+
+  const helperStart = workerSource.indexOf("async function withAdminLedgerReview");
+  const helperEnd = workerSource.indexOf("async function withAdminCustomerAccessUpdate", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_write"));
+  assert.ok(helper.includes("private.dutstar_admin_review_ledger_request_v1"));
+});
+
+test("admin ledger review SQL posts balanced internal entries and never calls an external payout provider", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202101500_dutstar_customer_ledger_requests.sql", import.meta.url),
+    "utf8",
+  );
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION private.dutstar_admin_review_ledger_request_v1");
+  const end = migration.indexOf("$function$;", start);
+  assert.ok(start >= 0 && end > start);
+  const fn = migration.slice(start, end);
+  assert.ok(fn.includes("SECURITY DEFINER"));
+  assert.ok(fn.includes("FOR UPDATE"));
+  assert.ok(fn.includes("admin:"));
+  assert.ok(fn.includes("'internal:deposit-clearing:'"));
+  assert.ok(fn.includes("'internal:withdrawal:'"));
+  assert.ok(fn.includes("side,amount_minor"));
+  assert.ok(fn.includes("approve_ledger_request"));
+  assert.ok(fn.includes("reject_ledger_request"));
+  assert.ok(fn.includes("No external payout was made"));
+  assert.ok(!/https?:\/\//i.test(fn));
+});
