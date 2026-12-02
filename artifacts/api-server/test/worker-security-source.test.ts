@@ -1012,7 +1012,8 @@ test("push preferences preserve each category setting and report push provider a
   assert.ok(route.includes("body.securityEnabled ?? null"));
   assert.ok(route.includes("securityEnabled: row.push_security_alerts_enabled !== false"));
   assert.ok(route.includes('configured: false'));
-  assert.ok(!route.includes("bank_push_subscriptions"));
+  assert.ok(!route.includes("endpoint_ciphertext"));
+  assert.ok(route.includes("configured: false"));
 });
 
 
@@ -1154,4 +1155,22 @@ test("DUTSTAR Vault email branding settings are Vault-session gated and owner sc
   assert.ok(migration.includes("GRANT SELECT"));
   assert.ok(migration.includes("GRANT UPDATE"));
   assert.ok(migration.includes("length(receipt_footer) <= 300"));
+});
+
+test("DUTSTAR push subscriptions are encrypted at rest and VAPID wakeup delivery is fail-closed",()=>{
+  const start=workerSource.indexOf('url.pathname==="/api/bank/push/subscriptions"');
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0&&end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("encryptPushSubscription"));
+  assert.ok(route.includes("decryptPushSubscription"));
+  assert.ok(route.includes("sendPushWakeup"));
+  assert.ok(route.includes("PUSH_VAPID_PUBLIC_KEY"));
+  assert.ok(route.includes("PUSH_DELIVERY_NOT_CONFIGURED"));
+  assert.ok(route.includes("withCustomerRead"));
+  assert.ok(route.includes("withCustomerWrite"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202160000_dutstar_push_subscription_lifecycle.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("encrypted_subscription"));
+  assert.ok(migration.includes("GRANT DELETE ON public.bank_push_subscriptions TO dutstar_api"));
 });
