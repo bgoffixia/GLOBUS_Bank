@@ -5118,7 +5118,7 @@ export default {
     const adminCurrencyPreview=url.pathname==="/api/bank/admin/wallet-currency-migration/preview"&&request.method==="GET";
     const adminCurrencyConvert=url.pathname==="/api/bank/admin/wallet-currency-migration"&&request.method==="POST";
     const adminTransactionCorrection=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f-]{36})$/i)&&request.method==="PATCH";
-    if((adminFinanceMatch&&request.method==="POST")||adminPinResetMatch&&request.method==="POST"||adminPasswordResetMatch&&request.method==="POST"||adminCurrencyPreview||adminCurrencyConvert||adminTransactionCorrection){
+    if((adminFinanceMatch&&request.method==="POST")||adminPinResetMatch&&request.method==="POST"||adminFundingCreateMatch&&request.method==="POST"||adminPasswordResetMatch&&request.method==="POST"||adminCurrencyPreview||adminCurrencyConvert||adminTransactionCorrection){
       const claims=await verifyClerkSession(request,env);
       if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
       let authorization;
@@ -5132,7 +5132,7 @@ export default {
       const body=(!adminCurrencyPreview)?await request.clone().json().catch(()=>null):null;
       if(!adminCurrencyPreview&&(!body||typeof body!=="object"||Array.isArray(body)))return json({error:"INVALID_JSON"},400);
       const b=(body??{}) as Record<string,unknown>;
-      const target=adminFinanceMatch?adminFinanceMatch[1]:adminPinResetMatch?decodeURIComponent(adminPinResetMatch[1]):adminPasswordResetMatch?decodeURIComponent(adminPasswordResetMatch[1]):adminTransactionCorrection?adminTransactionCorrection[1]:null;
+      const target=adminFinanceMatch?adminFinanceMatch[1]:adminPinResetMatch?decodeURIComponent(adminPinResetMatch[1]):adminFundingCreateMatch?decodeURIComponent(adminFundingCreateMatch[1]):adminPasswordResetMatch?decodeURIComponent(adminPasswordResetMatch[1]):adminTransactionCorrection?adminTransactionCorrection[1]:null;
       if(target&&(!target||target.length>128||target.includes("/")||((adminFinanceMatch||adminTransactionCorrection)&&! /^[0-9a-f-]{36}$/i.test(target))))return json({error:"INVALID_TARGET_ID"},400);
       if(adminPasswordResetMatch&&target===claims.sub)return json({error:"USE_SELF_SERVICE_PASSWORD_RECOVERY"},400);
       if(adminPasswordResetMatch&&b.confirmed!==true)return json({error:"CONFIRM_PASSWORD_RESET"},400);
@@ -5190,9 +5190,14 @@ export default {
             const sessionData=await sessionsResponse.json() as {data?:Array<{id:string}>};
             for(const session of sessionData.data??[])await fetch(base+"/sessions/"+encodeURIComponent(session.id)+"/revoke",{method:"POST",headers}).catch(()=>null);
           }
-          const audit=await invoke("correct_transaction",null,{reason:"Admin requested password recovery for "+target,adminNotes:"Password recovery handoff requested by "+claims.sub});
+          const audit=await invoke("password_reset_audit",null,{userId:target,reason});
           return json({recoveryRequested:true,customerId:target,delivery:"Use Clerk's configured password recovery flow; no password was set by the administrator.",audit});
         }catch{return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);}
+      }
+      if(adminFundingCreateMatch&&request.method==="POST"){
+        if(typeof b.direction!=="string"||!["credit","debit"].includes(b.direction)||typeof b.currency!=="string"||!["USD","EUR","GBP","NGN","CAD","AUD"].includes(b.currency)||typeof b.amountMinor!=="string"||!/^[1-9][0-9]{0,17}$/.test(b.amountMinor)||typeof b.idempotencyKey!=="string"||!/^[A-Za-z0-9._:-]{8,100}$/.test(b.idempotencyKey)||typeof b.senderName!=="string"||!b.senderName.trim()||b.senderName.length>120||typeof b.description!=="string"||!b.description.trim()||b.description.length>240||(b.internalReference!==undefined&&b.internalReference!==null&&(typeof b.internalReference!=="string"||b.internalReference.length>120)))return json({error:"INVALID_FUNDING_REQUEST"},400);
+        try{return json(await invoke("create_funding_request",null,{userId:target,direction:b.direction,currency:b.currency,amountMinor:b.amountMinor,idempotencyKey:b.idempotencyKey,senderName:b.senderName.trim(),description:b.description.trim(),internalReference:b.internalReference??null,reason}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"CUSTOMER_NOT_FOUND":m==="INVALID"?"INVALID_FUNDING_REQUEST":m==="RESTRICTED"?"FUNDING_RESTRICTED":m==="CONFLICT"?"FUNDING_CONFLICT":"FUNDING_REQUEST_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
       }
       if(adminTransactionCorrection){
         if((b.transactionDate!==undefined&&b.transactionDate!==null&&b.transactionDate!==""&&(typeof b.transactionDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.transactionDate)||Number.isNaN(Date.parse(b.transactionDate+"T00:00:00Z"))))||
