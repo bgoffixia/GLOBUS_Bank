@@ -1217,7 +1217,7 @@ test("DUTSTAR admin finance, funding review, currency migration and recovery rou
   assert.ok(migration.includes("insufficient available balance"));
   assert.ok(migration.includes("second-admin review"));
   assert.ok(migration.includes("posted financial history is immutable"));
-  assert.ok(migration.includes("compensating ledger reversal"));
+  assert.ok(migration.includes("reversal_of_transaction_id"));
   assert.ok(migration.includes("admin_reverse_transaction"));
   assert.ok(migration.includes("dutstar-fx:"));
   assert.ok(migration.includes("process_internal_transfer"));
