@@ -4,13 +4,13 @@ Status: implementation tracker for the staged migration branch. This is not a pr
 
 Source repository: `bgoffixia/GLOBUS_Bank`
 Migration branch: `dutstar/express-route-parity`
-Current verified commit at tracker creation: `4ddbbb97c53c52e4b22be2379f4893b30275a901`
+Current verified commit: `f6c6e1286a99da36ebfa41571dd25b17e9deab72` (CI run 900 passed)
 Target: `https://www.bank.dutstar.online`
 Legacy production: GLOBUS remains unchanged.
 
 ## Verified migration baseline
 
-- Latest branch CI run: passed (run 46052209259).
+- Latest branch CI run: passed (run 900; commit `f6c6e1286a99da36ebfa41571dd25b17e9deab72`).
 - Latest DUTSTAR verification run: passed (run 46052209263).
 - Typecheck, frontend production build, Worker/static-asset dry-run, and existing CI regression suite passed on the current branch head.
 - Worker source implements authenticated, read-only routes: `GET /api/session`, `GET /api/bank/me`, `GET /api/bank/dashboard`, `GET /api/bank/wallets`, and `GET /api/bank/transactions`.
@@ -87,7 +87,7 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Completed/reversed transactions are immutable through metadata/status correction routes. A separate compensating reversal route mirrors original ledger entries and refuses reversal if it would make a wallet negative. No unsafe overwrite of posted amounts was added.
 - Added server-side FX preview and confirmation for legacy non-USD wallet conversion to USD, including atomic batches of up to 25 wallets. Preview requires a live exchange-rate quote, positive balance, active customer/wallet, no pending transactions or active restrictions. Confirmation re-fetches the rate, checks quoted balances/rates, requires admin PIN and posts balanced source/target currency clearing entries. Source wallets are left open with zero ledger balance.
 - Admin PIN reset clears the stored hash and lockout counters. Admin password reset is a Clerk handoff: verified primary email required, recovery-required metadata is set and active sessions are revoked. No administrator-generated or directly assigned customer password is used.
-- Added migrations `20261202180000_dutstar_admin_finance_and_recovery_workflows.sql` and `20261202190000_dutstar_admin_finance_function_cleanup.sql`. The latter replaces the draft finance function with a single clean definition; reversal retries are idempotent. Source-level regression coverage includes route guards, finance actions, and clean function branch counts. Migrations remain unapplied; current-head CI and database migration execution are pending.
+- Added migrations `20261202180000_dutstar_admin_finance_and_recovery_workflows.sql` and `20261202190000_dutstar_admin_finance_function_cleanup.sql`. The latter replaces the draft finance function with a single clean definition; reversal retries are idempotent. Source-level regression coverage includes route guards, finance actions, and clean function branch counts. Migrations remain unapplied; current-head CI run 900 passed, while database migration execution and integration validation remain pending.
 
 ### Not yet complete or verified
 - The branch's additive Supabase migrations have **not** been applied to the production database.
