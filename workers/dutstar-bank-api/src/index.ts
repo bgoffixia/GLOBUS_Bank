@@ -5110,14 +5110,14 @@ export default {
     // Customer, wallet and transaction administration mutations. Each request
     // is allowlist/role gated, requires the admin's transaction PIN, and calls
     // one fixed-purpose audited SQL capability under dutstar_admin_write.
-    const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)\/(status|profile|account-tier|controls|date)$/);
+    const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)(?:\/(status|profile|account-tier|controls|date))?$/);
     if(adminMutationMatch && request.method==="PATCH"){
       const claims=await verifyClerkSession(request,env);
       if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
       let authorization;
       try{authorization=await getAdminAuthorization(claims.sub,env)}catch{return json({error:"ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE"},503);}
       if(!authorization)return json({error:"ADMIN_ACCESS_DENIED"},403);
-      const [,resource,rawId,operation]=adminMutationMatch;
+      const [,resource,rawId,matchedOperation]=adminMutationMatch;\n      const operation=resource==="wallets"&&!matchedOperation?"controls":matchedOperation;
       const action=resource==="users"?(operation==="status"?"customer_status":operation==="profile"?"customer_profile":operation==="account-tier"?"customer_tier":null)
         :resource==="wallets"&&operation==="controls"?"wallet_controls"
         :resource==="transactions"&&operation==="status"?"transaction_status"
