@@ -34,7 +34,8 @@ test("admin summary and withdrawal queue use the restricted read-only capability
   const firstAdminSlice = workerSource.slice(summaryRoute - 100, catchAll);
   assert.ok(firstAdminSlice.includes("verifyClerkSession(request, env)"));
   assert.ok(firstAdminSlice.includes("getAdminAuthorization(claims.sub, env)"));
-  assert.ok(firstAdminSlice.includes('adminHasPermission(authorization, "admin:overview:read")'));
+  assert.ok(firstAdminSlice.includes('"admin:overview:read"'));
+  assert.ok(firstAdminSlice.includes("requiredPermission"));
   assert.ok(firstAdminSlice.includes("withAdminOverviewRead"));
   assert.ok(firstAdminSlice.includes("INVALID_ADMIN_QUEUE_FILTER"));
   assert.ok(firstAdminSlice.includes("ADMIN_OVERVIEW_UNAVAILABLE"));
@@ -911,4 +912,36 @@ test("admin ledger review SQL posts balanced internal entries and never calls an
   assert.ok(fn.includes("reject_ledger_request"));
   assert.ok(fn.includes("No external payout was made"));
   assert.ok(!/https?:\/\//i.test(fn));
+});
+
+
+test("admin ledger request queue returns both deposits and withdrawals through a fixed read-only capability", () => {
+  const helperStart = workerSource.indexOf("async function withAdminLedgerRequestsRead");
+  const helperEnd = workerSource.indexOf("async function withAdminSettingsRead", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("BEGIN READ ONLY"));
+  assert.ok(helper.includes("SET LOCAL ROLE dutstar_admin_read"));
+  assert.ok(helper.includes("private.dutstar_admin_ledger_requests_read_v1($1)"));
+
+  const routeStart = workerSource.indexOf('url.pathname === "/api/bank/admin/summary"');
+  const detailStart = workerSource.indexOf("// Read-only single-customer detail.", routeStart);
+  assert.ok(routeStart >= 0 && detailStart > routeStart);
+  const route = workerSource.slice(routeStart, detailStart);
+  assert.ok(route.includes('"admin:funding:review"'));
+  assert.ok(route.includes("withAdminLedgerRequestsRead"));
+  assert.ok(route.includes("requiredPermission"));
+  assert.ok(!route.includes("withCustomerRead("));
+  assert.ok(!route.includes("withCustomerWrite("));
+
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202110000_dutstar_admin_ledger_request_queue_read.sql", import.meta.url),
+    "utf8",
+  );
+  assert.ok(migration.includes("SECURITY DEFINER"));
+  assert.ok(migration.includes("SET search_path = ''"));
+  assert.ok(migration.includes("s.type IN ('deposit','withdrawal')"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_ledger_requests_read_v1(text)"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
+  assert.ok(!migration.includes("GRANT UPDATE"));
 });
