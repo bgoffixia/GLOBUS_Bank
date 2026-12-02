@@ -47,53 +47,58 @@ const JSON_HEADERS = {
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
 
-type FrankfurterRatePayload = {
-  date?: string;
-  base?: string;
-  quote?: string;
-  rate?: number;
-};
+type FrankfurterRatePayload = { date?: string; base?: string; quote?: string; rate?: number };
+type OpenExchangeRatePayload = { result?: string; base_code?: string; time_last_update_unix?: number; rates?: Record<string, number> };
+type ReferenceRate = { rate: number; rateDate: string; checkedAt: string; provider: string };
 
-/**
- * Fetches a daily reference rate from Frankfurter v2. Rates are informational
- * only; this helper never creates a transfer or mutates a wallet.
- */
-async function fetchFrankfurterRate(
-  sourceCurrency: string,
-  destinationCurrency: string,
-): Promise<{ rate: number; rateDate: string; checkedAt: string }> {
+function validateCurrencyPair(sourceCurrency: string, destinationCurrency: string): [string, string] {
   const source = sourceCurrency.toUpperCase();
   const destination = destinationCurrency.toUpperCase();
-  if (!/^[A-Z]{3}$/.test(source) || !/^[A-Z]{3}$/.test(destination) || source === destination) {
-    throw new Error("INVALID_CURRENCY_PAIR");
-  }
+  if (!/^[A-Z]{3}$/.test(source) || !/^[A-Z]{3}$/.test(destination) || source === destination) throw new Error("INVALID_CURRENCY_PAIR");
+  return [source, destination];
+}
 
-  const response = await fetch(
-    `https://api.frankfurter.dev/v2/rate/${encodeURIComponent(source.toLowerCase())}/${encodeURIComponent(destination.toLowerCase())}`,
-    { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000), redirect: "error" },
-  );
+async function fetchFrankfurterRate(sourceCurrency: string, destinationCurrency: string): Promise<ReferenceRate> {
+  const [source, destination] = validateCurrencyPair(sourceCurrency, destinationCurrency);
+  const response = await fetch(`https://api.frankfurter.dev/v2/rate/${encodeURIComponent(source.toLowerCase())}/${encodeURIComponent(destination.toLowerCase())}`,
+    { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000), redirect: "error" });
   if (!response.ok) throw new Error("FRANKFURTER_RATE_UNAVAILABLE");
-
   const payload = await response.json() as FrankfurterRatePayload;
   const rateDate = payload.date ?? "";
   const rateDateMs = Date.parse(`${rateDate}T00:00:00.000Z`);
   const ageMs = Date.now() - rateDateMs;
-  if (
-    payload.base !== source ||
-    payload.quote !== destination ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(rateDate) ||
-    !Number.isFinite(rateDateMs) ||
-    new Date(rateDateMs).toISOString().slice(0, 10) !== rateDate ||
-    ageMs < -5 * 60_000 ||
-    ageMs > 8 * 24 * 60 * 60_000 ||
-    typeof payload.rate !== "number" ||
-    !Number.isFinite(payload.rate) ||
-    payload.rate <= 0
-  ) {
+  if (payload.base !== source || payload.quote !== destination || !/^\d{4}-\d{2}-\d{2}$/.test(rateDate) ||
+      !Number.isFinite(rateDateMs) || new Date(rateDateMs).toISOString().slice(0, 10) !== rateDate ||
+      ageMs < -5 * 60_000 || ageMs > 8 * 24 * 60 * 60_000 ||
+      typeof payload.rate !== "number" || !Number.isFinite(payload.rate) || payload.rate <= 0) {
     throw new Error("FRANKFURTER_RATE_INVALID_OR_STALE");
   }
+  return { rate: payload.rate, rateDate, checkedAt: new Date().toISOString(), provider: `Frankfurter reference rate (${rateDate})` };
+}
 
-  return { rate: payload.rate, rateDate, checkedAt: new Date().toISOString() };
+/** Broad-coverage daily fallback for currencies outside Frankfurter's ECB dataset, including NGN. */
+async function fetchOpenExchangeRate(sourceCurrency: string, destinationCurrency: string): Promise<ReferenceRate> {
+  const [source, destination] = validateCurrencyPair(sourceCurrency, destinationCurrency);
+  const response = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(source)}`,
+    { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000), redirect: "error" });
+  if (!response.ok) throw new Error("OPEN_EXCHANGE_RATE_UNAVAILABLE");
+  const payload = await response.json() as OpenExchangeRatePayload;
+  const updatedAtSeconds = payload.time_last_update_unix;
+  const updatedAtMs = typeof updatedAtSeconds === "number" ? updatedAtSeconds * 1000 : NaN;
+  const ageMs = Date.now() - updatedAtMs;
+  const rate = payload.rates?.[destination];
+  if (payload.result !== "success" || payload.base_code !== source || !Number.isFinite(updatedAtMs) ||
+      ageMs < -5 * 60_000 || ageMs > 36 * 60 * 60_000 ||
+      typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+    throw new Error("OPEN_EXCHANGE_RATE_INVALID_OR_UNSUPPORTED");
+  }
+  const rateDate = new Date(updatedAtMs).toISOString().slice(0, 10);
+  return { rate, rateDate, checkedAt: new Date().toISOString(), provider: `ExchangeRate-API Open Access reference rate (${rateDate})` };
+}
+
+async function fetchReferenceRate(sourceCurrency: string, destinationCurrency: string): Promise<ReferenceRate> {
+  try { return await fetchFrankfurterRate(sourceCurrency, destinationCurrency); }
+  catch { return fetchOpenExchangeRate(sourceCurrency, destinationCurrency); }
 }
 
 function json(body: unknown, status = 200): Response {
@@ -3536,19 +3541,17 @@ export default {
       if (sourceCurrency === destinationCurrency) {
         return json({ sourceCurrency,destinationCurrency,rate:"1.0000000000",provider:"DUTSTAR",checkedAt:new Date().toISOString() });
       }
+      // Custom DUTSTAR rates remain the preferred override. If Supabase or
+      // Hyperdrive is temporarily unavailable, continue to public rate sources.
+      let rows: Array<{ source_currency: string; destination_currency: string; rate: string | number; updated_at: string | Date }> = [];
       try {
-        let rows: Array<{ source_currency: string; destination_currency: string; rate: string | number; updated_at: string | Date }>;
         if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
-          if (claims.role !== "authenticated") return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
-          const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
-          if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !token) {
-            return json({ error: "SUPABASE_DATA_API_NOT_CONFIGURED" }, 503);
+          if (claims.role === "authenticated" && env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY) {
+            const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
+            if (token) rows = await fetchExchangeRatesFromSupabase({
+              supabaseUrl: env.SUPABASE_URL, publishableKey: env.SUPABASE_PUBLISHABLE_KEY, clerkSessionToken: token,
+            });
           }
-          rows = await fetchExchangeRatesFromSupabase({
-            supabaseUrl: env.SUPABASE_URL,
-            publishableKey: env.SUPABASE_PUBLISHABLE_KEY,
-            clerkSessionToken: token,
-          });
         } else {
           const result = await withCustomerRead(env, claims.sub, (client) => client.query(
             `SELECT source_currency,destination_currency,rate::text,updated_at
@@ -3560,42 +3563,27 @@ export default {
           ));
           rows = result.rows;
         }
-        const direct = rows.find(row => row.source_currency === sourceCurrency && row.destination_currency === destinationCurrency);
-        const inverse = rows.find(row => row.source_currency === destinationCurrency && row.destination_currency === sourceCurrency);
-        if (direct) {
-          const value = Number(direct.rate);
-          const checkedAt = new Date(direct.updated_at);
-          if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(checkedAt.getTime())) {
-            return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
-          }
-          return json({
-            sourceCurrency,destinationCurrency,rate:String(direct.rate),provider:"DUTSTAR rate table",
-            checkedAt:checkedAt.toISOString(),
-          });
-        }
-        if (inverse) {
-          const value = Number(inverse.rate);
-          const checkedAt = new Date(inverse.updated_at);
-          if (!Number.isFinite(value) || value <= 0 || !Number.isFinite(checkedAt.getTime())) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
-          return json({
-            sourceCurrency,destinationCurrency,rate:(1/value).toFixed(10),provider:"DUTSTAR inverse rate",
-            checkedAt:checkedAt.toISOString(),
-          });
-        }
+      } catch { /* Use a validated public reference rate if the custom table is unavailable. */ }
 
-        // Frankfurter provides a public, keyless daily reference rate. The
-        // configured DUTSTAR rate table above remains the explicit override.
-        // This quote never posts a transfer, debits a wallet, or represents
-        // a guaranteed settlement rate.
-        const quote = await fetchFrankfurterRate(sourceCurrency, destinationCurrency);
-        return json({
-          sourceCurrency,
-          destinationCurrency,
-          rate: quote.rate.toFixed(10),
-          provider: `Frankfurter reference rate (${quote.rateDate})`,
-          checkedAt: quote.checkedAt,
-          rateDate: quote.rateDate,
-        });
+      const direct = rows.find(row => row.source_currency === sourceCurrency && row.destination_currency === destinationCurrency);
+      const inverse = rows.find(row => row.source_currency === destinationCurrency && row.destination_currency === sourceCurrency);
+      if (direct) {
+        const value = Number(direct.rate); const checkedAt = new Date(direct.updated_at);
+        if (Number.isFinite(value) && value > 0 && Number.isFinite(checkedAt.getTime())) {
+          return json({ sourceCurrency,destinationCurrency,rate:String(direct.rate),provider:"DUTSTAR rate table",checkedAt:checkedAt.toISOString() });
+        }
+      }
+      if (inverse) {
+        const value = Number(inverse.rate); const checkedAt = new Date(inverse.updated_at);
+        if (Number.isFinite(value) && value > 0 && Number.isFinite(checkedAt.getTime())) {
+          return json({ sourceCurrency,destinationCurrency,rate:(1/value).toFixed(10),provider:"DUTSTAR inverse rate",checkedAt:checkedAt.toISOString() });
+        }
+      }
+
+      try {
+        const quote = await fetchReferenceRate(sourceCurrency, destinationCurrency);
+        return json({ sourceCurrency, destinationCurrency, rate: quote.rate.toFixed(10),
+          provider: quote.provider, checkedAt: quote.checkedAt, rateDate: quote.rateDate });
       } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
     }
 
