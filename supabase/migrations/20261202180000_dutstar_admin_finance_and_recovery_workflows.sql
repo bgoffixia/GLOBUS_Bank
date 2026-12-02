@@ -222,9 +222,10 @@ BEGIN
  IF p_action='reverse_transaction' THEN
    SELECT * INTO v_tx FROM public.bank_transactions WHERE id=p_target FOR UPDATE;
    IF NOT FOUND THEN RAISE EXCEPTION 'transaction not found' USING ERRCODE='P0002'; END IF;
-   IF v_tx.type='reversal' OR v_tx.status<>'completed' THEN RAISE EXCEPTION 'only completed original transactions can be reversed' USING ERRCODE='55000'; END IF;
+   IF v_tx.type='reversal' THEN RAISE EXCEPTION 'a reversal cannot itself be reversed' USING ERRCODE='55000'; END IF;
    SELECT id,reference INTO v_target_tx,v_ref FROM public.bank_transactions WHERE reversal_of_transaction_id=v_tx.id LIMIT 1;
    IF FOUND THEN RETURN jsonb_build_object('transactionId',v_target_tx,'reference',v_ref,'status','completed','duplicate',true); END IF;
+   IF v_tx.status<>'completed' THEN RAISE EXCEPTION 'only completed original transactions can be reversed' USING ERRCODE='55000'; END IF;
    IF NOT EXISTS(SELECT 1 FROM public.bank_ledger_entries WHERE transaction_id=v_tx.id) OR
       EXISTS(SELECT currency FROM public.bank_ledger_entries WHERE transaction_id=v_tx.id GROUP BY currency
        HAVING sum(CASE WHEN side='debit' THEN amount_minor ELSE 0 END)<>sum(CASE WHEN side='credit' THEN amount_minor ELSE 0 END)) THEN
