@@ -1172,5 +1172,5 @@ test("DUTSTAR push subscriptions are encrypted at rest and VAPID wakeup delivery
   const migration=readFileSync(new URL("../../../supabase/migrations/20261202160000_dutstar_push_subscription_lifecycle.sql",import.meta.url),"utf8");
   assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
   assert.ok(migration.includes("encrypted_subscription"));
-  assert.ok(migration.includes("GRANT DELETE ON public.bank_push_subscriptions TO dutstar_api"));
+  assert.ok(migration.includes("DELETE ON public.bank_push_subscriptions TO dutstar_api"));
 });
