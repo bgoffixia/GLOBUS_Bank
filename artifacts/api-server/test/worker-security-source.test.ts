@@ -1013,3 +1013,28 @@ test("push preference updates keep security alerts mandatory and report push pro
   assert.ok(route.includes('configured: false'));
   assert.ok(!route.includes("bank_push_subscriptions"));
 });
+
+
+test("DUTSTAR exchange-rate quote is authenticated, read-only and supports direct or inverse table rates", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/exchange-rates/quote" && request.method === "GET"');
+  const end = workerSource.indexOf("// Exchange-rate table is customer-readable", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("withCustomerRead(env, claims.sub"));
+  assert.ok(route.includes("fetchExchangeRatesFromSupabase"));
+  assert.ok(route.includes("1/value"));
+  assert.ok(route.includes("EXCHANGE_RATE_UNAVAILABLE"));
+  assert.ok(!route.includes("INSERT INTO public.bank_"));
+  assert.ok(!route.includes("UPDATE public.bank_"));
+});
+
+test("international bank transfer requests are retired and cannot create external payout requests", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/international-transfer-requests"');
+  const end = workerSource.indexOf("// Exchange-rate table is customer-readable", start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("INTERNATIONAL_TRANSFERS_RETIRED"));
+  assert.ok(route.includes("No external payouts"));
+  assert.ok(route.includes("}, 410)"));
+});
