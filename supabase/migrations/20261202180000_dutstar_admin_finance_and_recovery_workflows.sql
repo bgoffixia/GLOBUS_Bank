@@ -212,7 +212,7 @@ COMMIT;
      IF v_tx.type='admin_funding' AND v_tx.initiated_by_user_id=p_actor AND
        v_tx.from_user_id IS NOT DISTINCT FROM CASE WHEN v_decision='debit' THEN v_user_id ELSE NULL END AND
        v_tx.to_user_id IS NOT DISTINCT FROM CASE WHEN v_decision='credit' THEN v_user_id ELSE NULL END AND
-       v_tx.currency::text=p_payload->>'currency' AND v_tx.amount_minor=v_amount THEN
+       v_tx.currency::text=(p_payload->>'currency') AND v_tx.amount_minor=v_amount THEN
        RETURN jsonb_build_object('transactionId',v_tx.id,'reference',v_tx.reference,'status',v_tx.status,'duplicate',true);
      END IF;
      RAISE EXCEPTION 'idempotency key conflict' USING ERRCODE='23505';
@@ -239,10 +239,10 @@ COMMIT;
     VALUES(v_source_tx,'ADJ-'||substr(v_source_tx::text,1,8),p_payload->>'idempotencyKey',p_actor,
       CASE WHEN v_decision='debit' THEN v_user_id ELSE NULL END,CASE WHEN v_decision='credit' THEN v_user_id ELSE NULL END,
       CASE WHEN v_decision='debit' THEN v_wallet.id ELSE NULL END,CASE WHEN v_decision='credit' THEN v_wallet.id ELSE NULL END,
-      'admin_funding','pending',p_payload->>'currency',v_amount,0,left(p_payload->>'senderName',120),left(p_payload->>'description',240),
+      'admin_funding','pending',(p_payload->>'currency')::public.bank_currency_code,v_amount,0,left(p_payload->>'senderName',120),left(p_payload->>'description',240),
       nullif(left(p_payload->>'internalReference',120),''),'internal_ledger',current_date);
    INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
-    VALUES(p_actor,v_user_id,'request_admin_funding',left('Funding adjustment pending second-admin review: '||v_decision||' '||v_amount||' '||p_payload->>'currency'||'. '||v_reason,500));
+    VALUES(p_actor,v_user_id,'request_admin_funding',left('Funding adjustment pending second-admin review: '||v_decision||' '||v_amount||' '||(p_payload->>'currency')||'. '||v_reason,500));
    RETURN jsonb_build_object('transactionId',v_source_tx,'reference','ADJ-'||substr(v_source_tx::text,1,8),'status','pending','requiresSecondApproval',true);
  END IF;
 
