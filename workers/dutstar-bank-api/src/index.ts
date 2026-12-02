@@ -4055,6 +4055,57 @@ export default {
     }
 
 
+    if (url.pathname === "/api/bank/vault/paystack/manage-renewal" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      if (!env.PAYSTACK_SECRET_KEY) return json({ error: "PAYSTACK_NOT_CONFIGURED" }, 503);
+      const token = vaultSessionCredential(request);
+      if (!token) return json({ error: "VAULT_SESSION_REQUIRED" }, 423);
+      try {
+        const tokenHash = await vaultSessionTokenHash(token);
+        const account = await withCustomerRead(env, claims.sub, async (client) => {
+          const session = await client.query(
+            `SELECT 1 FROM public.bank_vault_sessions
+              WHERE user_id=$1 AND token_hash=$2 AND expires_at > now() LIMIT 1`,
+            [claims.sub,tokenHash],
+          );
+          if (!session.rowCount) return { sessionInvalid: true as const };
+          const result = await client.query(
+            `SELECT vault_subscription_payment_status,vault_subscription_auto_renew,
+                    vault_paystack_subscription_code
+               FROM public.bank_users WHERE id=$1 LIMIT 1`,
+            [claims.sub],
+          );
+          return result.rows[0] ?? null;
+        });
+        if (account && "sessionInvalid" in account) return json({ error: "VAULT_SESSION_INVALID_OR_EXPIRED" }, 423);
+        if (!account) return json({ error: "BANK_ACCOUNT_NOT_FOUND" }, 404);
+        const subscriptionCode = String(account.vault_paystack_subscription_code ?? "");
+        if (account.vault_subscription_payment_status !== "success" ||
+            account.vault_subscription_auto_renew !== true ||
+            !/^[A-Za-z0-9_-]{8,100}$/.test(subscriptionCode)) {
+          return json({ error: "PAYSTACK_RENEWAL_NOT_LINKED" }, 409);
+        }
+        const response = await fetch(
+          `https://api.paystack.co/subscription/${encodeURIComponent(subscriptionCode)}/manage/email`,
+          { method: "POST", headers: {
+              authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`,
+              accept: "application/json",
+              "content-type": "application/json",
+            } },
+        );
+        const payload = await response.json() as { status?: boolean };
+        if (!response.ok || payload.status !== true) return json({ error: "PAYSTACK_MANAGEMENT_EMAIL_FAILED" }, 502);
+        await withCustomerWrite(env, claims.sub, (client) => client.query(
+          `INSERT INTO public.bank_audit_logs(actor_user_id,target_user_id,action,reason)
+           VALUES ($1,$1,'email_private_vault_renewal_management_link',
+             'Customer requested a Paystack subscription management email.')`,
+          [claims.sub],
+        ));
+        return json({ sent: true });
+      } catch { return json({ error: "PAYSTACK_RENEWAL_MANAGEMENT_UNAVAILABLE" }, 503); }
+    }
+
     if (url.pathname === "/api/bank/vault/billing" && request.method === "GET") {
       const claims = await verifyClerkSession(request, env);
       if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
