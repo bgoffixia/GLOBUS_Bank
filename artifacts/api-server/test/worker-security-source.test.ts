@@ -1105,3 +1105,35 @@ test("admin support SQL is bounded and runs through a non-login least-privilege 
   assert.ok(!migration.includes("GRANT SELECT ON TABLE public.bank_support_messages"));
   assert.ok(!migration.includes("GRANT UPDATE ON TABLE public.bank_support_conversations"));
 });
+
+test("DUTSTAR Vault entitlement administration is PIN-gated and calls fixed-purpose functions", () => {
+  const start=workerSource.indexOf('url.pathname === "/api/bank/admin/vault-entitlements"');
+  const end=workerSource.indexOf("// R2 Vault files",start);
+  assert.ok(start>=0 && end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes('"admin:vault:write"'));
+  assert.ok(route.includes("verifyAdminActorTransactionPin"));
+  assert.ok(route.includes("dutstar_admin_vault_entitlement_grant_v1"));
+  assert.ok(route.includes("dutstar_admin_vault_entitlement_revoke_v1"));
+  assert.ok(route.includes("SET LOCAL ROLE dutstar_admin_write"));
+});
+
+test("DUTSTAR private Vault file endpoints require Vault session, client encryption, owner RLS and private R2", () => {
+  const start=workerSource.indexOf('const vf="/api/bank/vault/files"');
+  const end=workerSource.indexOf('if (url.pathname.startsWith("/api/"))',start);
+  assert.ok(start>=0 && end>start);
+  const route=workerSource.slice(start,end);
+  assert.ok(route.includes("hasActiveVaultSession"));
+  assert.ok(route.includes('x-vault-encrypted'));
+  assert.ok(route.includes("application/octet-stream"));
+  assert.ok(route.includes("env.PRIVATE_FILES"));
+  assert.ok(route.includes("withCustomerRead"));
+  assert.ok(route.includes("withCustomerWrite"));
+  assert.ok(!route.includes("public URL"));
+  const migration=readFileSync(new URL("../../../supabase/migrations/20261202140000_dutstar_vault_private_files_and_entitlement_admin.sql",import.meta.url),"utf8");
+  assert.ok(migration.includes("private.dutstar_current_clerk_user_id()"));
+  assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_vault_entitlement_grant_v1"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_admin_vault_entitlement_revoke_v1"));
+  assert.ok(migration.includes("size_bytes <= 10485760"));
+});
