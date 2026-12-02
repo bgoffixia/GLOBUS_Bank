@@ -72,6 +72,13 @@ Branch: `dutstar/express-route-parity`, based on the DUTSTAR production-release-
 - Added Vault-session-gated advanced email/receipt appearance settings (sender display label, validated brand color, bounded footer and receipt content toggles). These are template preferences only and cannot alter sender domains or provider credentials.
 - Added encrypted-at-rest browser push subscription registration/list/removal and a VAPID-authenticated empty-payload wake-up delivery test endpoint. Delivery requires `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, and `PUSH_VAPID_SUBJECT` Cloudflare secrets plus the existing encryption key. The endpoint is not yet wired to every notification-producing workflow; event-driven fan-out, retry/backoff and delivery telemetry remain outstanding.
 
+### Admin customer, wallet and transaction mutation parity — 2026-12-02
+
+- Added PATCH routes for customer account status, profile fields and account tier; wallet status/transfer/deposit/withdrawal controls; transaction status and transaction date.
+- All routes require the relevant admin permission and the administrator's transaction PIN, validate fields and target IDs, and call one fixed-purpose SQL function under `dutstar_admin_write`. The function owner has column-scoped table privileges, explicit action/field whitelists and writes audit records. Self account-status changes are blocked.
+- Added additive migration `20261202170000_dutstar_admin_customer_wallet_transaction_mutations.sql`; not applied to production.
+- Fixed the push-subscription regression assertion that caused the latest CI failure.
+
 ### Not yet complete or verified
 - This branch's new Supabase migration has **not** been applied to the production database.
 - Wrangler dry-run and Worker security regression tests passed at commit `7372d916`, including the admin-support route additions. The latest bounded customer-ID search grant/test update is still running through CI, so current-head validation remains pending.
