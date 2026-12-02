@@ -2872,7 +2872,7 @@ export default {
         accountHolder = typeof body.accountHolder === "string" ? body.accountHolder.trim().slice(0, 160) : null;
         country = typeof body.country === "string" ? body.country.trim().toUpperCase().slice(0, 2) : null;
         const accountNumber = typeof body.bankAccountNumber === "string" ? body.bankAccountNumber : "";
-        if (!bankName || !accountHolder || !accountNumber.trim() ||
+        if (!bankName || bankName.length > 120 || !accountHolder || accountHolder.length > 160 || !accountNumber.trim() || accountNumber.length > 96 ||
             (country !== null && !/^[A-Z]{2}$/.test(country))) {
           return json({ error: "INVALID_BANK_ACCOUNT_DETAILS" }, 400);
         }
@@ -2880,12 +2880,7 @@ export default {
         try { normalized = normalizeBankAccountNumber(accountNumber); }
         catch { return json({ error: "INVALID_BANK_ACCOUNT_NUMBER" }, 400); }
         lastFour = normalized.slice(-4);
-        try { accountNumberEncrypted = await encryptBankAccountNumber(normalized, env); }
-        catch {
-          // Do not log or return secret-store values or cryptographic material.
-          console.error("DUTSTAR_BANK_DETAILS_ENCRYPTION_UNAVAILABLE");
-          return json({ error: "SECURE_BANK_ACCOUNT_STORAGE_UNAVAILABLE" }, 503);
-        }
+        accountNumberEncrypted = null;
       }
 
       try {
@@ -2913,6 +2908,11 @@ export default {
             new Date(user.vault_subscription_expires_at).getTime() > Date.now();
           if (!user.admin_grant_active && !subscriptionActive) {
             return { error: "PRIVATE_VAULT_ACCESS_REQUIRED" as const };
+          }
+
+          if (method === "bank_transfer") {
+            try { accountNumberEncrypted = await encryptBankAccountNumber(normalizeBankAccountNumber(String(body.bankAccountNumber)), env); }
+            catch { return { error: "SECURE_BANK_ACCOUNT_STORAGE_UNAVAILABLE" as const }; }
           }
 
           await client.query(
@@ -2947,6 +2947,7 @@ export default {
         if ("error" in saved) {
           const status = saved.error === "BANK_ACCOUNT_NOT_FOUND" ? 404
             : saved.error === "PRIVATE_VAULT_ACCESS_REQUIRED" ? 403
+            : saved.error === "SECURE_BANK_ACCOUNT_STORAGE_UNAVAILABLE" ? 503
             : saved.error === "PAYMENT_METHOD_LIMIT_REACHED" || saved.error === "ACCOUNT_SETUP_REQUIRED" ? 409 : 400;
           return json({ error: saved.error }, status);
         }
