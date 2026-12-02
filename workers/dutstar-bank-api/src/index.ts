@@ -2836,6 +2836,136 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/bank/saved-payment-methods" && request.method === "POST") {
+      const claims = await verifyClerkSession(request, env);
+      if (!claims?.sub) return json({ error: "UNAUTHENTICATED" }, 401);
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "INVALID_JSON" }, 400); }
+
+      const allowedFields = new Set([
+        "method", "cardBrand", "lastFour", "bankName", "accountHolder", "bankAccountNumber", "country",
+      ]);
+      if (Object.keys(body).some((key) => !allowedFields.has(key))) {
+        return json({ error: "INVALID_PAYMENT_METHOD_FIELDS" }, 400);
+      }
+      const method = typeof body.method === "string" ? body.method : "";
+      if (method !== "bank_card" && method !== "bank_transfer") {
+        return json({ error: "INVALID_PAYMENT_METHOD" }, 400);
+      }
+
+      let lastFour = "";
+      let cardBrand: string | null = null;
+      let bankName: string | null = null;
+      let accountHolder: string | null = null;
+      let country: string | null = null;
+      let accountNumberEncrypted: string | null = null;
+
+      if (method === "bank_card") {
+        cardBrand = typeof body.cardBrand === "string" ? body.cardBrand.trim().slice(0, 40) : null;
+        lastFour = typeof body.lastFour === "string" ? body.lastFour.trim() : "";
+        if (!cardBrand || !/^[0-9]{4}$/.test(lastFour)) {
+          return json({ error: "INVALID_CARD_DETAILS" }, 400);
+        }
+      } else {
+        bankName = typeof body.bankName === "string" ? body.bankName.trim().slice(0, 120) : null;
+        accountHolder = typeof body.accountHolder === "string" ? body.accountHolder.trim().slice(0, 160) : null;
+        country = typeof body.country === "string" ? body.country.trim().toUpperCase().slice(0, 2) : null;
+        const accountNumber = typeof body.bankAccountNumber === "string" ? body.bankAccountNumber : "";
+        if (!bankName || !accountHolder || !accountNumber.trim() ||
+            (country !== null && !/^[A-Z]{2}$/.test(country))) {
+          return json({ error: "INVALID_BANK_ACCOUNT_DETAILS" }, 400);
+        }
+        let normalized: string;
+        try { normalized = normalizeBankAccountNumber(accountNumber); }
+        catch { return json({ error: "INVALID_BANK_ACCOUNT_NUMBER" }, 400); }
+        lastFour = normalized.slice(-4);
+        try { accountNumberEncrypted = await encryptBankAccountNumber(normalized, env); }
+        catch {
+          // Do not log or return secret-store values or cryptographic material.
+          console.error("DUTSTAR_BANK_DETAILS_ENCRYPTION_UNAVAILABLE");
+          return json({ error: "SECURE_BANK_ACCOUNT_STORAGE_UNAVAILABLE" }, 503);
+        }
+      }
+
+      try {
+        const saved = await withCustomerWrite(env, claims.sub, async (client) => {
+          const profile = await client.query(
+            `SELECT account_status, accepted_terms_at,
+                    vault_subscription_status, vault_subscription_expires_at,
+                    EXISTS (
+                      SELECT 1 FROM public.bank_vault_admin_entitlements e
+                       WHERE e.user_id = bank_users.id
+                         AND (e.expires_at IS NULL OR e.expires_at > now())
+                    ) AS admin_grant_active
+               FROM public.bank_users
+              WHERE id = $1
+              LIMIT 1`,
+            [claims.sub],
+          );
+          const user = profile.rows[0];
+          if (!user) return { error: "BANK_ACCOUNT_NOT_FOUND" as const };
+          if (user.account_status !== "active" || !user.accepted_terms_at) {
+            return { error: "ACCOUNT_SETUP_REQUIRED" as const };
+          }
+          const subscriptionActive = user.vault_subscription_status === "active" &&
+            Boolean(user.vault_subscription_expires_at) &&
+            new Date(user.vault_subscription_expires_at).getTime() > Date.now();
+          if (!user.admin_grant_active && !subscriptionActive) {
+            return { error: "PRIVATE_VAULT_ACCESS_REQUIRED" as const };
+          }
+
+          await client.query(
+            "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+            [`saved-payment-methods:${claims.sub}`],
+          );
+          const count = await client.query<{ total: number }>(
+            "SELECT count(*)::int AS total FROM public.bank_saved_payment_methods WHERE user_id = $1 AND deleted_at IS NULL",
+            [claims.sub],
+          );
+          if ((count.rows[0]?.total ?? 0) >= 10) return { error: "PAYMENT_METHOD_LIMIT_REACHED" as const };
+
+          const inserted = await client.query(
+            `INSERT INTO public.bank_saved_payment_methods
+              (user_id, method, card_brand, bank_name, account_holder, account_number_encrypted, country, last_four)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+             RETURNING id, method, card_brand, bank_name, account_holder, country, last_four, created_at`,
+            [claims.sub, method, cardBrand, bankName, accountHolder, accountNumberEncrypted, country, lastFour],
+          );
+          const row = inserted.rows[0];
+          if (!row) throw new Error("SAVED_PAYMENT_METHOD_INSERT_FAILED");
+
+          await client.query(
+            `INSERT INTO public.bank_audit_logs (actor_user_id, target_user_id, action, reason)
+             VALUES ($1,$1,'save_payment_method',$2)`,
+            [claims.sub, method === "bank_card"
+              ? `Member saved a masked card reference ending ${lastFour}.`
+              : `Member saved an encrypted bank-account reference ending ${lastFour}.`],
+          );
+          return { row };
+        });
+        if ("error" in saved) {
+          const status = saved.error === "BANK_ACCOUNT_NOT_FOUND" ? 404
+            : saved.error === "PRIVATE_VAULT_ACCESS_REQUIRED" ? 403
+            : saved.error === "PAYMENT_METHOD_LIMIT_REACHED" || saved.error === "ACCOUNT_SETUP_REQUIRED" ? 409 : 400;
+          return json({ error: saved.error }, status);
+        }
+        const row = saved.row;
+        return json({
+          id: row.id,
+          method: row.method,
+          ...(row.card_brand ? { cardBrand: row.card_brand } : {}),
+          ...(row.bank_name ? { bankName: row.bank_name } : {}),
+          ...(row.account_holder ? { accountHolder: row.account_holder } : {}),
+          ...(row.country ? { country: row.country } : {}),
+          lastFour: row.last_four,
+          createdAt: new Date(row.created_at as string | Date).toISOString(),
+        }, 201);
+      } catch {
+        return json({ error: "SAVED_PAYMENT_METHOD_CREATE_FAILED" }, 503);
+      }
+    }
+
     const savedPaymentMethodDeleteMatch = url.pathname.match(
       /^\/api\/bank\/saved-payment-methods\/([0-9a-f-]{36})$/i,
     );
