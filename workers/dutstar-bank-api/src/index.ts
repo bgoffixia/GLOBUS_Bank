@@ -5110,6 +5110,119 @@ export default {
     // Customer, wallet and transaction administration mutations. Each request
     // is allowlist/role gated, requires the admin's transaction PIN, and calls
     // one fixed-purpose audited SQL capability under dutstar_admin_write.
+
+    // Administrator financial operations and account-recovery handoffs.
+    const adminFinanceMatch=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f-]{36})\/(process|funding-review)$/i);
+    const adminPinResetMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/transaction-pin\/reset$/);
+    const adminPasswordResetMatch=url.pathname.match(/^\/api\/bank\/admin\/users\/([^/]+)\/password-reset$/);
+    const adminCurrencyPreview=url.pathname==="/api/bank/admin/wallet-currency-migration/preview"&&request.method==="GET";
+    const adminCurrencyConvert=url.pathname==="/api/bank/admin/wallet-currency-migration"&&request.method==="POST";
+    const adminTransactionCorrection=url.pathname.match(/^\/api\/bank\/admin\/transactions\/([0-9a-f-]{36})$/i)&&request.method==="PATCH";
+    if((adminFinanceMatch&&request.method==="POST")||adminPinResetMatch&&request.method==="POST"||adminPasswordResetMatch&&request.method==="POST"||adminCurrencyPreview||adminCurrencyConvert||adminTransactionCorrection){
+      const claims=await verifyClerkSession(request,env);
+      if(!claims?.sub)return json({error:"UNAUTHENTICATED"},401);
+      let authorization;
+      try{authorization=await getAdminAuthorization(claims.sub,env)}catch{return json({error:"ADMIN_IDENTITY_VERIFICATION_UNAVAILABLE"},503);}
+      if(!authorization)return json({error:"ADMIN_ACCESS_DENIED"},403);
+      const needed=adminFinanceMatch?(adminFinanceMatch[2]==="funding-review"?"admin:funding:review":"admin:transactions:write")
+        :adminPinResetMatch||adminPasswordResetMatch?"admin:customers:write"
+        :adminCurrencyPreview||adminCurrencyConvert?"admin:accounts:write":"admin:transactions:write";
+      if(!adminHasPermission(authorization,needed))return json({error:"ADMIN_PERMISSION_DENIED"},403);
+      if(!env.DB)return json({error:"DATABASE_UNAVAILABLE"},503);
+      const body=(!adminCurrencyPreview)?await request.clone().json().catch(()=>null):null;
+      if(!adminCurrencyPreview&&(!body||typeof body!=="object"||Array.isArray(body)))return json({error:"INVALID_JSON"},400);
+      const b=(body??{}) as Record<string,unknown>;
+      const target=adminFinanceMatch?adminFinanceMatch[1]:adminPinResetMatch?decodeURIComponent(adminPinResetMatch[1]):adminPasswordResetMatch?decodeURIComponent(adminPasswordResetMatch[1]):adminTransactionCorrection?adminTransactionCorrection[1]:null;
+      if(target&&(!target||target.length>128||target.includes("/")||((adminFinanceMatch||adminTransactionCorrection)&&! /^[0-9a-f-]{36}$/i.test(target))))return json({error:"INVALID_TARGET_ID"},400);
+      if(adminPasswordResetMatch&&target===claims.sub)return json({error:"USE_SELF_SERVICE_PASSWORD_RECOVERY"},400);
+      if(adminPasswordResetMatch&&b.confirmed!==true)return json({error:"CONFIRM_PASSWORD_RESET"},400);
+      const needsPin=!adminPasswordResetMatch&&!adminCurrencyPreview;
+      if(needsPin){
+        if(typeof b.transactionPin!=="string"||!/^\d{6}$/.test(b.transactionPin))return json({error:"TRANSACTION_PIN_REQUIRED"},400);
+        const pin=await verifyAdminActorTransactionPin(env,claims.sub,b.transactionPin);
+        if(pin==="locked")return json({error:"PIN_LOCKED"},429);
+        if(pin==="invalid")return json({error:"TRANSACTION_PIN_INCORRECT"},403);
+        if(pin!=="valid")return json({error:"ADMIN_TRANSACTION_PIN_NOT_CONFIGURED"},409);
+      }
+      const reason=typeof b.reason==="string"?b.reason.trim():"";
+      if(!adminCurrencyPreview&&(!reason||reason.length<8||reason.length>500))return json({error:"ADMIN_REASON_REQUIRED"},400);
+      const invoke=async(action:string,id:string|null,payload:Record<string,unknown>)=>{
+        const db=new Client({connectionString:env.DB!.connectionString,connectionTimeoutMillis:5000,query_timeout:15000});
+        let tx=false;
+        try{
+          await db.connect();await db.query("BEGIN");tx=true;await db.query("SET LOCAL ROLE dutstar_admin_write");
+          const r=await db.query<{payload:unknown}>("SELECT private.dutstar_admin_finance_mutation_v1($1,$2,$3::uuid,$4::jsonb) payload",[action,claims.sub,id,JSON.stringify(payload)]);
+          await db.query("COMMIT");tx=false;return r.rows[0]?.payload??{success:true};
+        }catch(e){
+          if(tx)try{await db.query("ROLLBACK")}catch{}
+          const c=typeof e==="object"&&e!==null&&"code"in e?String((e as {code?:unknown}).code):"";
+          if(c==="P0002")throw new Error("NOT_FOUND");
+          if(c==="22023"||c==="22007")throw new Error("INVALID");
+          if(c==="42501")throw new Error("RESTRICTED");
+          if(c==="55000"||c==="23505"||c==="40001")throw new Error("CONFLICT");
+          throw new Error("UNAVAILABLE");
+        }finally{try{await db.end()}catch{}}
+      };
+      if(adminFinanceMatch){
+        try{return json(await invoke(adminFinanceMatch[2]==="process"?"process_transfer":"review_funding",adminFinanceMatch[1],{reason,decision:b.decision}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"TRANSACTION_NOT_FOUND":m==="INVALID"?"INVALID_FINANCE_REQUEST":m==="RESTRICTED"?"FINANCE_OPERATION_RESTRICTED":m==="CONFLICT"?"FINANCE_OPERATION_CONFLICT":"FINANCE_OPERATION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
+      }
+      if(adminPinResetMatch){
+        try{return json(await invoke("reset_pin",null,{userId:target,reason}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"CUSTOMER_NOT_FOUND":m==="INVALID"?"INVALID_PIN_RESET":m==="RESTRICTED"?"RESET_NOT_ALLOWED":"PIN_RESET_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:503);}
+      }
+      if(adminPasswordResetMatch){
+        if(!env.CLERK_SECRET_KEY)return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);
+        const headers={Authorization:"Bearer "+env.CLERK_SECRET_KEY,"Content-Type":"application/json"};
+        const base="https://api.clerk.com/v1";
+        try{
+          const userResponse=await fetch(base+"/users/"+encodeURIComponent(target!),{headers});
+          if(!userResponse.ok)return json({error:userResponse.status===404?"CUSTOMER_NOT_FOUND":"CLERK_RECOVERY_UNAVAILABLE"},userResponse.status===404?404:503);
+          const identity=await userResponse.json() as {email_addresses?:Array<{id:string;email_address:string;verification?:{status:string}}>;primary_email_address_id?:string;public_metadata?:Record<string,unknown>};
+          const primary=identity.email_addresses?.find(x=>x.id===identity.primary_email_address_id);
+          if(!primary||primary.verification?.status!=="verified")return json({error:"VERIFIED_PRIMARY_EMAIL_REQUIRED"},409);
+          const requestedAt=new Date().toISOString();
+          const metadata={...(identity.public_metadata??{}),globusPasswordResetRequiredAt:requestedAt,dutstarPasswordResetRequiredAt:requestedAt};
+          const update=await fetch(base+"/users/"+encodeURIComponent(target!)+"/metadata",{method:"PATCH",headers,body:JSON.stringify({public_metadata:metadata})});
+          if(!update.ok)return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);
+          const sessionsResponse=await fetch(base+"/sessions?user_id="+encodeURIComponent(target!)+"&status=active&limit=100",{headers});
+          if(sessionsResponse.ok){
+            const sessionData=await sessionsResponse.json() as {data?:Array<{id:string}>};
+            for(const session of sessionData.data??[])await fetch(base+"/sessions/"+encodeURIComponent(session.id)+"/revoke",{method:"POST",headers}).catch(()=>null);
+          }
+          const audit=await invoke("correct_transaction",null,{reason:"Admin requested password recovery for "+target,adminNotes:"Password recovery handoff requested by "+claims.sub});
+          return json({recoveryRequested:true,customerId:target,delivery:"Use Clerk's configured password recovery flow; no password was set by the administrator.",audit});
+        }catch{return json({error:"CLERK_RECOVERY_UNAVAILABLE"},503);}
+      }
+      if(adminTransactionCorrection){
+        if((b.transactionDate!==undefined&&b.transactionDate!==null&&b.transactionDate!==""&&(typeof b.transactionDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.transactionDate)||Number.isNaN(Date.parse(b.transactionDate+"T00:00:00Z"))))||
+           (b.description!==undefined&&typeof b.description!=="string")||(b.adminNotes!==undefined&&b.adminNotes!==null&&typeof b.adminNotes!=="string"))return json({error:"INVALID_CORRECTION_FIELDS"},400);
+        try{return json(await invoke("correct_transaction",target,{reason,transactionDate:b.transactionDate,description:b.description,adminNotes:b.adminNotes}));}
+        catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"TRANSACTION_NOT_FOUND":m==="INVALID"?"INVALID_CORRECTION":m==="CONFLICT"?"POSTED_TRANSACTION_IMMUTABLE":"TRANSACTION_CORRECTION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="CONFLICT"?409:503);}
+      }
+      // The preview and conversion use the same live public FX provider. A
+      // second rate lookup is required at confirmation to reject stale quotes.
+      const walletId=adminCurrencyPreview?url.searchParams.get("walletId"):b.walletId;
+      if(typeof walletId!=="string"||!/^[0-9a-f-]{36}$/i.test(walletId))return json({error:"VALID_WALLET_ID_REQUIRED"},400);
+      const db=new Client({connectionString:env.DB.connectionString,connectionTimeoutMillis:5000,query_timeout:12000});
+      let wallet;
+      try{await db.connect();const q=await db.query("SELECT w.id,w.user_id,w.currency,w.status,u.account_status,coalesce(sum(CASE WHEN l.side='credit' THEN l.amount_minor ELSE -l.amount_minor END),0)::text balance_minor FROM public.bank_wallets w JOIN public.bank_users u ON u.id=w.user_id LEFT JOIN public.bank_ledger_entries l ON l.wallet_id=w.id WHERE w.id=$1 GROUP BY w.id,u.account_status",[walletId]);wallet=q.rows[0];}
+      catch{return json({error:"CURRENCY_MIGRATION_PREVIEW_UNAVAILABLE"},503);}finally{try{await db.end()}catch{}}
+      if(!wallet)return json({error:"WALLET_NOT_FOUND"},404);
+      if(wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n)return json({error:"WALLET_NOT_ELIGIBLE"},409);
+      let quote:unknown;
+      try{const rateResponse=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));if(!rateResponse.ok)throw new Error("rate");quote=await rateResponse.json();}
+      catch{return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);}
+      const rateData=quote as {result?:string;time_last_update_unix?:number;rates?:Record<string,number>};
+      const rate=rateData.rates?.USD;
+      if(rateData.result!=="success"||typeof rate!=="number"||!Number.isFinite(rate)||rate<=0)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+      if(adminCurrencyPreview)return json({walletId:wallet.id,currency:wallet.currency,sourceBalanceMinor:wallet.balance_minor,targetCurrency:"USD",exchangeRate:rate,rateUpdatedAt:rateData.time_last_update_unix?new Date(rateData.time_last_update_unix*1000).toISOString():null,requiresTransactionPin:true,confirmEndpoint:"POST /api/bank/admin/wallet-currency-migration"});
+      if(typeof b.expectedBalanceMinor!=="string"||!/^\d{1,18}$/.test(b.expectedBalanceMinor)||typeof b.exchangeRate!=="number"||!Number.isFinite(b.exchangeRate)||typeof b.idempotencyKey!=="string"||!/^[A-Za-z0-9._:-]{8,100}$/.test(b.idempotencyKey))return json({error:"INVALID_CONVERSION_CONFIRMATION"},400);
+      if(wallet.balance_minor!==b.expectedBalanceMinor||Math.abs(rate-b.exchangeRate)>Math.max(rate*0.0005,0.00000001))return json({error:"BALANCE_OR_RATE_CHANGED_REFRESH_PREVIEW"},409);
+      try{return json(await invoke("convert_wallet",null,{walletId,expectedBalanceMinor:b.expectedBalanceMinor,rate:String(rate),idempotencyKey:b.idempotencyKey,reason}));}
+      catch(e){const m=e instanceof Error?e.message:"UNAVAILABLE";return json({error:m==="NOT_FOUND"?"WALLET_NOT_FOUND":m==="INVALID"?"INVALID_CONVERSION":m==="RESTRICTED"?"CONVERSION_RESTRICTED":m==="CONFLICT"?"CONVERSION_CONFLICT":"CURRENCY_CONVERSION_UNAVAILABLE"},m==="NOT_FOUND"?404:m==="INVALID"?400:m==="RESTRICTED"?403:m==="CONFLICT"?409:503);}
+    }
+
     const adminMutationMatch=url.pathname.match(/^\/api\/bank\/admin\/(users|wallets|transactions)\/([^/]+)(?:\/(status|profile|account-tier|controls|date))?$/);
     if(adminMutationMatch && request.method==="PATCH"){
       const claims=await verifyClerkSession(request,env);
