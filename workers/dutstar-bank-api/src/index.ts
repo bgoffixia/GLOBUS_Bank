@@ -47,6 +47,55 @@ const JSON_HEADERS = {
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
 
+type FrankfurterRatePayload = {
+  date?: string;
+  base?: string;
+  quote?: string;
+  rate?: number;
+};
+
+/**
+ * Fetches a daily reference rate from Frankfurter v2. Rates are informational
+ * only; this helper never creates a transfer or mutates a wallet.
+ */
+async function fetchFrankfurterRate(
+  sourceCurrency: string,
+  destinationCurrency: string,
+): Promise<{ rate: number; rateDate: string; checkedAt: string }> {
+  const source = sourceCurrency.toUpperCase();
+  const destination = destinationCurrency.toUpperCase();
+  if (!/^[A-Z]{3}$/.test(source) || !/^[A-Z]{3}$/.test(destination) || source === destination) {
+    throw new Error("INVALID_CURRENCY_PAIR");
+  }
+
+  const response = await fetch(
+    `https://api.frankfurter.dev/v2/rate/${encodeURIComponent(source.toLowerCase())}/${encodeURIComponent(destination.toLowerCase())}`,
+    { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000), redirect: "error" },
+  );
+  if (!response.ok) throw new Error("FRANKFURTER_RATE_UNAVAILABLE");
+
+  const payload = await response.json() as FrankfurterRatePayload;
+  const rateDate = payload.date ?? "";
+  const rateDateMs = Date.parse(`${rateDate}T00:00:00.000Z`);
+  const ageMs = Date.now() - rateDateMs;
+  if (
+    payload.base !== source ||
+    payload.quote !== destination ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(rateDate) ||
+    !Number.isFinite(rateDateMs) ||
+    new Date(rateDateMs).toISOString().slice(0, 10) !== rateDate ||
+    ageMs < -5 * 60_000 ||
+    ageMs > 8 * 24 * 60 * 60_000 ||
+    typeof payload.rate !== "number" ||
+    !Number.isFinite(payload.rate) ||
+    payload.rate <= 0
+  ) {
+    throw new Error("FRANKFURTER_RATE_INVALID_OR_STALE");
+  }
+
+  return { rate: payload.rate, rateDate, checkedAt: new Date().toISOString() };
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -3534,42 +3583,18 @@ export default {
           });
         }
 
-        // Public, read-only market-rate fallback for ISO currency pairs not
-        // configured in the DUTSTAR rate table. This is a quote only: it never
-        // posts a transfer, debits a wallet, or represents a settlement rate.
-        const response = await fetch(
-          `https://open.er-api.com/v6/latest/${encodeURIComponent(sourceCurrency)}`,
-          { signal: AbortSignal.timeout(10_000), redirect: "error" },
-        );
-        if (!response.ok) return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
-        const payload = await response.json() as {
-          result?: string;
-          base_code?: string;
-          time_last_update_unix?: number;
-          rates?: Record<string, number>;
-        };
-        const timestamp = payload.time_last_update_unix;
-        const rate = payload.rates?.[destinationCurrency];
-        const ageSeconds = typeof timestamp === "number" ? Date.now() / 1000 - timestamp : Number.POSITIVE_INFINITY;
-        if (
-          payload.result !== "success" ||
-          payload.base_code !== sourceCurrency ||
-          typeof timestamp !== "number" ||
-          !Number.isFinite(timestamp) ||
-          ageSeconds < -300 ||
-          ageSeconds > 7 * 24 * 60 * 60 ||
-          typeof rate !== "number" ||
-          !Number.isFinite(rate) ||
-          rate <= 0
-        ) {
-          return json({ error: "EXCHANGE_RATE_UNAVAILABLE" }, 503);
-        }
+        // Frankfurter provides a public, keyless daily reference rate. The
+        // configured DUTSTAR rate table above remains the explicit override.
+        // This quote never posts a transfer, debits a wallet, or represents
+        // a guaranteed settlement rate.
+        const quote = await fetchFrankfurterRate(sourceCurrency, destinationCurrency);
         return json({
           sourceCurrency,
           destinationCurrency,
-          rate: rate.toFixed(10),
-          provider: "Open ER-API market estimate",
-          checkedAt: new Date(timestamp * 1000).toISOString(),
+          rate: quote.rate.toFixed(10),
+          provider: `Frankfurter reference rate (${quote.rateDate})`,
+          checkedAt: quote.checkedAt,
+          rateDate: quote.rateDate,
         });
       } catch { return json({ error: "EXCHANGE_RATES_UNAVAILABLE" }, 503); }
     }
@@ -5468,12 +5493,12 @@ export default {
             if(!expected||expected!==wallet.balance_minor||!Number.isFinite(providedRate)||providedRate<=0)return json({error:"BALANCE_OR_RATE_INVALID_REFRESH_PREVIEW",walletId:item.walletId},409);
             let rate=rateCache.get(wallet.currency);
             if(rate===undefined){
-              const response=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));
-              if(!response.ok)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
-              const data=await response.json() as {result?:string;time_last_update_unix?:number;rates?:Record<string,number>};
-              rate=data.rates?.USD;
-              if(data.result!=="success"||typeof rate!=="number"||!Number.isFinite(rate)||rate<=0||!data.time_last_update_unix||Date.now()/1000-data.time_last_update_unix>7*86400)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
-              rateCache.set(wallet.currency,rate);
+              try {
+                rate=(await fetchFrankfurterRate(wallet.currency,"USD")).rate;
+                rateCache.set(wallet.currency,rate);
+              } catch {
+                return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
+              }
             }
             if(Math.abs(rate-providedRate)>Math.max(rate*0.0005,0.00000001))return json({error:"EXCHANGE_RATE_CHANGED_REFRESH_PREVIEW",walletId:item.walletId},409);
             prepared.push({id:item.walletId as string,balance:expected,rate,currency:wallet.currency,key:"fxmig-"+(item.walletId as string)});
@@ -5503,13 +5528,11 @@ export default {
       catch{return json({error:"CURRENCY_MIGRATION_PREVIEW_UNAVAILABLE"},503);}finally{try{await db.end()}catch{}}
       if(!wallet)return json({error:"WALLET_NOT_FOUND"},404);
       if(wallet.currency==="USD"||wallet.status!=="active"||wallet.account_status!=="active"||BigInt(wallet.balance_minor)<=0n||wallet.has_pending||wallet.has_restriction)return json({error:"WALLET_NOT_ELIGIBLE"},409);
-      let quote:unknown;
-      try{const rateResponse=await fetch("https://open.er-api.com/v6/latest/"+encodeURIComponent(wallet.currency));if(!rateResponse.ok)throw new Error("rate");quote=await rateResponse.json();}
+      let quote: { rate: number; rateDate: string; checkedAt: string };
+      try{quote=await fetchFrankfurterRate(wallet.currency,"USD");}
       catch{return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);}
-      const rateData=quote as {result?:string;time_last_update_unix?:number;rates?:Record<string,number>};
-      const rate=rateData.rates?.USD;
-      if(rateData.result!=="success"||typeof rate!=="number"||!Number.isFinite(rate)||rate<=0||!rateData.time_last_update_unix||Date.now()/1000-rateData.time_last_update_unix>7*86400)return json({error:"LIVE_EXCHANGE_RATE_UNAVAILABLE"},503);
-      if(adminCurrencyPreview)return json({walletId:wallet.id,currency:wallet.currency,sourceBalanceMinor:wallet.balance_minor,targetCurrency:"USD",exchangeRate:rate,rateUpdatedAt:rateData.time_last_update_unix?new Date(rateData.time_last_update_unix*1000).toISOString():null,requiresTransactionPin:true,confirmEndpoint:"POST /api/bank/admin/wallet-currency-migration"});
+      const rate=quote.rate;
+      if(adminCurrencyPreview)return json({walletId:wallet.id,currency:wallet.currency,sourceBalanceMinor:wallet.balance_minor,targetCurrency:"USD",exchangeRate:rate,rateUpdatedAt:quote.checkedAt,rateDate:quote.rateDate,rateProvider:"Frankfurter",requiresTransactionPin:true,confirmEndpoint:"POST /api/bank/admin/wallet-currency-migration"});
       if(typeof b.expectedBalanceMinor!=="string"||!/^\d{1,18}$/.test(b.expectedBalanceMinor)||typeof b.exchangeRate!=="number"||!Number.isFinite(b.exchangeRate)||typeof b.idempotencyKey!=="string"||!/^[A-Za-z0-9._:-]{8,100}$/.test(b.idempotencyKey))return json({error:"INVALID_CONVERSION_CONFIRMATION"},400);
       if(wallet.balance_minor!==b.expectedBalanceMinor||Math.abs(rate-b.exchangeRate)>Math.max(rate*0.0005,0.00000001))return json({error:"BALANCE_OR_RATE_CHANGED_REFRESH_PREVIEW"},409);
       try{return json(await invoke("convert_wallet",null,{walletId,expectedBalanceMinor:b.expectedBalanceMinor,rate:String(rate),idempotencyKey:b.idempotencyKey,reason}));}
