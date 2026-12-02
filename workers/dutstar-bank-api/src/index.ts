@@ -985,6 +985,24 @@ async function withCustomerWrite<T>(
   }
 }
 
+async function hasActiveVaultSessionForClient(
+  client: DbClient, clerkUserId: string, tokenHash: string,
+): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1
+       FROM public.bank_vault_sessions s
+       JOIN public.bank_users u ON u.id=s.user_id
+      WHERE s.user_id=$1 AND s.token_hash=$2 AND s.expires_at > now()
+        AND ((u.vault_subscription_status='active'
+              AND u.vault_subscription_expires_at > now())
+          OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
+                      WHERE e.user_id=$1 AND (e.expires_at IS NULL OR e.expires_at > now())))
+      LIMIT 1 FOR UPDATE OF s`,
+    [clerkUserId,tokenHash],
+  );
+  return result.rowCount === 1;
+}
+
 async function hasActiveVaultSession(env: Env, clerkUserId: string, token: string): Promise<boolean> {
   if (!token || !env.SESSION_SECRET) return false;
   const tokenHash = await vaultSessionTokenHash(token);
@@ -2794,8 +2812,9 @@ export default {
         return json({ error: "INVALID_EMAIL_PREFERENCES" }, 400);
       }
       try {
+        const sessionHash = await vaultSessionTokenHash(token);
         const updated = await withCustomerWrite(env, claims.sub, async (client) => {
-          if (!(await hasActiveVaultSession(env, claims.sub!, token))) return false;
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return false;
           await client.query(
             "UPDATE public.bank_users SET vault_email_alerts_enabled=$2,updated_at=now() WHERE id=$1",
             [claims.sub,body.transactionEmailAlertsEnabled],
@@ -2893,8 +2912,9 @@ export default {
         return json({ error: "INVALID_PUSH_PREFERENCES" }, 400);
       }
       try {
+        const sessionHash = await vaultSessionTokenHash(token);
         const result = await withCustomerWrite(env, claims.sub, async (client) => {
-          if (!(await hasActiveVaultSession(env, claims.sub!, token))) return false;
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return false;
           await client.query(
             `UPDATE public.bank_users SET
               push_transfer_alerts_enabled=coalesce($2,push_transfer_alerts_enabled),
