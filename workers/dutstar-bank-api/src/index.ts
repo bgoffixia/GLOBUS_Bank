@@ -2862,8 +2862,9 @@ export default {
         return json({ error: "INVALID_RECEIPT_TEMPLATE" }, 400);
       }
       try {
+        const sessionHash = await vaultSessionTokenHash(token);
         const updated = await withCustomerWrite(env, claims.sub, async (client) => {
-          if (!(await hasActiveVaultSession(env, claims.sub!, token))) return false;
+          if (!(await hasActiveVaultSessionForClient(client, claims.sub!, sessionHash))) return false;
           await client.query(
             "UPDATE public.bank_users SET preferred_receipt_template=$2,updated_at=now() WHERE id=$1",
             [claims.sub,body.preferredReceiptTemplate],
