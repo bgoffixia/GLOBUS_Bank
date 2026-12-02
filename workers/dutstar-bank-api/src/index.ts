@@ -3128,7 +3128,7 @@ export default {
         return json({ sourceCurrency,destinationCurrency,rate:"1.0000000000",provider:"DUTSTAR",checkedAt:new Date().toISOString() });
       }
       try {
-        let rows: Array<{ source_currency: string; destination_currency: string; rate: string; updated_at: string | Date }>;
+        let rows: Array<{ source_currency: string; destination_currency: string; rate: string | number; updated_at: string | Date }>;
         if (env.SUPABASE_EXCHANGE_RATES_ENABLED === "true") {
           if (claims.role !== "authenticated") return json({ error: "SUPABASE_AUTH_CLAIM_NOT_CONFIGURED" }, 503);
           const token = request.headers.get("authorization")?.slice(7).trim() ?? "";
