@@ -10,7 +10,7 @@ GRANT INSERT (conversation_id,sender_user_id,sender_role,body,created_at)
   ON public.bank_support_messages TO dutstar_admin_fn;
 GRANT UPDATE (status,customer_unread,admin_unread,last_message_at,updated_at)
   ON public.bank_support_conversations TO dutstar_admin_fn;
-GRANT SELECT (id,email,first_name,last_name)
+GRANT SELECT (id,email,first_name,last_name,customer_id)
   ON public.bank_users TO dutstar_admin_fn;
 
 ALTER TABLE public.bank_support_conversations ENABLE ROW LEVEL SECURITY;
@@ -61,7 +61,8 @@ BEGIN
               c.subject ILIKE '%'||p_search||'%' OR
               u.email ILIKE '%'||p_search||'%' OR
               coalesce(u.first_name,'') ILIKE '%'||p_search||'%' OR
-              coalesce(u.last_name,'') ILIKE '%'||p_search||'%')
+              coalesce(u.last_name,'') ILIKE '%'||p_search||'%' OR
+              coalesce(u.customer_id,'') ILIKE '%'||p_search||'%')
        ORDER BY c.last_message_at DESC
        LIMIT 100
     ) q
