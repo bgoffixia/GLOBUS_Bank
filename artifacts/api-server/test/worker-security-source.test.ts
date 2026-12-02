@@ -945,3 +945,33 @@ test("admin ledger request queue returns both deposits and withdrawals through a
   assert.ok(!migration.includes("GRANT SELECT ON TABLE"));
   assert.ok(!migration.includes("GRANT UPDATE"));
 });
+
+
+test("Private Vault passcode change requires a live Vault session and revokes every previous session", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/passcode" && request.method === "PATCH"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/vault/status" && request.method === "POST"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("vaultSessionTokenHash(token)"));
+  assert.ok(route.includes("bank_vault_sessions"));
+  assert.ok(route.includes("vault_passcode_hash"));
+  assert.ok(route.includes("scryptCallback"));
+  assert.ok(route.includes("DELETE FROM public.bank_vault_sessions"));
+  assert.ok(route.includes("sessionsRevoked: true"));
+});
+
+test("Paystack renewal management sends only the provider email request after a valid Vault session", () => {
+  const start = workerSource.indexOf('url.pathname === "/api/bank/vault/paystack/manage-renewal" && request.method === "POST"');
+  const end = workerSource.indexOf('url.pathname === "/api/bank/vault/billing"', start);
+  assert.ok(start >= 0 && end > start);
+  const route = workerSource.slice(start, end);
+  assert.ok(route.includes("verifyClerkSession(request, env)"));
+  assert.ok(route.includes("vaultSessionCredential(request)"));
+  assert.ok(route.includes("vault_subscription_auto_renew"));
+  assert.ok(route.includes("/manage/email"));
+  assert.ok(route.includes('method: "POST"'));
+  assert.ok(route.includes("PAYSTACK_RENEWAL_NOT_LINKED"));
+  assert.ok(!route.includes("request.json"));
+});
