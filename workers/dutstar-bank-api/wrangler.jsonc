@@ -56,5 +56,21 @@
       "binding": "DB",
       "id": "3fbe4aa6fa17456aa0eb2a33a6774534"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PUBLIC_API_RATE_LIMITER",
+        "class_name": "PublicApiRateLimiter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-public-api-rate-limiter",
+      "new_sqlite_classes": [
+        "PublicApiRateLimiter"
+      ]
+    }
   ]
 }

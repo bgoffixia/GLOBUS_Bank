@@ -1236,3 +1236,61 @@ test("DUTSTAR admin finance, funding review, currency migration and recovery rou
   assert.ok(customerMutation.includes("posted transaction history is immutable"));
   assert.ok(customerMutation.includes("balanced ledger postings"));
 });
+
+
+test("public customer-ID lookup and transfer inquiry routes are rate-limited and use fixed-purpose SQL functions", () => {
+  const lookupStart = workerSource.indexOf('url.pathname === "/api/bank/customer-id/lookup"');
+  const inquiryStart = workerSource.indexOf("const inquiryPathMatch", lookupStart);
+  const adminStart = workerSource.indexOf("// Administrative access is based", inquiryStart);
+  assert.ok(lookupStart >= 0 && inquiryStart > lookupStart && adminStart > inquiryStart);
+  const routes = workerSource.slice(lookupStart, adminStart);
+  assert.ok(routes.includes('enforcePublicApiRateLimit(request, env, "customer-id-lookup", 8)'));
+  assert.ok(routes.includes('enforcePublicApiRateLimit(request, env, "transfer-inquiry", 12)'));
+  assert.ok(routes.includes("private.dutstar_public_customer_email_lookup_v1($1)"));
+  assert.ok(routes.includes("private.dutstar_public_transfer_inquiry_read_v1($1)"));
+  assert.ok(routes.includes("private.dutstar_public_transfer_inquiry_message_v1($1,$2)"));
+  assert.ok(routes.includes("vaultSessionTokenHash(token)"));
+  assert.ok(!routes.includes("verifyClerkSession"));
+  assert.ok(!routes.includes("SELECT email FROM public.bank_users"));
+  assert.ok(!routes.includes("FROM public.bank_transfer_inquiry_links"));
+});
+
+test("public inquiry SQL uses narrow SECURITY DEFINER capabilities without granting direct link-table access", () => {
+  const migration = readFileSync(
+    new URL("../../../supabase/migrations/20261202200000_dutstar_public_lookup_and_transfer_inquiry.sql", import.meta.url),
+    "utf8",
+  );
+  assert.equal((migration.match(/CREATE OR REPLACE FUNCTION private\.dutstar_public_/g) ?? []).length, 3);
+  assert.equal((migration.match(/LANGUAGE plpgsql\nSECURITY DEFINER/g) ?? []).length, 3);
+  assert.equal((migration.match(/SET search_path = ''/g) ?? []).length, 3);
+  assert.ok(migration.includes("OWNER TO postgres"));
+  assert.ok(migration.includes("FOR UPDATE OF l"));
+  assert.ok(migration.includes("l.revoked_at IS NULL"));
+  assert.ok(migration.includes("l.expires_at > v_now"));
+  assert.ok(migration.includes("c.category = 'transfer'"));
+  assert.ok(migration.includes("sender_user_id, sender_role, body, created_at"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION private.dutstar_public_transfer_inquiry_message_v1(text,text) TO dutstar_api"));
+  assert.ok(!migration.includes("GRANT SELECT ON public.bank_transfer_inquiry_links"));
+  assert.ok(!migration.includes("BYPASSRLS"));
+});
+
+test("public API limiter uses strongly consistent SQLite Durable Object storage and never stores raw IP addresses", () => {
+  const limiter = readFileSync(
+    new URL("../../../workers/dutstar-bank-api/src/public-api-rate-limiter.ts", import.meta.url),
+    "utf8",
+  );
+  assert.ok(workerSource.includes("PUBLIC_API_RATE_LIMITER.idFromName(key)"));
+  assert.ok(workerSource.includes("DUTSTAR_PUBLIC_API_RATE_V1:"));
+  assert.ok(limiter.includes("this.ctx.storage.sql.exec"));
+  assert.ok(limiter.includes("ON CONFLICT(scope) DO UPDATE"));
+  assert.ok(limiter.includes("await this.ctx.storage.setAlarm(windowStart + windowMs)"));
+  assert.ok(limiter.includes("async alarm(): Promise<void>"));
+  assert.ok(limiter.includes("Number(windowSeconds) !== 900"));
+  assert.ok(!limiter.includes("cf-connecting-ip"));
+  const config = readFileSync(
+    new URL("../../../workers/dutstar-bank-api/wrangler.jsonc", import.meta.url),
+    "utf8",
+  );
+  assert.ok(config.includes('"class_name": "PublicApiRateLimiter"'));
+  assert.ok(config.includes('"new_sqlite_classes": ['));
+});
