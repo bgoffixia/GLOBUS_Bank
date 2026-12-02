@@ -1200,7 +1200,8 @@ test("DUTSTAR administrator customer, wallet and transaction mutations require p
 
 test("DUTSTAR admin finance, funding review, currency migration and recovery routes are guarded",()=>{
   assert.ok(workerSource.includes("adminFinanceMatch"));
-  assert.ok(workerSource.includes("adminFundingCreateMatch"));\n  assert.ok(workerSource.includes("adminTransactionReverseMatch"));
+  assert.ok(workerSource.includes("adminFundingCreateMatch"));
+  assert.ok(workerSource.includes("adminTransactionReverseMatch"));
   assert.ok(workerSource.includes('"/api/bank/admin/wallet-currency-migration/preview"'));
   assert.ok(workerSource.includes("verifyAdminActorTransactionPin"));
   assert.ok(workerSource.includes("admin:funding:review"));
@@ -1215,7 +1216,9 @@ test("DUTSTAR admin finance, funding review, currency migration and recovery rou
   }
   assert.ok(migration.includes("insufficient available balance"));
   assert.ok(migration.includes("second-admin review"));
-  assert.ok(migration.includes("posted financial history is immutable"));\n  assert.ok(migration.includes("compensating ledger reversal"));\n  assert.ok(migration.includes("admin_reverse_transaction"));
+  assert.ok(migration.includes("posted financial history is immutable"));
+  assert.ok(migration.includes("compensating ledger reversal"));
+  assert.ok(migration.includes("admin_reverse_transaction"));
   assert.ok(migration.includes("dutstar-fx:"));
   assert.ok(migration.includes("process_internal_transfer"));
   assert.ok(migration.includes("request_password_reset"));
