@@ -93,7 +93,7 @@ BEGIN
     IF NOT v_wallet.deposits_enabled THEN RAISE EXCEPTION 'wallet deposits disabled' USING ERRCODE = '42501'; END IF;
     IF NOT (
       (v_user.vault_subscription_status = 'active'
-       AND v_user.vault_subscription_expires_at > now())
+       AND coalesce(v_user.vault_subscription_expires_at > now(), false))
       OR EXISTS (SELECT 1 FROM public.bank_vault_admin_entitlements e
                   WHERE e.user_id = v_user_id AND (e.expires_at IS NULL OR e.expires_at > now()))
     ) THEN RAISE EXCEPTION 'active private vault access required' USING ERRCODE = '42501'; END IF;
