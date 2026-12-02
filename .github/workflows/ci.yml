@@ -18,6 +18,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Validate DUTSTAR Cloudflare Worker bundle without deployment
+        working-directory: workers/dutstar-bank-api
+        run: pnpm dlx wrangler deploy --dry-run --config wrangler.jsonc
       - name: Build production frontend
         env:
           PORT: "24083"
