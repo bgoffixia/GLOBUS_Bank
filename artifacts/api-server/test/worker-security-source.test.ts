@@ -1096,6 +1096,7 @@ test("admin support SQL is bounded and runs through a non-login least-privilege 
   );
   assert.ok(migration.includes("LIMIT 100"));
   assert.ok(migration.includes("LIMIT 500"));
+  assert.ok(migration.includes("customer_id"));
   assert.ok(migration.includes("OWNER TO dutstar_admin_fn"));
   assert.ok(migration.includes("TO dutstar_admin_read"));
   assert.ok(migration.includes("TO dutstar_admin_write"));
